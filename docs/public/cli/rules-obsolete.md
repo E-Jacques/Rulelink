@@ -28,12 +28,12 @@ rulelink rules obsolete RULE-001 --superseded-by RULE-007
 
 ## Exit codes
 
-| code | meaning                                                                |
-| ---- | ---------------------------------------------------------------------- |
-| `0`  | The command succeeded.                                                 |
-| `2`  | A value or the configuration is invalid. Nothing was changed.          |
-| `3`  | The rules file is missing, unreadable or invalid. Nothing was changed. |
-| `10` | Unexpected internal error.                                             |
+| code | meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| `0`  | The command succeeded.                                                                       |
+| `2`  | A value or the configuration is invalid. Nothing was changed.                                |
+| `3`  | The rules file is missing, unreadable or invalid, or cannot be written. Nothing was changed. |
+| `10` | Unexpected internal error.                                                                   |
 
 ## See also
 
