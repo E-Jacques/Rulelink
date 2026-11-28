@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rulelink_adapter_json::{Inspected, WrongShape};
+use rulelink_adapter_json::{Error as SourceError, WrongShape};
 use rulelink_check::{CheckReportV1, Report, Source};
 
 use crate::{Error, Workspace};
@@ -34,12 +34,18 @@ impl Checked {
 /// [`Error::Internal`] if a file cannot be read.
 pub fn run(project: &Workspace) -> Result<Checked, Error> {
     let source_path = project.source_path()?;
-    let inspected = rulelink_adapter_json::inspect_source(&project.root().join(source_path))?;
+    let path = project.root().join(source_path);
+    // Every other failure ends the command here, before the code is scanned.
+    let read = match rulelink_adapter_json::read_source(&path) {
+        Ok(read) => Ok(read),
+        Err(SourceError::WrongShape { shape, .. }) => Err(shape),
+        Err(other) => return Err(other.into()),
+    };
     let links =
         rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?, source_path)?;
-    let source = match &inspected {
-        Inspected::Rules { rules, text } => Source::Rules { rules, text },
-        Inspected::WrongShape(WrongShape { detail, line }) => Source::WrongShape {
+    let source = match &read {
+        Ok((rules, text)) => Source::Rules { rules, text },
+        Err(WrongShape { detail, line }) => Source::WrongShape {
             detail,
             line: *line,
         },

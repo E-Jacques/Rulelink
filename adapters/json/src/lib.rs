@@ -36,41 +36,14 @@ pub fn create_source(path: &Path, rules: &RuleSet) -> Result<(), Error> {
     Ok(())
 }
 
-/// Reads a Source file.
+/// Reads a Source file, keeping the text its Rules were parsed from.
 ///
 /// # Errors
-/// [`Error::NotFound`], [`Error::Invalid`] if it is not JSON, [`Error::WrongShape`] if it is
-/// JSON but not a Source, [`Error::UnsupportedFormat`], [`Error::Unreadable`].
-pub fn read_source(path: &Path) -> Result<RuleSet, Error> {
+/// As [`read_source`].
+pub fn read_source(path: &Path) -> Result<(RuleSet, String), Error> {
     let text = read_text(path)?;
-    shape::parse(path, &text)
-}
-
-/// What a Source file holds, for a caller that reports a wrong shape instead of failing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Inspected {
-    /// A Source.
-    Rules {
-        /// Its content.
-        rules: RuleSet,
-        /// The file as written.
-        text: String,
-    },
-    /// JSON that is not a Source.
-    WrongShape(WrongShape),
-}
-
-/// Reads a Source file, keeping its text and accepting a wrong shape as a result.
-///
-/// # Errors
-/// As [`read_source`], except [`Error::WrongShape`].
-pub fn inspect_source(path: &Path) -> Result<Inspected, Error> {
-    let text = read_text(path)?;
-    match shape::parse(path, &text) {
-        Ok(rules) => Ok(Inspected::Rules { rules, text }),
-        Err(Error::WrongShape { shape, .. }) => Ok(Inspected::WrongShape(shape)),
-        Err(other) => Err(other),
-    }
+    let rules = shape::parse(path, &text)?;
+    Ok((rules, text))
 }
 
 fn read_text(path: &Path) -> Result<String, Error> {
@@ -93,8 +66,7 @@ pub enum Rewrite {
 /// # Errors
 /// As [`read_source`], and [`Error::Io`] if the file cannot be replaced.
 pub fn rewrite_source(path: &Path) -> Result<Rewrite, Error> {
-    let text = read_text(path)?;
-    let rules = shape::parse(path, &text)?;
+    let (rules, text) = read_source(path)?;
     if rules.is_canonical(&text) {
         return Ok(Rewrite::Unchanged);
     }
@@ -222,11 +194,10 @@ mod tests {
         fs::write(path(&dir), "{\"format\": 1, \"mine\": true}").unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(
             read_source(&path(&dir)),
-            Err(Error::WrongShape { .. })
-        ));
-        assert!(matches!(
-            inspect_source(&path(&dir)),
-            Ok(Inspected::WrongShape(WrongShape { line: Some(1), .. }))
+            Err(Error::WrongShape {
+                shape: WrongShape { line: Some(1), .. },
+                ..
+            })
         ));
     }
 
@@ -235,7 +206,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
         fs::write(path(&dir), "{\"format\": 4294967297}").unwrap_or_else(|e| panic!("{e}"));
         assert!(matches!(
-            inspect_source(&path(&dir)),
+            read_source(&path(&dir)),
             Err(Error::UnsupportedFormat { .. })
         ));
     }

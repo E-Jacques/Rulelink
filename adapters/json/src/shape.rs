@@ -16,6 +16,15 @@ pub struct WrongShape {
     pub line: Option<u32>,
 }
 
+impl From<serde_json::Error> for WrongShape {
+    fn from(err: serde_json::Error) -> Self {
+        Self {
+            detail: err.to_string(),
+            line: u32::try_from(err.line()).ok().filter(|line| *line > 0),
+        }
+    }
+}
+
 /// Parses the content of the Source file at `path`; `path` only names the file in errors.
 pub(crate) fn parse(path: &Path, text: &str) -> Result<RuleSet, Error> {
     let value: Value = serde_json::from_str(text).map_err(|e| Error::invalid(path, e))?;
@@ -26,12 +35,7 @@ pub(crate) fn parse(path: &Path, text: &str) -> Result<RuleSet, Error> {
         shape,
     };
     refuse_positional(&value).map_err(wrong_shape)?;
-    serde_json::from_str(text).map_err(|e| {
-        wrong_shape(WrongShape {
-            detail: e.to_string(),
-            line: u32::try_from(e.line()).ok().filter(|line| *line > 0),
-        })
-    })
+    serde_json::from_str(text).map_err(|e| wrong_shape(e.into()))
 }
 
 /// A missing `format`, or one that is not a whole number, is a wrong shape.

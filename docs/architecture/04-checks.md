@@ -234,7 +234,7 @@ sequenceDiagram
     participant ENG as rulelink-check
 
     CLI->>APP: run(root)
-    APP->>SRC: config, then inspect the Source (Rules and text, or a wrong shape)
+    APP->>SRC: config, then read the Source (Rules and text, or a wrong-shape error)
     APP->>LNK: scan(root, scan.exclude)
     LNK-->>APP: LinkIndex
     APP->>ENG: check(source, links, levels)
