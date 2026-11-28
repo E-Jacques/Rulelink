@@ -253,8 +253,8 @@ sequenceDiagram
 
     CI->>CLI: rulelink check --format json
     CLI->>APP: dispatch(RunCheck)
-    APP->>SRC: load()
-    SRC-->>APP: RuleSet + positions in the file
+    APP->>SRC: read_ruleset()
+    SRC-->>APP: RuleSet
     APP->>REG: validate(RuleSet)
     APP->>LNK: build_index(root, config.scan)
     LNK-->>APP: LinkIndex (sorted annotations)
@@ -340,39 +340,38 @@ sequenceDiagram
 
 ### 8.1 GoF patterns used
 
-| Pattern                 | Category   | Where                                                                                               | Why                                                                          |
-| ----------------------- | ---------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Adapter                 | Structural | 02, 05, 06: `JsonFileSource`, `JiraImporter`, `ConfluencePublisher`                                 | Translate each tool to the rule model and the domain ports                   |
-| Proxy                   | Structural | 02: `ExternalAdapterProxy`                                                                          | Represent an out-of-process adapter behind the same trait                    |
-| Decorator               | Structural | 02: `CachedSource`, `ReadOnlySource`; 09: bus middleware                                            | Add caching, read-only mode, tracing or locking without touching the classes |
-| Facade                  | Structural | 09: `Rulelink`                                                                                      | A single entry point for CLI and LSP                                         |
-| Bridge                  | Structural | 05, 06: Atlassian client × Cloud or Data Center edition                                             | Vary the use case and the remote API independently                           |
-| Composite               | Structural | 04: `CheckSuite`; 06: document sections; 01: filter expression                                      | Treat a check or a group, a section or a rule, uniformly                     |
-| Flyweight               | Structural | 03: `LanguageProfile` shared per extension                                                          | Thousands of files share a handful of comment profiles                       |
-| Command                 | Behavioral | 09: every action (`RunCheck`, `ImportRules`, `PublishRules`...)                                     | Same action from CLI and LSP; preview, logging                               |
-| Chain of Responsibility | Behavioral | 09: configuration layers                                                                            | Each link completes or handles, then passes on                               |
-| Strategy                | Behavioral | 01: ID allocation; 03: comment syntax; 04: reporters; 05: extraction and merge; 07: skill installer | Choose an algorithm through configuration                                    |
-| Template Method         | Behavioral | 05: `ImportPipeline`; 06: `PublishPipeline`; 07: managed `AGENTS.md` section                        | Fixed skeleton, steps specialised per adapter                                |
-| State                   | Behavioral | 01: rule lifecycle                                                                                  | Allowed transitions carried by the state                                     |
-| Observer                | Behavioral | 09: event bus; 08: LSP refresh                                                                      | Decouple reactions (diagnostics) from actions                                |
-| Visitor                 | Behavioral | 06: document rendering; 05: ADF conversion; 04: index traversal                                     | Add an output format without changing the structure                          |
-| Interpreter             | Behavioral | 01: filter language `status:validated module:vat`; 03: `@rule` grammar                              | Small, documented, testable domain languages                                 |
-| Memento                 | Behavioral | 02, 05: snapshot before writing, rollback                                                           | Atomic write of a change set                                                 |
-| Iterator                | Behavioral | 03: annotation stream; 05: Jira pagination                                                          | Traverse large volumes without loading everything                            |
-| Builder                 | Creational | 01: `RuleQuery`; 06: `DocumentBuilder`; 09: `ConfigBuilder`                                         | Build rich, immutable objects step by step                                   |
-| Abstract Factory        | Creational | 02: `AdapterFamily` (Jira: importer + source; Confluence: publisher)                                | Create consistent adapters from configuration                                |
-| Factory Method          | Creational | 02: `AdapterRegistry::create`; 03: language profile per extension                                   | Instantiate without knowing the concrete class                               |
-| Prototype               | Creational | 09: `init` templates (legacy, greenfield, business application)                                     | Copy a reference configuration, then adjust it                               |
+| Pattern                 | Category   | Where                                                                                               | Why                                                          |
+| ----------------------- | ---------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Adapter                 | Structural | 02, 05, 06: `JsonAdapter`, `JiraImporter`, `ConfluencePublisher`                                    | Translate each tool to the rule model and the domain ports   |
+| Proxy                   | Structural | 02: `ExternalAdapterProxy`                                                                          | Represent an out-of-process adapter behind the same trait    |
+| Decorator               | Structural | 02: `CachedSource`; 09: bus middleware                                                              | Add caching, tracing or locking without touching the classes |
+| Facade                  | Structural | 09: `Rulelink`                                                                                      | A single entry point for CLI and LSP                         |
+| Bridge                  | Structural | 05, 06: Atlassian client × Cloud or Data Center edition                                             | Vary the use case and the remote API independently           |
+| Composite               | Structural | 04: `CheckSuite`; 06: document sections; 01: filter expression                                      | Treat a check or a group, a section or a rule, uniformly     |
+| Flyweight               | Structural | 03: `LanguageProfile` shared per extension                                                          | Thousands of files share a handful of comment profiles       |
+| Command                 | Behavioral | 09: every action (`RunCheck`, `ImportRules`, `PublishRules`...)                                     | Same action from CLI and LSP; preview, logging               |
+| Chain of Responsibility | Behavioral | 09: configuration layers                                                                            | Each link completes or handles, then passes on               |
+| Strategy                | Behavioral | 01: ID allocation; 03: comment syntax; 04: reporters; 05: extraction and merge; 07: skill installer | Choose an algorithm through configuration                    |
+| Template Method         | Behavioral | 05: `ImportPipeline`; 06: `PublishPipeline`; 07: managed `AGENTS.md` section                        | Fixed skeleton, steps specialised per adapter                |
+| State                   | Behavioral | 01: rule lifecycle                                                                                  | Allowed transitions carried by the state                     |
+| Observer                | Behavioral | 09: event bus; 08: LSP refresh                                                                      | Decouple reactions (diagnostics) from actions                |
+| Visitor                 | Behavioral | 06: document rendering; 05: ADF conversion; 04: index traversal                                     | Add an output format without changing the structure          |
+| Interpreter             | Behavioral | 01: filter language `status:validated module:vat`; 03: `@rule` grammar                              | Small, documented, testable domain languages                 |
+| Memento                 | Behavioral | 02 (`json-dir`, V1), 05: snapshot before writing, rollback                                          | Restore what a failed write of several files had changed     |
+| Iterator                | Behavioral | 03: annotation stream; 05: Jira pagination                                                          | Traverse large volumes without loading everything            |
+| Builder                 | Creational | 01: `RuleQuery`; 06: `DocumentBuilder`; 09: `ConfigBuilder`                                         | Build rich, immutable objects step by step                   |
+| Factory Method          | Creational | 03: language profile per extension                                                                  | Instantiate without knowing the concrete class               |
+| Prototype               | Creational | 09: `init` templates (legacy, greenfield, business application)                                     | Copy a reference configuration, then adjust it               |
 
-The **Singleton** pattern is deliberately rejected: shared state (configuration, adapter registry) goes through an explicit, injected `AppContext`. This keeps tests parallel and lets the LSP server handle several workspaces.
+The **Singleton** pattern is deliberately rejected: shared state (configuration, adapters) goes through an explicit, injected `AppContext`. This keeps tests parallel and lets the LSP server handle several workspaces.
 
 ### 8.2 Complementary patterns (non-GoF)
 
-| Pattern                        | Where      | Role                                                                   |
-| ------------------------------ | ---------- | ---------------------------------------------------------------------- |
-| Ports and adapters (hexagonal) | Everywhere | Isolate the domain from I/O                                            |
-| Repository                     | 02         | The `RuleSource` port acts as a repository for the `RuleSet` aggregate |
-| Unit of Work                   | 02, 05     | `ChangeSet` groups changes and applies them at once                    |
+| Pattern                        | Where      | Role                                                                          |
+| ------------------------------ | ---------- | ----------------------------------------------------------------------------- |
+| Ports and adapters (hexagonal) | Everywhere | Isolate the domain from I/O                                                   |
+| Repository                     | 02         | `RuleReader` and `RuleWriter` act as a repository for the `RuleSet` aggregate |
+| Unit of Work                   | 02, 05     | `ChangeSet` groups changes and applies them at once                           |
 
 ## 9. Cross-cutting conventions
 
@@ -402,8 +401,8 @@ Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <hu
 | ---- | -------------------------------------------------------------------------------------- |
 | 0    | Success, no blocking finding                                                           |
 | 1    | `check`: at least one error-level finding                                              |
-| 2    | Invalid usage or configuration                                                         |
-| 3    | Source unreadable, invalid or not found                                                |
+| 2    | Invalid usage or configuration, or a change the Rules storage refuses                  |
+| 3    | Source not found, invalid, not readable or not writable                                |
 | 4    | Remote adapter error (network, authentication, quota)                                  |
 | 5    | Write conflict (source changed between read and write, Confluence page edited by hand) |
 | 10   | Unexpected internal error (panic)                                                      |
@@ -429,7 +428,7 @@ Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <hu
 | Secrets           | Never in `rulelink.toml`. Environment variables (`RULELINK_JIRA_TOKEN`), `${env:VAR}` interpolation, or the OS keychain through `rulelink auth` (V1, `keyring` crate) |
 | Network           | Only remote adapters open connections. `check`, `explain`, `where` and `context` never call the network                                                               |
 | External adapters | Run only when declared in the configuration, with an explicit path or command. No automatic `PATH` discovery in CI                                                    |
-| Writes            | Atomic writes (temporary file, then rename), file lock while writing                                                                                                  |
+| Writes            | Atomic writes (temporary file, then rename). A file lock for the Rules storage is postponed (02, section 3)                                                           |
 | Imported content  | Text from Jira or issues is data. Skills present it to the agent as such                                                                                              |
 
 ### 9.6 Performance

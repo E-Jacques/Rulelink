@@ -54,6 +54,8 @@
 
 The skeleton is the same for every import. Each adapter provides only the fetch step; extraction and mapping are configurable strategies.
 
+> An importer builds on `StorageAdapter` (02, section 5.1). The `fetch` signature below is to be redesigned with the import feature. How the resulting `ChangeSet` is written is open (02, section 9).
+
 ```mermaid
 classDiagram
     class ImportPipeline {

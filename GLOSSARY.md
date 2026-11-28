@@ -12,8 +12,14 @@ _Avoid_: Requirement, user story, ticket, business rule (when ambiguous)
 External data (a Jira issue, a CSV row, a GitHub issue) from which candidate Rules are extracted. Never a Rule itself, and treated as untrusted text.
 _Avoid_: Ticket, issue (as a synonym for Rule)
 
+**Rule set**:
+Everything a project keeps about its Rules: the Rules, the Retired identifiers and the record used to number new Rules. A search result is just Rules, not a Rule set.
+
+**Rules storage**:
+Any place that holds actual Rules and that a Storage adapter reads or writes. Imported items are not Rules.
+
 **Source**:
-The single place where Rules are authored and persisted (a JSON file in the MVP).
+The one Rules storage the project treats as authoritative: the single place where Rules are authored and persisted (a JSON file in the MVP).
 _Avoid_: Source of truth (in prose), database, rules.json (as a concept)
 
 **Import**:
@@ -21,11 +27,11 @@ A one-shot pull of Imported items into the Source as `proposed` Rules. Never pro
 _Avoid_: Sync, synchronisation
 
 **Publication**:
-A generated, read-only rendering of the Rules (e.g. a Confluence page). Never read back as a Source.
-_Avoid_: Export (for a Confluence page), sync
+A generated, read-only copy of the Rules for people or tools to use (e.g. a Confluence page, or a CSV, Markdown or JSON export). Never read back as a Source. To **export** is to create a Publication as a file.
+_Avoid_: Export (as a noun for a Confluence page), sync
 
 **Canonical form**:
-The one line-oriented, sorted layout in which the Source file is always written, so independent edits touch different lines.
+The one line-oriented, sorted layout in which a JSON Rules file is always written, so independent edits touch different lines.
 
 **Identifier**:
 The permanent name of a Rule (e.g. `RULE-042`): an upper-case prefix (a letter, then upper-case letters, digits or `_`), one hyphen, then upper-case letters, digits or `_`. `RULE-042`, `BR-7` and `PRICING_V2-A1` are valid; `rule-042`, `RULE042`, `RULE-` and `1RULE-042` are not. Immutable: it is never changed, reassigned or reused, even after the Rule is rejected or obsolete.
@@ -46,7 +52,7 @@ A previously validated Rule that no longer applies. Its identifier is retired.
 A proposed Rule a human declined. It stays in the Source so it is not proposed again, and its identifier is retired.
 
 **Retired identifier**:
-An identifier of an obsolete or rejected Rule. It is never allocated again.
+The Identifier of a Rule that became obsolete or rejected. Retirement is permanent, even if the Rule is no longer stored: the Identifier is never allocated again.
 
 ## Linking
 
@@ -57,6 +63,16 @@ _Avoid_: Tag, link (as a noun for the comment)
 **Finding**:
 One result of `check`, with a severity, about a Rule, an Annotation or the Source.
 _Avoid_: Error, violation, issue
+
+## Adapters
+
+**Storage adapter**:
+What connects Rulelink to a place where it reads or writes Rules, Imported items or Publications. That place is not always a Rules storage. It has nothing to do with finding Annotations.
+_Avoid_: Adapter (alone, where the difference matters)
+
+**Scanner adapter**:
+What finds Annotations in code. It does not store or load Rules.
+_Avoid_: Adapter (alone, where the difference matters)
 
 ## Documentation
 
