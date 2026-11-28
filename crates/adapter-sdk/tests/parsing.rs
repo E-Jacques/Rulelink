@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rulelink_adapter_sdk::{
-    ParseError, ParseResult, Parsed, ProjectPath, Property, RawTable, RawValue, TableParser,
-    Warning, required_text,
+    ConfigError, ConfigResult, ProjectPath, Property, RawTable, RawValue, TableParser, Warning,
+    WithWarnings, required_text,
 };
 
 /// A required property.
@@ -14,8 +14,8 @@ struct Name(String);
 
 impl Property for Name {
     const KEY: &'static str = "demo.name";
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
-        required_text(Self::KEY, raw).map(|text| Parsed::new(Self(text.to_owned())))
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
+        required_text(Self::KEY, raw).map(|text| WithWarnings::new(Self(text.to_owned())))
     }
 }
 
@@ -25,12 +25,12 @@ struct Mode(String);
 
 impl Property for Mode {
     const KEY: &'static str = "demo.mode";
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let Some(value) = raw else {
-            return Ok(Parsed::new(Self("plain".to_owned())));
+            return Ok(WithWarnings::new(Self("plain".to_owned())));
         };
         let text = required_text(Self::KEY, Some(value))?;
-        let mut parsed = Parsed::new(Self(text.to_owned()));
+        let mut parsed = WithWarnings::new(Self(text.to_owned()));
         if text == "old" {
             parsed
                 .warnings
@@ -46,8 +46,8 @@ struct Forgotten;
 
 impl Property for Forgotten {
     const KEY: &'static str = "demo.forgotten";
-    fn parse(_: Option<&RawValue>) -> ParseResult<Self> {
-        Ok(Parsed::new(Self))
+    fn parse(_: Option<&RawValue>) -> ConfigResult<Self> {
+        Ok(WithWarnings::new(Self))
     }
 }
 
@@ -59,35 +59,29 @@ fn table(entries: &[(&str, &str)]) -> RawTable {
     RawTable::new("demo", entries)
 }
 
-fn demo(entries: &[(&str, &str)]) -> ParseResult<rulelink_adapter_sdk::ConfigMap> {
+fn demo(entries: &[(&str, &str)]) -> ConfigResult<rulelink_adapter_sdk::ConfigMap> {
     TableParser::new(table(entries))
         .property::<Name>()
         .property::<Mode>()
         .finish()
 }
 
-fn messages(error: &ParseError) -> Vec<&str> {
+fn messages(error: &ConfigError) -> Vec<&str> {
     error.problems().map(|p| p.message.as_str()).collect()
 }
 
 #[test]
 fn a_parsed_map_holds_every_declared_property_with_its_default() {
     let parsed = demo(&[("name", "a")]).expect("valid");
-    assert_eq!(
-        parsed.configuration.get::<Name>(),
-        Ok(&Name("a".to_owned()))
-    );
-    assert_eq!(
-        parsed.configuration.get::<Mode>(),
-        Ok(&Mode("plain".to_owned()))
-    );
+    assert_eq!(parsed.value.get::<Name>(), Ok(&Name("a".to_owned())));
+    assert_eq!(parsed.value.get::<Mode>(), Ok(&Mode("plain".to_owned())));
     assert_eq!(parsed.warnings.len(), 0);
 }
 
 #[test]
 fn a_property_that_was_never_declared_is_reported_by_key() {
     let parsed = demo(&[("name", "a")]).expect("valid");
-    let error = parsed.configuration.get::<Forgotten>().expect_err("absent");
+    let error = parsed.value.get::<Forgotten>().expect_err("absent");
     assert!(error.to_string().contains("demo.forgotten"), "{error}");
 }
 

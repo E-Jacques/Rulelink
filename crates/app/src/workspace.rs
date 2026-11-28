@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use rulelink_adapter_json::JsonAdapter;
 use rulelink_adapter_scan_fs::{ScanExclude, ScanFsConfig};
 use rulelink_adapter_sdk::{
-    AdapterContext, CancellationToken, ConfigMap, ParseResult, Parsed, Property, RawTable,
-    SourceStorage,
+    AdapterContext, CancellationToken, ConfigMap, ConfigResult, Property, RawTable, SourceStorage,
+    WithWarnings,
 };
 use rulelink_check::Levels;
 use rulelink_config::{AdapterCatalog, CheckLevels, IdPrefix, RulesPrefix, SourceEntry};
@@ -19,10 +19,10 @@ use crate::Error;
 fn create_source<A: SourceStorage + 'static>(
     settings: RawTable,
     context: &AdapterContext,
-) -> ParseResult<Box<dyn SourceStorage>> {
+) -> ConfigResult<Box<dyn SourceStorage>> {
     let parsed = A::create(settings, context)?;
-    Ok(Parsed {
-        configuration: Box::new(parsed.configuration),
+    Ok(WithWarnings {
+        value: Box::new(parsed.value),
         warnings: parsed.warnings,
     })
 }
@@ -51,15 +51,15 @@ impl Workspace {
     ///
     /// # Errors
     /// [`Error::Config`] for a missing, unreadable or invalid `rulelink.toml`.
-    pub fn open(root: &Path, cancel: &CancellationToken) -> Result<Parsed<Self>, Error> {
+    pub fn open(root: &Path, cancel: &CancellationToken) -> Result<WithWarnings<Self>, Error> {
         let context = AdapterContext {
             project_root: root.to_path_buf(),
             cancel: cancel.clone(),
         };
         let parsed = rulelink_config::load(&context, CATALOG)?;
-        let loaded = parsed.configuration;
-        Ok(Parsed {
-            configuration: Self {
+        let loaded = parsed.value;
+        Ok(WithWarnings {
+            value: Self {
                 root: context.project_root,
                 settings: loaded.configuration,
                 source: loaded.source,
@@ -115,7 +115,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         let opened = Workspace::open(dir.path(), &cancel).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(opened.warnings.len(), 0);
-        let project = opened.configuration;
+        let project = opened.value;
         assert_eq!(project.id_prefix().map(IdPrefix::as_str).ok(), Some("BR"));
         assert_eq!(
             project.source_path().ok(),

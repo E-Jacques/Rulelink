@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::suggest::closest;
-use crate::{ParseError, Problem};
+use crate::{ConfigError, Problem};
 
 /// Starts a name reserved for a team's own notes and other tools.
 const EXTENSION_PREFIX: &str = "x-";
@@ -74,18 +74,18 @@ impl RawValue {
 /// ```
 ///
 /// # Errors
-/// [`ParseError`] if `raw` is absent or is not text.
-pub fn required_text<'a>(key: &str, raw: Option<&'a RawValue>) -> Result<&'a str, ParseError> {
+/// [`ConfigError`] if `raw` is absent or is not text.
+pub fn required_text<'a>(key: &str, raw: Option<&'a RawValue>) -> Result<&'a str, ConfigError> {
     match raw {
         Some(RawValue::String(text)) => Ok(text),
-        Some(other) => Err(ParseError::new(Problem::new(
+        Some(other) => Err(ConfigError::new(Problem::new(
             key,
             format!(
                 "`{key}` must be text in quotes, found {}",
                 other.kind_name()
             ),
         ))),
-        None => Err(ParseError::new(Problem::new(
+        None => Err(ConfigError::new(Problem::new(
             key,
             format!("missing `{key}`"),
         ))),

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use rulelink_adapter_sdk::{
-    AdapterContext, ParseResult, Parsed, RawTable, RuleReader, RuleWriter, StorageAdapter,
-    StorageError, StoredRuleSet, TableParser, WriteOutcome,
+    AdapterContext, ConfigResult, RawTable, RuleReader, RuleWriter, StorageAdapter, StorageError,
+    StorageErrorKind, StoredRuleSet, TableParser, WithWarnings, WriteOutcome,
 };
 use rulelink_model::{Rule, RuleId, RuleSet};
 
@@ -35,8 +35,8 @@ use settings::SourcePath;
 ///     cancel: Default::default(),
 /// };
 /// // Nothing is read: the file does not have to exist yet.
-/// let adapter = JsonAdapter::create(settings, &context)?.configuration;
-/// # Ok::<(), rulelink_adapter_sdk::ParseError>(())
+/// let adapter = JsonAdapter::create(settings, &context)?.value;
+/// # Ok::<(), rulelink_adapter_sdk::ConfigError>(())
 /// ```
 #[derive(Debug)]
 pub struct JsonAdapter {
@@ -49,21 +49,21 @@ impl JsonAdapter {
 }
 
 impl StorageAdapter for JsonAdapter {
-    fn create(settings: RawTable, context: &AdapterContext) -> ParseResult<Self> {
+    fn create(settings: RawTable, context: &AdapterContext) -> ConfigResult<Self> {
         let parsed = TableParser::new(settings)
             .property::<SourcePath>()
             .finish()?;
         // The property was just declared: it is in the map.
         let path = parsed
-            .configuration
+            .value
             .get::<SourcePath>()
             .map_err(|e| {
-                use rulelink_adapter_sdk::{ParseError, Problem};
-                ParseError::new(Problem::new(e.key, e.to_string()))
+                use rulelink_adapter_sdk::{ConfigError, Problem};
+                ConfigError::new(Problem::new(e.key, e.to_string()))
             })?
             .as_path();
-        Ok(Parsed {
-            configuration: Self {
+        Ok(WithWarnings {
+            value: Self {
                 path: context.project_root.join(path),
             },
             warnings: parsed.warnings,
@@ -95,9 +95,18 @@ impl RuleWriter for JsonAdapter {
     }
 
     async fn write_ruleset(&self, rules: &RuleSet) -> Result<WriteOutcome, StorageError> {
-        // A file that cannot be read has nothing to compare with: the write reports why.
-        if fs::read_to_string(&self.path).is_ok_and(|text| rules.is_canonical(&text)) {
-            return Ok(WriteOutcome::Unchanged);
+        // Content that cannot be read as a Rule set is reported, never replaced: the caller
+        // may not have read it first. A missing file has nothing to lose.
+        match self.read_ruleset().await {
+            // The file is in canonical form and would be written as it already is.
+            Ok(stored)
+                if stored.canonical && stored.rules.to_canonical() == rules.to_canonical() =>
+            {
+                return Ok(WriteOutcome::Unchanged);
+            }
+            Ok(_) => {}
+            Err(error) if *error.kind() == StorageErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
         replace_file(&self.path, &rules.to_canonical())
             .map_err(|e| error::write_failed(&self.path, &e))?;

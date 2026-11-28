@@ -62,7 +62,7 @@ Skipped: files ignored by `.gitignore`, `.ignore` or `.rulelinkignore`; files ma
 
 ### The rules file
 
-The rules file is scanned like any other file. If the text of a Rule quotes an Annotation after a comment opener, such as `// @rule RULE-007`, it counts as a citation, and `check` can then take a Rule with no code for a linked one. To prevent this, list the rules file in a `.rulelinkignore` file at the root of your project:
+The rules file is scanned like any other file. If the text of a Rule quotes an Annotation after a comment opener, such as `// @rule RULE-007`, it counts as a citation. `where` then lists the rules file, and `check` can take a Rule with no code for a linked one. A quoted Identifier that no Rule has, or that is retired, adds a Finding, so a `check` that passed with an earlier version can fail. A `//` in a web address counts as a comment opener too. To prevent this, list the rules file in a `.rulelinkignore` file at the root of your project:
 
 ```text
 rules/rules.json

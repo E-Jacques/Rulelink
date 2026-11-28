@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use rulelink_adapter_sdk::{
-    ParseError, ParseResult, Parsed, Problem, ProjectPath, Property, RawValue, required_text,
+    ConfigError, ConfigResult, Problem, ProjectPath, Property, RawValue, WithWarnings,
+    required_text,
 };
 
 /// `source.path`: the JSON file holding the Rules, inside the project. Required.
@@ -20,13 +21,13 @@ impl SourcePath {
 impl Property for SourcePath {
     const KEY: &'static str = "source.path";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let text = required_text(Self::KEY, raw)?;
         let path = ProjectPath::parse(text).map_err(|why| {
             let message = format!("`{}` \"{}\" {why}", Self::KEY, text.escape_debug());
-            ParseError::new(Problem::new(Self::KEY, message))
+            ConfigError::new(Problem::new(Self::KEY, message))
         })?;
-        Ok(Parsed::new(Self(path)))
+        Ok(WithWarnings::new(Self(path)))
     }
 }
 
@@ -39,7 +40,7 @@ mod tests {
     use super::*;
     use crate::JsonAdapter;
 
-    fn create(entries: BTreeMap<String, RawValue>) -> ParseResult<JsonAdapter> {
+    fn create(entries: BTreeMap<String, RawValue>) -> ConfigResult<JsonAdapter> {
         let context = AdapterContext {
             project_root: "project".into(),
             cancel: rulelink_adapter_sdk::CancellationToken::default(),

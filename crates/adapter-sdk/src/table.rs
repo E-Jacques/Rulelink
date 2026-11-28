@@ -1,5 +1,6 @@
 use crate::{
-    ConfigMap, ParseError, ParseResult, Parsed, Problem, Property, RawTable, RawValue, is_extension,
+    ConfigError, ConfigMap, ConfigResult, Problem, Property, RawTable, RawValue, WithWarnings,
+    is_extension,
 };
 
 /// Joins two parses: every problem of both, or one map holding the settings of both.
@@ -15,12 +16,12 @@ use crate::{
 /// # Errors
 /// The problems of `first` followed by those of `second`.
 pub fn combine(
-    first: ParseResult<ConfigMap>,
-    second: ParseResult<ConfigMap>,
-) -> ParseResult<ConfigMap> {
+    first: ConfigResult<ConfigMap>,
+    second: ConfigResult<ConfigMap>,
+) -> ConfigResult<ConfigMap> {
     match (first, second) {
         (Ok(mut first), Ok(second)) => {
-            first.configuration.merge(second.configuration);
+            first.value.merge(second.value);
             first.warnings.extend(second.warnings);
             Ok(first)
         }
@@ -37,11 +38,11 @@ pub fn combine(
 ///
 /// ```
 /// # use std::collections::BTreeMap;
-/// # use rulelink_adapter_sdk::{ParseResult, Parsed, Property, RawTable, RawValue, TableParser};
+/// # use rulelink_adapter_sdk::{ConfigResult, WithWarnings, Property, RawTable, RawValue, TableParser};
 /// # #[derive(Debug)] struct Path;
 /// # impl Property for Path {
 /// #     const KEY: &'static str = "source.path";
-/// #     fn parse(_: Option<&RawValue>) -> ParseResult<Self> { Ok(Parsed::new(Path)) }
+/// #     fn parse(_: Option<&RawValue>) -> ConfigResult<Self> { Ok(WithWarnings::new(Path)) }
 /// # }
 /// let entries = BTreeMap::from([("pat".to_owned(), RawValue::Boolean(true))]);
 /// let error = TableParser::new(RawTable::new("source", entries))
@@ -57,7 +58,7 @@ pub fn combine(
 pub struct TableParser {
     table: RawTable,
     known: Vec<&'static str>,
-    result: ParseResult<ConfigMap>,
+    result: ConfigResult<ConfigMap>,
 }
 
 impl TableParser {
@@ -66,7 +67,7 @@ impl TableParser {
         Self {
             known: table.split.clone(),
             table,
-            result: Ok(Parsed::new(ConfigMap::new())),
+            result: Ok(WithWarnings::new(ConfigMap::new())),
         }
     }
 
@@ -86,9 +87,9 @@ impl TableParser {
         let raw = self.claim(name);
         let parsed = P::parse(raw.as_ref()).map(|parsed| {
             let mut map = ConfigMap::new();
-            map.insert(parsed.configuration);
-            Parsed {
-                configuration: map,
+            map.insert(parsed.value);
+            WithWarnings {
+                value: map,
                 warnings: parsed.warnings,
             }
         });
@@ -100,7 +101,7 @@ impl TableParser {
     pub fn section(
         mut self,
         name: &'static str,
-        parse: impl FnOnce(RawTable) -> ParseResult<ConfigMap>,
+        parse: impl FnOnce(RawTable) -> ConfigResult<ConfigMap>,
     ) -> Self {
         let path = self.table.written(name);
         let parsed = match self.claim(name) {
@@ -108,7 +109,7 @@ impl TableParser {
             Some(RawValue::Table(entries)) => parse(RawTable::new(path, entries)),
             Some(other) => {
                 let message = format!("`{path}` must be a section, found {}", other.kind_name());
-                Err(ParseError::new(Problem::new(path, message)))
+                Err(ConfigError::new(Problem::new(path, message)))
             }
         };
         self.add(parsed)
@@ -124,7 +125,7 @@ impl TableParser {
     ///
     /// # Errors
     /// Every problem of the declared settings, then one for each unknown name.
-    pub fn finish(mut self) -> ParseResult<ConfigMap> {
+    pub fn finish(mut self) -> ConfigResult<ConfigMap> {
         let unknown: Vec<Problem> = self
             .table
             .entries
@@ -133,7 +134,7 @@ impl TableParser {
             .map(|name| self.table.unknown(name, &self.known))
             .collect();
         for problem in unknown {
-            self = self.add(Err(ParseError::new(problem)));
+            self = self.add(Err(ConfigError::new(problem)));
         }
         self.result
     }
@@ -143,7 +144,7 @@ impl TableParser {
         self.table.entries.remove(name)
     }
 
-    fn add(mut self, parsed: ParseResult<ConfigMap>) -> Self {
+    fn add(mut self, parsed: ConfigResult<ConfigMap>) -> Self {
         self.result = combine(self.result, parsed);
         self
     }

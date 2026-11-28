@@ -125,7 +125,7 @@ mod tests {
             .collect();
         ScanExclude::parse(Some(&RawValue::Array(raw)))
             .unwrap_or_else(|e| panic!("{e}"))
-            .configuration
+            .value
     }
 
     fn cited(dir: &tempfile::TempDir, exclude: &[&str]) -> Vec<String> {

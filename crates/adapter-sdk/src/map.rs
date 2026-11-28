@@ -1,7 +1,7 @@
 use std::any::{Any, TypeId};
 use std::collections::BTreeMap;
 
-use crate::{ParseResult, RawValue};
+use crate::{ConfigResult, RawValue};
 
 /// One setting: it decides whether it is required, its default, its type and what is valid.
 ///
@@ -9,7 +9,7 @@ use crate::{ParseResult, RawValue};
 /// one from the settings a user wrote.
 ///
 /// ```
-/// use rulelink_adapter_sdk::{ParseResult, Parsed, Property, RawValue, required_text};
+/// use rulelink_adapter_sdk::{ConfigResult, WithWarnings, Property, RawValue, required_text};
 ///
 /// #[derive(Debug)]
 /// pub struct Space(String);
@@ -17,9 +17,9 @@ use crate::{ParseResult, RawValue};
 /// impl Property for Space {
 ///     const KEY: &'static str = "source.space";
 ///
-///     fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+///     fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
 ///         let text = required_text(Self::KEY, raw)?;
-///         Ok(Parsed::new(Self(text.to_owned())))
+///         Ok(WithWarnings::new(Self(text.to_owned())))
 ///     }
 /// }
 ///
@@ -32,8 +32,8 @@ pub trait Property: Any + std::fmt::Debug + Send + Sync + Sized {
     /// Reads the setting. `raw` is `None` when the file does not write it.
     ///
     /// # Errors
-    /// [`ParseError`](crate::ParseError) if the setting is missing or refused.
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self>;
+    /// [`ConfigError`](crate::ConfigError) if the setting is missing or refused.
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self>;
 }
 
 /// A property was read that no parser declared: a bug, not a user mistake.
@@ -55,16 +55,16 @@ struct Entry {
 ///
 /// ```
 /// # use std::collections::BTreeMap;
-/// # use rulelink_adapter_sdk::{ParseResult, Parsed, Property, RawTable, RawValue, TableParser};
+/// # use rulelink_adapter_sdk::{ConfigResult, WithWarnings, Property, RawTable, RawValue, TableParser};
 /// # #[derive(Debug)] struct Flag;
 /// # impl Property for Flag {
 /// #     const KEY: &'static str = "flag";
-/// #     fn parse(_: Option<&RawValue>) -> ParseResult<Self> { Ok(Parsed::new(Flag)) }
+/// #     fn parse(_: Option<&RawValue>) -> ConfigResult<Self> { Ok(WithWarnings::new(Flag)) }
 /// # }
 /// let table = RawTable::new("", BTreeMap::new());
 /// let parsed = TableParser::new(table).property::<Flag>().finish()?;
-/// assert!(parsed.configuration.get::<Flag>().is_ok());
-/// # Ok::<(), rulelink_adapter_sdk::ParseError>(())
+/// assert!(parsed.value.get::<Flag>().is_ok());
+/// # Ok::<(), rulelink_adapter_sdk::ConfigError>(())
 /// ```
 pub struct ConfigMap {
     entries: BTreeMap<TypeId, Entry>,

@@ -66,7 +66,7 @@ flowchart TB
 
 ## 2. The parsing contract
 
-A **storage adapter** has one entry point for its settings, `StorageAdapter::create(settings, context) -> ParseResult<Self>`: it validates them and builds the adapter (02 section 5.1). Its `ParseError` is the configuration error. Inside `create`, it may use `TableParser` and `Property` to get the behaviour below. `AdapterConfig` is not part of the storage contract; scanner adapters, which have their own traits, keep it as designed here.
+A **storage adapter** has one entry point for its settings, `StorageAdapter::create(settings, context) -> ConfigResult<Self>`: it validates them and builds the adapter (02 section 5.1). Its `ConfigError` is the configuration error. Inside `create`, it may use `TableParser` and `Property` to get the behaviour below. `AdapterConfig` is not part of the storage contract; scanner adapters, which have their own traits, keep it as designed here.
 
 ```mermaid
 classDiagram
@@ -75,23 +75,23 @@ classDiagram
     class Property {
         <<trait>>
         +KEY : str
-        +parse(raw Option~RawValue~) ParseResult~Self~
+        +parse(raw Option~RawValue~) ConfigResult~Self~
     }
     class AdapterConfig {
         <<trait>>
         +kind() str
-        +parse(table RawTable) ParseResult~ConfigMap~
+        +parse(table RawTable) ConfigResult~ConfigMap~
     }
     class TableParser {
         +new(table RawTable) TableParser
         +property~P~() TableParser
-        +finish() ParseResult~ConfigMap~
+        +finish() ConfigResult~ConfigMap~
     }
     class Parsed~T~ {
         +configuration T
         +warnings Vec~Warning~
     }
-    class ParseError {
+    class ConfigError {
         +problems NonEmpty~Problem~
     }
     class ConfigMap {
@@ -110,17 +110,17 @@ classDiagram
     AdapterConfig ..> TableParser : uses
     TableParser ..> Property : calls each
     TableParser ..> Parsed : Ok
-    TableParser ..> ParseError : Err
+    TableParser ..> ConfigError : Err
     Parsed o-- ConfigMap : T for a table
     Parsed o-- Warning
-    ParseError o-- Problem
+    ConfigError o-- Problem
 ```
 
 ```rust
-pub type ParseResult<T> = Result<Parsed<T>, ParseError>;
+pub type ConfigResult<T> = Result<WithWarnings<T>, ConfigError>;
 ```
 
-A property returns `ParseResult<Self>`. A table and the whole file return `ParseResult<ConfigMap>`; a storage adapter's `create` returns `ParseResult<Self>`. Loading the whole file also keeps the Source adapter that `create` built, beside the map:
+A property returns `ConfigResult<Self>`. A table and the whole file return `ConfigResult<ConfigMap>`; a storage adapter's `create` returns `ConfigResult<Self>`. Loading the whole file also keeps the Source adapter that `create` built, beside the map:
 
 ```rust
 pub struct Loaded {
@@ -129,7 +129,7 @@ pub struct Loaded {
     /// `source.path` as written, only for output that names the rules file.
     pub source_path: Option<ProjectPath>,
 }
-// load(..) -> ParseResult<Loaded>
+// load(..) -> ConfigResult<Loaded>
 ```
 
 **A property** decides everything about itself: whether it is required, its default, its type, normalisation, validation and its warnings. It receives `None` when the key is absent.
@@ -224,8 +224,8 @@ flowchart TD
     CK --> M
 
     M --> Q{"any problem?"}
-    Q -- yes --> E["Err ParseError<br/>problems only, warnings dropped"]
-    Q -- no --> O["Ok Parsed<br/>configuration, Source adapter + warnings"]
+    Q -- yes --> E["Err ConfigError<br/>problems only, warnings dropped"]
+    Q -- no --> O["Ok WithWarnings<br/>configuration, Source adapter + warnings"]
 ```
 
 Only two failures stop at once: invalid TOML and an unsupported version, because nothing after them can be trusted. A top-level key or section that nobody owns is a problem too. As documented in 09 §3, its message suggests the closest known key, and `x-*` keys and the content of `[adapters.*]` are accepted without a message.
@@ -244,8 +244,8 @@ sequenceDiagram
     CLI->>WS: open(root)
     WS->>CFG: load(root, adapter list)
     CFG->>AD: create(source settings, context), or parse(own table) for the scanner
-    AD-->>CFG: ParseResult of the adapter, or of a ConfigMap
-    CFG-->>WS: ParseResult of Loaded
+    AD-->>CFG: ConfigResult of the adapter, or of a ConfigMap
+    CFG-->>WS: ConfigResult of Loaded
     alt configuration refused
         WS-->>CLI: Err with problems
         CLI->>OUT: error(failure)
@@ -299,7 +299,7 @@ flowchart LR
 
 | Ticket | Reuses | Still missing |
 | --- | --- | --- |
-| #60 `doctor` | all problems from one parse, or all warnings when it succeeds | Source checks, with `read_ruleset` on the adapter that `create` built. If only another section fails, `doctor` needs that adapter from a failed parse, which `ParseError` does not give for now (see D6) |
+| #60 `doctor` | all problems from one parse, or all warnings when it succeeds | Source checks, with `read_ruleset` on the adapter that `create` built. If only another section fails, `doctor` needs that adapter from a failed parse, which `ConfigError` does not give for now (see D6) |
 | #63 property reference | one owner per property, one page section per owner | the public pages |
 | #16 `check --format json` | warnings as data | whether the report schema includes them |
 
@@ -313,7 +313,7 @@ Rejected: a text map (`map["source.path"]`), where every reader converts the val
 
 ### D2. Do warnings survive a failed parse? Decided: no
 
-`ParseError` holds problems only, and warnings come only with an `Ok` result. This keeps the code simpler.
+`ConfigError` holds problems only, and warnings come only with an `Ok` result. This keeps the code simpler.
 
 Accepted cost: a warning that would explain a problem appears only once the problem is fixed.
 
@@ -355,4 +355,4 @@ Rejected: `config` owning the section with `scan-fs` checking the globs, validat
 
 `doctor` skips the Source checks when the configuration is invalid, even if `[source]` is fine. #60 accepts that an invalid configuration "may hide" the Source.
 
-Planned later: more rules will be added so that `ParseError` also carries the values that did parse (the rejected option for now). They are not defined yet, and will have to say how this fits the parser's guarantees, since such a map is incomplete.
+Planned later: more rules will be added so that `ConfigError` also carries the values that did parse (the rejected option for now). They are not defined yet, and will have to say how this fits the parser's guarantees, since such a map is incomplete.

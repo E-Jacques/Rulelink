@@ -24,14 +24,16 @@ impl RuleSet {
     /// ```
     ///
     /// # Errors
-    /// [`RetiredIdentifier`] for a retired Identifier whose Rule is no longer in the set.
-    /// Nothing changes then.
+    /// [`RetiredIdentifier`] for a retired Identifier whose Rule is no longer in the set, or
+    /// that would put it back into use as `proposed` or `validated`. Nothing changes then.
     pub fn put(&mut self, rule: Rule) -> Result<(), RetiredIdentifier> {
         let at = self.rules.iter().position(|r| r.id == rule.id);
-        if at.is_none() && self.retired.contains(&rule.id) {
+        let retires = matches!(rule.status, RuleStatus::Obsolete | RuleStatus::Rejected);
+        // Only the retired Rule itself, still retired, may be saved under its Identifier.
+        if self.retired.contains(&rule.id) && (at.is_none() || !retires) {
             return Err(RetiredIdentifier(rule.id));
         }
-        if matches!(rule.status, RuleStatus::Obsolete | RuleStatus::Rejected) {
+        if retires {
             self.retire(&rule.id);
         }
         self.record_number(&rule.id);
@@ -120,6 +122,20 @@ mod tests {
             Err(RetiredIdentifier(RuleId("RULE-007".into())))
         );
         assert_eq!(set, before);
+    }
+
+    #[test]
+    fn a_stored_retired_rule_cannot_come_back_into_use() {
+        let mut set = RuleSet::empty();
+        assert_eq!(set.put(rule("RULE-001", RuleStatus::Rejected)), Ok(()));
+        let before = set.clone();
+        for status in [RuleStatus::Proposed, RuleStatus::Validated] {
+            assert_eq!(
+                set.put(rule("RULE-001", status)),
+                Err(RetiredIdentifier(RuleId("RULE-001".into())))
+            );
+            assert_eq!(set, before);
+        }
     }
 
     #[test]

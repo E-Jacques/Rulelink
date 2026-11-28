@@ -140,7 +140,7 @@ fn open(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<Workspace
     for warning in &opened.warnings {
         out.warn(warning)?;
     }
-    Ok(opened.configuration)
+    Ok(opened.value)
 }
 
 /// Runs the command line. Only `check` can run to the end and still fail the run.

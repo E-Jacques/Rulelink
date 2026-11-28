@@ -112,7 +112,7 @@ Signatures (proposals; names of supporting types may change with the implementat
 ```rust
 pub trait StorageAdapter: Send + Sync {
     /// Validates the settings and builds the adapter.
-    fn create(settings: RawTable, context: &AdapterContext) -> ParseResult<Self>
+    fn create(settings: RawTable, context: &AdapterContext) -> ConfigResult<Self>
     where
         Self: Sized;
 }
@@ -149,10 +149,10 @@ These are the only public methods of a storage adapter used as a Source. Callers
 | `init` | Creates the storage, empty. If it already exists, returns `AlreadyExists` and leaves it unchanged |
 | `read_ruleset` | Returns the whole rule set, and whether it is stored in canonical form (as this adapter would write it). Content of the wrong shape is the `WrongShape` error, which `check` reports as a Finding instead of failing |
 | `read_rule` | Returns `None` when the Rule does not exist. A missing or broken storage is still an error. The caller decides what a missing Rule means: for an Identifier the user typed, invalid input (exit code 2). `None` does not make an Identifier free: it may be retired |
-| `write_ruleset` | Replaces the rule set. If there is nothing to change, leaves the storage untouched and returns `Unchanged`. For the JSON source, a change of layout alone is `Changed` |
-| `write_rule` | Adds the Rule, or replaces the Rule with the same Identifier, and keeps `retired` and `sequences` up to date. It refuses a retired Identifier whose Rule is no longer in the storage. These checks live in `rulelink-model`, so every adapter applies the same ones. It cannot tell an intended addition from a replacement: adding an Identifier that is in use replaces that Rule. An Identifier is still never reassigned to a different Rule: the calling code must allocate a new Identifier before saving a new Rule, because `write_rule` alone does not guarantee it. Returns a `WriteOutcome` as `write_ruleset` does |
+| `write_ruleset` | Replaces the rule set. If there is nothing to change, leaves the storage untouched and returns `Unchanged`. For the JSON source, a change of layout alone is `Changed`. Stored content that cannot be read as a rule set is never replaced: the write returns the error that reading it gives, whether or not the caller read first. A missing storage is created |
+| `write_rule` | Adds the Rule, or replaces the Rule with the same Identifier, and keeps `retired` and `sequences` up to date. It refuses a retired Identifier whose Rule is no longer in the storage, and refuses to put a stored retired Rule back into use as `proposed` or `validated`: retirement is permanent. These checks live in `rulelink-model`, so every adapter applies the same ones. It cannot tell an intended addition from a replacement: adding an Identifier that is in use replaces that Rule. An Identifier is still never reassigned to a different Rule: the calling code must allocate a new Identifier before saving a new Rule, because `write_rule` alone does not guarantee it. Returns a `WriteOutcome` as `write_ruleset` does |
 
-`AdapterContext` is passed to `create` only, and the adapter keeps what it needs. It carries the project root and the process cancellation signal, whose type is defined in the SDK so that no adapter depends on `app`. The adapter must check the signal itself: passing it does not stop a file operation. Secrets, an HTTP client and logging are added to the context when an adapter needs them; shared services always come from the application, and an adapter never reads the environment directly. Cancelling one request of a long-running process, without the others, is not designed yet.
+`AdapterContext` is passed to `create` only, and the adapter keeps what it needs. It carries the project root and the process cancellation signal, whose type is defined in the SDK so that no adapter depends on `app`. The adapter must check the signal itself: passing it does not stop a file operation. The JSON adapter does not check it yet: nothing sets the signal, its file operations are short, and `StorageError` has no category for a cancellation. Both are decided when signal handling is built. Secrets, an HTTP client and logging are added to the context when an adapter needs them; shared services always come from the application, and an adapter never reads the environment directly. Cancelling one request of a long-running process, without the others, is not designed yet.
 
 **Errors.** Apart from the configuration error of `create`, every method returns the same `StorageError`, so the application handles failures without knowing the adapter. Each error carries the storage location, as text for display only, and a message with the details.
 
@@ -331,7 +331,7 @@ flowchart LR
 | ----------------------------------------------------------------------- | ------------------------------------------------------ |
 | `StorageAdapter`, `RuleReader`, `RuleWriter`, `SourceStorage`           | Storage traits                                         |
 | `RuleImporter`, `RulePublisher`                                         | Role traits, methods designed later                    |
-| `StorageError`, `WriteOutcome`, `RawTable`, `ParseResult`, `Warning`    | Results                                                |
+| `StorageError`, `WriteOutcome`, `RawTable`, `ConfigResult`, `Warning`    | Results                                                |
 | `AdapterContext` and its cancellation signal                            | Injected services                                      |
 | `RawItem`, `ImportRequest`, `ItemStream`                                | Import types (see 05)                                  |
 | `PublicationDocument`, `PublishTarget`, `PublishPlan`, `PublishReceipt` | Publishing types (see 06)                              |
@@ -361,7 +361,7 @@ flowchart LR
 
 Open:
 
-- **`ChangeSet`**: [01](01-rule-registry.md), [05](05-import.md) and [09](09-project-configuration.md) describe writes and previews as a `ChangeSet` applied by the source. The storage traits have no such method, and what becomes of `ChangeSet` is not decided.
+- **`ChangeSet`**: [00](00-global-architecture.md), [01](01-rule-registry.md), [05](05-import.md) and [09](09-project-configuration.md) describe writes and previews as a `ChangeSet` applied by the source. The storage traits have no such method, and what becomes of `ChangeSet` is not decided.
 - **Storage location in command output**: for now, commands name `source.path` as the configuration writes it. `rulelink-config` reads it in one place, apart from the adapter's own check. A storage that is not a file will need another answer.
 
 Settled:

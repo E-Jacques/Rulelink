@@ -34,9 +34,7 @@ pub async fn init(root: &Path, prefix: &str, cancel: &CancellationToken) -> Resu
 }
 
 async fn create_source(root: &Path, cancel: &CancellationToken) -> Result<(), Error> {
-    let project = Workspace::open(root, cancel)
-        .map_err(internal)?
-        .configuration;
+    let project = Workspace::open(root, cancel).map_err(internal)?.value;
     project.source().init().await.map_err(|e| match e.kind() {
         StorageErrorKind::AlreadyExists => already_initialised(DEFAULT_SOURCE_PATH),
         _ => e.into(),

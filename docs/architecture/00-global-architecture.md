@@ -225,6 +225,8 @@ A single `rulelink` binary exposes the LSP server: `rulelink lsp` is a subcomman
 
 ## 7. Interactions between components
 
+> **Open.** Where this document applies a `ChangeSet` to the source (the flows below, and Unit of Work in 8.2), it predates the storage traits of [02](02-sources-of-truth.md), which have no method for it. What becomes of `ChangeSet` is not decided (02, section 9).
+
 ### 7.1 Matrix
 
 | Caller ↓ / Callee → | 01 Registry                       | 02 Source             | 03 Linking                   | 04 Checks               | 05 Import   | 06 Publishing | 07 Agents |

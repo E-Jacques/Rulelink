@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use rulelink_adapter_sdk::ParseError;
+use rulelink_adapter_sdk::ConfigError;
 
 /// Errors raised by `rulelink-config`.
 #[derive(Debug, thiserror::Error)]
@@ -18,11 +18,11 @@ pub enum Error {
     },
     /// The file is not valid TOML, or a setting is refused.
     #[error("invalid {}:{}", crate::CONFIG_FILE, listed(.0))]
-    Invalid(ParseError),
+    Invalid(ConfigError),
 }
 
 /// One problem stays on the line of the file name; several are already listed below it.
-fn listed(error: &ParseError) -> String {
+fn listed(error: &ConfigError) -> String {
     let separator = if error.problems().nth(1).is_none() {
         " "
     } else {

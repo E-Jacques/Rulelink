@@ -14,8 +14,8 @@ struct Note(bool);
 impl Property for Note {
     const KEY: &'static str = "source.note";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
-        let mut parsed = Parsed::new(Self(raw.is_some()));
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
+        let mut parsed = WithWarnings::new(Self(raw.is_some()));
         if raw.is_some() {
             parsed
                 .warnings
@@ -29,10 +29,10 @@ impl Property for Note {
 struct Fake;
 
 impl StorageAdapter for Fake {
-    fn create(table: RawTable, _: &AdapterContext) -> ParseResult<Self> {
+    fn create(table: RawTable, _: &AdapterContext) -> ConfigResult<Self> {
         let parsed = TableParser::new(table).property::<Note>().finish()?;
-        Ok(Parsed {
-            configuration: Self,
+        Ok(WithWarnings {
+            value: Self,
             warnings: parsed.warnings,
         })
     }
@@ -69,10 +69,10 @@ impl RuleWriter for Fake {
     }
 }
 
-fn create_fake(table: RawTable, context: &AdapterContext) -> ParseResult<Box<dyn SourceStorage>> {
+fn create_fake(table: RawTable, context: &AdapterContext) -> ConfigResult<Box<dyn SourceStorage>> {
     let parsed = Fake::create(table, context)?;
-    Ok(Parsed {
-        configuration: Box::new(parsed.configuration),
+    Ok(WithWarnings {
+        value: Box::new(parsed.value),
         warnings: parsed.warnings,
     })
 }
@@ -85,7 +85,7 @@ impl AdapterConfig for NoScan {
         "none"
     }
 
-    fn parse(&self, table: RawTable) -> ParseResult<ConfigMap> {
+    fn parse(&self, table: RawTable) -> ConfigResult<ConfigMap> {
         TableParser::new(table).finish()
     }
 }
@@ -107,7 +107,7 @@ fn context(root: &std::path::Path) -> AdapterContext {
     }
 }
 
-fn parsed(text: &str) -> ParseResult<Loaded> {
+fn parsed(text: &str) -> ConfigResult<Loaded> {
     parse(text, &context(std::path::Path::new(".")), CATALOG)
 }
 
@@ -118,7 +118,7 @@ fn problems(text: &str) -> Vec<String> {
 
 #[test]
 fn every_property_is_declared() {
-    let loaded = parsed(VALID).expect("valid").configuration;
+    let loaded = parsed(VALID).expect("valid").value;
     let map = loaded.configuration;
     assert!(map.get::<Version>().is_ok());
     assert_eq!(map.get::<SourceKind>().map(SourceKind::as_str), Ok("json"));

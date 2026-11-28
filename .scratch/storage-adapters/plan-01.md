@@ -29,7 +29,26 @@ Not exported yet, for lack of a caller: importer and publisher traits.
 | Rules file | missing, unreadable, not UTF-8, not JSON, wrong shape, other format: one `StorageError` category each |
 | Existing file on `init` | `AlreadyExists`, left as it was; `rulelink.toml` just written is removed |
 | Write failure | `WriteFailed`, exit 3; temporary file removed, previous file intact |
-| Rule given to `write_rule` | a retired Identifier with no Rule left is `Refused` |
+| Rule given to `write_rule` | a retired Identifier is `Refused` if no Rule holds it or the Rule would come back into use. Its fields are not checked: the caller must give a valid Rule |
+| Stored content on `write_ruleset` | what cannot be read as a Rule set is never replaced |
+| Rules file seen by the scan | scanned like any file (user's decision); Rule text can cite. `.rulelinkignore` prevents it |
+
+## Planning answers
+
+- **Interface:** the traits of 02 section 5.1. The caller sees `create`, then reads and writes.
+- **Misuse:** writing without reading first (the write checks the stored content itself); saving a retired Identifier (`put` refuses it); adding a Rule under an Identifier in use (not detected: allocate first); two writers at once (not detected, postponed); calling `init` before `rulelink.toml` exists (the adapter needs its settings).
+- **Ownership:** settings are checked by the adapter, the checks on saving a Rule by the model, exit codes by `app`, printing by the CLI.
+- **One sentence:** each use case reads the Rule set and applies one change or report to it. `init` is the exception: it writes the configuration, then creates the Source.
+- **Smells:** temporal coupling in `write_ruleset`, fixed. Left: `config` reads the adapter's `path` for output (user's decision); unreachable internal states reported as configuration errors; `put` takes an unchecked `Rule`.
+- **DRY:** reused `TableParser`, `ProjectPath`, `RuleSet::retire` and the temporary-file write; the checks of `write_rule` are extracted into `RuleSet::put`.
+
+## Dependent tickets
+
+| Ticket | Reuses | Still missing |
+| --- | --- | --- |
+| #60 `doctor` | `create`, `read_ruleset`, `StorageError` | a failed load drops the created adapter, so a mistake in another section hides Source problems (decided for now: D6 of the configuration design); unreachable internal states exit 2 |
+| #21 JSON file Import | `SourceStorage`, `RuleSet::put` | imported Rule text is scanned: it can cite a Rule or add an RL001. The ticket must handle this, or users ignore the rules file. `init` writes no ignore entry, and existing projects have none |
+| #59 `rules edit` | `write_ruleset` or `write_rule` | validation of an edited Rule shared with `add`: `put` does not check fields |
 
 ## Slices and seams
 

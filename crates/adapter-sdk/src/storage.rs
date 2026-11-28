@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use rulelink_model::{Rule, RuleId, RuleSet};
 
-use crate::{ParseResult, RawTable};
+use crate::{ConfigResult, RawTable};
 
 /// Cooperative cancellation flag shared between a process and what it runs.
 ///
@@ -148,9 +148,9 @@ pub trait StorageAdapter: std::fmt::Debug + Send + Sync {
     /// read or write the storage, and succeeds when the storage does not exist yet.
     ///
     /// # Errors
-    /// [`ParseError`](crate::ParseError), the configuration error, holding every problem
+    /// [`ConfigError`](crate::ConfigError), the configuration error, holding every problem
     /// found in the settings.
-    fn create(settings: RawTable, context: &AdapterContext) -> ParseResult<Self>
+    fn create(settings: RawTable, context: &AdapterContext) -> ConfigResult<Self>
     where
         Self: Sized;
 }
@@ -182,18 +182,19 @@ pub trait RuleWriter: StorageAdapter {
     /// [`StorageErrorKind::WriteFailed`].
     async fn init(&self) -> Result<(), StorageError>;
 
-    /// Replaces the Rule set.
+    /// Replaces the Rule set. Stored content that cannot be read as a Rule set is never
+    /// replaced, whether or not the caller read it first.
     ///
     /// # Errors
-    /// [`StorageError`].
+    /// [`StorageError`]; for such content, the error that reading it gives.
     async fn write_ruleset(&self, rules: &RuleSet) -> Result<WriteOutcome, StorageError>;
 
     /// Adds `rule`, or replaces the Rule with the same Identifier, with the checks of
     /// [`RuleSet::put`].
     ///
     /// # Errors
-    /// [`StorageErrorKind::Refused`] for a retired Identifier whose Rule is no longer stored,
-    /// otherwise [`StorageError`].
+    /// [`StorageErrorKind::Refused`] for a retired Identifier whose Rule is no longer stored
+    /// or would come back into use, otherwise [`StorageError`].
     async fn write_rule(&self, rule: &Rule) -> Result<WriteOutcome, StorageError>;
 }
 

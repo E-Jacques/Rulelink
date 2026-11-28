@@ -258,6 +258,11 @@ fn a_rules_file_that_cannot_be_written_exits_3_and_is_left_as_it_was() {
             .expect("permissions");
     };
     set_mode(0o555);
+    // Root ignores permissions: there is then no way to make the write fail like this.
+    if std::fs::write(directory.join("probe"), "").is_ok() {
+        set_mode(0o755);
+        return;
+    }
     let run = repo.run(&["rules", "format"]);
     set_mode(0o755);
     assert_eq!(run.code, 3, "stderr: {}", run.stderr);

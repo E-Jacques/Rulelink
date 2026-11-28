@@ -212,6 +212,36 @@ async fn missing_unreadable_and_invalid_are_distinguished() {
 }
 
 #[tokio::test]
+async fn a_file_that_is_not_utf8_is_invalid() {
+    let dir = temp();
+    let adapter = adapter(&dir);
+    fs::write(&adapter.path, b"{\"format\":1,\xff}").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(kind_of_read(&adapter).await, Kind::Invalid);
+}
+
+/// Whatever a caller did before, content that is not a Rule set is never lost to a write.
+#[tokio::test]
+async fn writing_never_replaces_content_that_cannot_be_read() {
+    let dir = temp();
+    let adapter = adapter(&dir);
+    for content in [
+        &b"<<<<<<< HEAD"[..],
+        b"{\"format\": 9}",
+        b"{\"format\": 1, \"mine\": true}",
+        b"\xff",
+    ] {
+        fs::write(&adapter.path, content).unwrap_or_else(|e| panic!("{e}"));
+        let refused = adapter
+            .write_ruleset(&RuleSet::empty())
+            .await
+            .expect_err("refused");
+        let read = adapter.read_ruleset().await.expect_err("unreadable");
+        assert_eq!(refused, read);
+        assert_eq!(fs::read(&adapter.path).unwrap_or_default(), content);
+    }
+}
+
+#[tokio::test]
 async fn an_error_names_the_storage() {
     let dir = temp();
     let adapter = adapter(&dir);
