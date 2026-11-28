@@ -4,6 +4,7 @@ use std::io;
 use std::path::Path;
 
 use rulelink_adapter_sdk::{StorageError, StorageErrorKind};
+use rulelink_model::PutError;
 
 use crate::shape::WrongShape;
 
@@ -72,10 +73,14 @@ pub(crate) fn write_failed(path: &Path, err: &io::Error) -> StorageError {
     )
 }
 
-pub(crate) fn refused(path: &Path, why: impl std::fmt::Display) -> StorageError {
-    failure(
-        StorageErrorKind::Refused,
-        path,
-        format!("cannot save to source file {}: {why}", path.display()),
-    )
+/// A Rule could not be saved: the change is refused, or the stored content is at fault.
+pub(crate) fn from_put(path: &Path, err: PutError) -> StorageError {
+    match err {
+        PutError::Retired(_) => failure(
+            StorageErrorKind::Refused,
+            path,
+            format!("cannot save to source file {}: {err}", path.display()),
+        ),
+        PutError::Shared(_) => invalid(path, err),
+    }
 }

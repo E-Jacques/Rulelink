@@ -114,6 +114,8 @@ pub enum PutError {
     )]
     Retired(RuleId),
     /// Several stored Rules have the Identifier, so the one to replace is unknown.
-    #[error("{0} names more than one Rule: give each Rule its own Identifier first")]
+    #[error(
+        "{0} is the Identifier of several entries: if they are one Rule, keep one of them; otherwise give the newer Rule a new Identifier and fix its citations"
+    )]
     Shared(RuleId),
 }

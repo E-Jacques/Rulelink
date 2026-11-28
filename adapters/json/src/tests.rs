@@ -161,6 +161,21 @@ async fn write_rule_refuses_a_retired_identifier_with_no_rule_left() {
 }
 
 #[tokio::test]
+async fn write_rule_finds_the_content_invalid_when_two_rules_share_the_identifier() {
+    let dir = temp();
+    let adapter = adapter(&dir);
+    let (mut set, id) = one_rule();
+    let rule = set.find(&id).cloned().expect("present");
+    set.rules.push(rule.clone());
+    adapter.write_ruleset(&set).await.expect("written");
+    let before = text_of(&adapter);
+    let error = adapter.write_rule(&rule).await.expect_err("refused");
+    assert_eq!(error.kind(), &Kind::Invalid);
+    assert!(error.to_string().contains(&id.0), "{error}");
+    assert_eq!(text_of(&adapter), before);
+}
+
+#[tokio::test]
 async fn unknown_fields_are_a_wrong_shape_with_its_line() {
     let dir = temp();
     let adapter = adapter(&dir);

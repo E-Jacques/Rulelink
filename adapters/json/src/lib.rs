@@ -117,7 +117,7 @@ impl RuleWriter for JsonAdapter {
         let mut rules = self.read_ruleset().await?.rules;
         rules
             .put(rule.clone())
-            .map_err(|e| error::refused(&self.path, e))?;
+            .map_err(|e| error::from_put(&self.path, e))?;
         self.write_ruleset(&rules).await
     }
 }

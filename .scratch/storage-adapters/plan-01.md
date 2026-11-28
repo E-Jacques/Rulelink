@@ -29,7 +29,7 @@ Not exported yet, for lack of a caller: importer and publisher traits.
 | Rules file | missing, unreadable, not UTF-8, not JSON, wrong shape, other format: one `StorageError` category each |
 | Existing file on `init` | `AlreadyExists`, left as it was; `rulelink.toml` just written is removed |
 | Write failure | `WriteFailed`, exit 3; temporary file removed, previous file intact |
-| Rule given to `write_rule` | a retired Identifier (listed in `retired`, or held by an `obsolete` or `rejected` Rule) is `Refused` if no Rule holds it or the Rule would come back into use. an Identifier that several stored Rules have is `Refused` too. Its fields are not checked: the caller must give a valid Rule |
+| Rule given to `write_rule` | a retired Identifier (listed in `retired`, or held by an `obsolete` or `rejected` Rule) is `Refused` if no Rule holds it or the Rule would come back into use. An Identifier that several stored Rules have means the stored content is `Invalid`. Its fields are not checked: the caller must give a valid Rule |
 | Stored content on `write_ruleset` | what cannot be read as a Rule set is never replaced |
 | Rules file seen by the scan | scanned like any file (user's decision); Rule text can cite. `.rulelinkignore` prevents it |
 

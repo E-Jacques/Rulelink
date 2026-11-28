@@ -194,8 +194,8 @@ pub trait RuleWriter: StorageAdapter {
     ///
     /// # Errors
     /// [`StorageErrorKind::Refused`] for a retired Identifier whose Rule is no longer stored
-    /// or would come back into use, and for an Identifier that several stored Rules have,
-    /// otherwise [`StorageError`].
+    /// or would come back into use; [`StorageErrorKind::Invalid`] if several stored Rules
+    /// have the Identifier of `rule`; otherwise [`StorageError`].
     async fn write_rule(&self, rule: &Rule) -> Result<WriteOutcome, StorageError>;
 }
 
