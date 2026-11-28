@@ -1,6 +1,6 @@
 //! Saving one Rule without losing track of the Identifiers.
 
-use crate::{IdPrefix, RetiredIdentifier, Rule, RuleId, RuleSet, RuleStatus};
+use crate::{IdPrefix, PutError, Rule, RuleId, RuleSet};
 
 impl RuleSet {
     /// Adds `rule`, or replaces the Rule with the same Identifier, and keeps `retired` and
@@ -24,20 +24,27 @@ impl RuleSet {
     /// ```
     ///
     /// # Errors
-    /// [`RetiredIdentifier`] for a retired Identifier whose Rule is no longer in the set, or
+    /// [`PutError::Shared`] if several Rules of the set have the Identifier.
+    /// [`PutError::Retired`] for a retired Identifier whose Rule is no longer in the set, or
     /// that would put it back into use as `proposed` or `validated`. Nothing changes then.
-    pub fn put(&mut self, rule: Rule) -> Result<(), RetiredIdentifier> {
-        let at = self.rules.iter().position(|r| r.id == rule.id);
-        let retires = is_retired(rule.status);
+    pub fn put(&mut self, rule: Rule) -> Result<(), PutError> {
+        let mut stored = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.id == rule.id);
+        let first = stored.next();
+        if stored.next().is_some() {
+            return Err(PutError::Shared(rule.id));
+        }
+        let at = first.map(|(at, _)| at);
+        let retires = rule.status.retires_identifier();
         // The status of a stored Rule counts too: a hand edit can drop the entry of `retired`.
         let was_retired = self.retired.contains(&rule.id)
-            || self
-                .rules
-                .iter()
-                .any(|r| r.id == rule.id && is_retired(r.status));
+            || first.is_some_and(|(_, r)| r.status.retires_identifier());
         // Only the retired Rule itself, still retired, may be saved under its Identifier.
         if was_retired && (at.is_none() || !retires) {
-            return Err(RetiredIdentifier(rule.id));
+            return Err(PutError::Retired(rule.id));
         }
         if retires {
             self.retire(&rule.id);
@@ -69,15 +76,10 @@ impl RuleSet {
     }
 }
 
-/// Whether a Rule in `status` has a Retired identifier.
-fn is_retired(status: RuleStatus) -> bool {
-    matches!(status, RuleStatus::Obsolete | RuleStatus::Rejected)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RuleDraft;
+    use crate::{RuleDraft, RuleStatus};
 
     fn rule(id: &str, status: RuleStatus) -> Rule {
         let mut set = RuleSet::empty();
@@ -130,7 +132,7 @@ mod tests {
         let before = set.clone();
         assert_eq!(
             set.put(rule("RULE-007", RuleStatus::Proposed)),
-            Err(RetiredIdentifier(RuleId("RULE-007".into())))
+            Err(PutError::Retired(RuleId("RULE-007".into())))
         );
         assert_eq!(set, before);
     }
@@ -143,7 +145,7 @@ mod tests {
         for status in [RuleStatus::Proposed, RuleStatus::Validated] {
             assert_eq!(
                 set.put(rule("RULE-001", status)),
-                Err(RetiredIdentifier(RuleId("RULE-001".into())))
+                Err(PutError::Retired(RuleId("RULE-001".into())))
             );
             assert_eq!(set, before);
         }
@@ -158,13 +160,27 @@ mod tests {
             let before = set.clone();
             assert_eq!(
                 set.put(rule("RULE-001", RuleStatus::Proposed)),
-                Err(RetiredIdentifier(RuleId("RULE-001".into())))
+                Err(PutError::Retired(RuleId("RULE-001".into())))
             );
             assert_eq!(set, before);
             // Saved still retired, it gets its entry back.
             assert_eq!(set.put(rule("RULE-001", stored)), Ok(()));
             assert_eq!(set.retired, [RuleId("RULE-001".into())]);
         }
+    }
+
+    /// A bad merge can leave two Rules under one Identifier: which one is saved is unknown.
+    #[test]
+    fn an_identifier_held_by_two_rules_is_refused_and_nothing_changes() {
+        let mut set = RuleSet::empty();
+        set.rules.push(rule("RULE-001", RuleStatus::Validated));
+        set.rules.push(rule("RULE-001", RuleStatus::Proposed));
+        let before = set.clone();
+        assert_eq!(
+            set.put(rule("RULE-001", RuleStatus::Proposed)),
+            Err(PutError::Shared(RuleId("RULE-001".into())))
+        );
+        assert_eq!(set, before);
     }
 
     #[test]

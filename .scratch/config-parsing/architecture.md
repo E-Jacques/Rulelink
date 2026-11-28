@@ -13,7 +13,7 @@ D4 was later revised by the storage adapter design, [02 section 5](../../docs/ar
 
 1. Each configuration property parses and validates itself.
 2. Each adapter parses and validates its own settings: a storage adapter does it in `create`.
-3. Parsing returns `Result<{ configuration: Map, warnings: Vec<Warning> }, Error>`.
+3. Parsing returns `ConfigResult<T>`: the value with its warnings (`WithWarnings`), or a `ConfigError`.
 4. No library assumes that output goes to stdout.
 
 ## What changes

@@ -29,7 +29,7 @@ Not exported yet, for lack of a caller: importer and publisher traits.
 | Rules file | missing, unreadable, not UTF-8, not JSON, wrong shape, other format: one `StorageError` category each |
 | Existing file on `init` | `AlreadyExists`, left as it was; `rulelink.toml` just written is removed |
 | Write failure | `WriteFailed`, exit 3; temporary file removed, previous file intact |
-| Rule given to `write_rule` | a retired Identifier (listed in `retired`, or held by an `obsolete` or `rejected` Rule) is `Refused` if no Rule holds it or the Rule would come back into use. Its fields are not checked: the caller must give a valid Rule |
+| Rule given to `write_rule` | a retired Identifier (listed in `retired`, or held by an `obsolete` or `rejected` Rule) is `Refused` if no Rule holds it or the Rule would come back into use. an Identifier that several stored Rules have is `Refused` too. Its fields are not checked: the caller must give a valid Rule |
 | Stored content on `write_ruleset` | what cannot be read as a Rule set is never replaced |
 | Rules file seen by the scan | scanned like any file (user's decision); Rule text can cite. `.rulelinkignore` prevents it |
 
@@ -47,7 +47,7 @@ Not exported yet, for lack of a caller: importer and publisher traits.
 | Ticket | Reuses | Still missing |
 | --- | --- | --- |
 | #60 `doctor` | `create`, `read_ruleset`, `StorageError` | a failed load drops the created adapter, so a mistake in another section hides Source problems (decided for now: D6 of the configuration design); unreachable internal states exit 2 |
-| #21 JSON file Import | `RuleSet::add` with `RuleDraft`, then `write_ruleset`: every imported item is a new Rule, which `put` does not allocate | imported Rule text is scanned: it can cite a Rule or add an RL001. The ticket must handle this, or users ignore the rules file. `init` writes no ignore entry, and existing projects have none |
+| #21 JSON file Import | `RuleSet::add` with `RuleDraft`, then `write_ruleset`: every imported item is a new Rule, which `put` does not allocate | `RuleDraft` cannot carry `origin`, which an imported item may have; skipping and reporting duplicate statements; refusing control characters, in `rules add` too. Also, imported Rule text is scanned: it can cite a Rule or add an RL001. The ticket must handle this, or users ignore the rules file. `init` writes no ignore entry, and existing projects have none |
 | #59 `rules edit` | `write_ruleset` or `write_rule` | validation of an edited Rule shared with `add`: `put` does not check fields |
 
 ## Slices and seams

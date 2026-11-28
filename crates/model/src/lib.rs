@@ -13,7 +13,7 @@ mod sequences;
 pub use draft::{RuleDraft, TITLE_MAX_CHARS};
 pub use error::{
     AddError, BlankRuleId, BlankSearchText, DraftError, Error, InvalidIdPrefix, LifecycleError,
-    RetiredIdentifier, UnknownStatus,
+    PutError, UnknownStatus,
 };
 pub use id_prefix::{DEFAULT_ID_PREFIX, IdPrefix};
 pub use rule::{Origin, Rule, RuleId, RuleStatus, Scope};

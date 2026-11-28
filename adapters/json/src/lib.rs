@@ -125,9 +125,7 @@ impl RuleWriter for JsonAdapter {
 /// Writes `content` to a file that must not exist yet. A failure leaves no file behind.
 fn create_file(path: &Path, content: &str) -> Result<(), StorageError> {
     let failed = |e: io::Error| error::write_failed(path, &e);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(failed)?;
-    }
+    create_parent_directories(path).map_err(failed)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -147,9 +145,7 @@ fn create_file(path: &Path, content: &str) -> Result<(), StorageError> {
 /// The content goes to a temporary file in the same directory, which then replaces the
 /// target, so a failure leaves the previous file intact.
 fn replace_file(path: &Path, content: &str) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
+    create_parent_directories(path)?;
     let tmp = temporary_sibling(path);
     let result = File::create(&tmp)
         .and_then(|mut file| {
@@ -161,6 +157,10 @@ fn replace_file(path: &Path, content: &str) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+fn create_parent_directories(path: &Path) -> io::Result<()> {
+    path.parent().map_or(Ok(()), fs::create_dir_all)
 }
 
 fn temporary_sibling(path: &Path) -> PathBuf {
