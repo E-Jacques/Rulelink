@@ -104,7 +104,10 @@ pub struct UnknownStatus {
 #[error("the search text must not be empty or blank")]
 pub struct BlankSearchText;
 
-/// A Rule cannot be saved under a Retired identifier that no stored Rule holds any more.
+/// A save would use a Retired identifier again: for a Rule that is no longer stored, or to
+/// put the retired Rule back into use.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0} is a Retired identifier: it is never given to another Rule")]
+#[error(
+    "{0} is a Retired identifier: it is never used again, by this Rule or another; add a new Rule instead"
+)]
 pub struct RetiredIdentifier(pub RuleId);

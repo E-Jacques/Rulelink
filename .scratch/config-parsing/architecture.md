@@ -87,8 +87,8 @@ classDiagram
         +property~P~() TableParser
         +finish() ConfigResult~ConfigMap~
     }
-    class Parsed~T~ {
-        +configuration T
+    class WithWarnings~T~ {
+        +value T
         +warnings Vec~Warning~
     }
     class ConfigError {
@@ -109,10 +109,10 @@ classDiagram
 
     AdapterConfig ..> TableParser : uses
     TableParser ..> Property : calls each
-    TableParser ..> Parsed : Ok
+    TableParser ..> WithWarnings : Ok
     TableParser ..> ConfigError : Err
-    Parsed o-- ConfigMap : T for a table
-    Parsed o-- Warning
+    WithWarnings o-- ConfigMap : T for a table
+    WithWarnings o-- Warning
     ConfigError o-- Problem
 ```
 
@@ -250,7 +250,7 @@ sequenceDiagram
         WS-->>CLI: Err with problems
         CLI->>OUT: error(failure)
     else configuration accepted
-        WS-->>CLI: Parsed Workspace with warnings
+        WS-->>CLI: Workspace WithWarnings
         CLI->>OUT: warn(each warning)
         CLI->>WS: run the use case on the Workspace
         WS-->>CLI: typed result or app Error
@@ -284,7 +284,7 @@ flowchart LR
 - Every command that opens a Workspace now refuses an invalid `scan.exclude` glob. Today only a scanning command does. The class stays configuration error, exit code 2.
 - One run can report several configuration problems.
 - A file with an unknown key that only warns today, or is ignored under `[source]`, is refused (configuration error, exit code 2).
-- No property produces a warning yet. `Parsed.warnings` is there for the first one, such as a deprecated key.
+- No property produces a warning yet. `WithWarnings.warnings` is there for the first one, such as a deprecated key.
 - `rulelink init` keeps its template. The test that loads it back moves to `app`, where the adapters are known.
 - The scan no longer skips the rules file. To change with the implementation: "Which files are scanned" in `docs/public/concepts/specify-rules-in-code.md`, which must also explain the `.rulelinkignore` entry.
 - A failed write of the Rules exits with code 3 instead of 10. To change with the implementation: the exit codes in the public CLI pages and the CI guide.

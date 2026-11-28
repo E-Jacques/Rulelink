@@ -183,7 +183,7 @@ pub trait RuleWriter: StorageAdapter {
     async fn init(&self) -> Result<(), StorageError>;
 
     /// Replaces the Rule set. Stored content that cannot be read as a Rule set is never
-    /// replaced, whether or not the caller read it first.
+    /// replaced, whether or not the caller read it first. A missing storage is created.
     ///
     /// # Errors
     /// [`StorageError`]; for such content, the error that reading it gives.

@@ -142,11 +142,14 @@ fn create_file(path: &Path, content: &str) -> Result<(), StorageError> {
     })
 }
 
-/// Replaces the file with `content`.
+/// Replaces the file with `content`, creating it and its directories if they are missing.
 ///
 /// The content goes to a temporary file in the same directory, which then replaces the
 /// target, so a failure leaves the previous file intact.
 fn replace_file(path: &Path, content: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
     let tmp = temporary_sibling(path);
     let result = File::create(&tmp)
         .and_then(|mut file| {

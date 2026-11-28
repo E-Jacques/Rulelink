@@ -93,6 +93,17 @@ async fn a_written_rule_set_reads_back_and_leaves_no_temporary_file() {
 }
 
 #[tokio::test]
+async fn writing_a_missing_source_creates_its_directories() {
+    let dir = temp();
+    let adapter = JsonAdapter {
+        path: dir.path().join("a/b/rules.json"),
+    };
+    let set = RuleSet::empty();
+    assert_eq!(adapter.write_ruleset(&set).await, Ok(WriteOutcome::Changed));
+    assert_eq!(text_of(&adapter), set.to_canonical());
+}
+
+#[tokio::test]
 async fn a_rule_that_does_not_exist_is_none_not_an_error() {
     let dir = temp();
     let adapter = adapter(&dir);

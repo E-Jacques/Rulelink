@@ -28,9 +28,15 @@ impl RuleSet {
     /// that would put it back into use as `proposed` or `validated`. Nothing changes then.
     pub fn put(&mut self, rule: Rule) -> Result<(), RetiredIdentifier> {
         let at = self.rules.iter().position(|r| r.id == rule.id);
-        let retires = matches!(rule.status, RuleStatus::Obsolete | RuleStatus::Rejected);
+        let retires = is_retired(rule.status);
+        // The status of a stored Rule counts too: a hand edit can drop the entry of `retired`.
+        let was_retired = self.retired.contains(&rule.id)
+            || self
+                .rules
+                .iter()
+                .any(|r| r.id == rule.id && is_retired(r.status));
         // Only the retired Rule itself, still retired, may be saved under its Identifier.
-        if self.retired.contains(&rule.id) && (at.is_none() || !retires) {
+        if was_retired && (at.is_none() || !retires) {
             return Err(RetiredIdentifier(rule.id));
         }
         if retires {
@@ -61,6 +67,11 @@ impl RuleSet {
             .or_default();
         *recorded = number.max(*recorded);
     }
+}
+
+/// Whether a Rule in `status` has a Retired identifier.
+fn is_retired(status: RuleStatus) -> bool {
+    matches!(status, RuleStatus::Obsolete | RuleStatus::Rejected)
 }
 
 #[cfg(test)]
@@ -135,6 +146,24 @@ mod tests {
                 Err(RetiredIdentifier(RuleId("RULE-001".into())))
             );
             assert_eq!(set, before);
+        }
+    }
+
+    /// A hand edit or a bad merge can drop the entry of `retired`: the status still says it.
+    #[test]
+    fn a_stored_retired_rule_missing_from_the_retired_list_cannot_come_back_either() {
+        for stored in [RuleStatus::Obsolete, RuleStatus::Rejected] {
+            let mut set = RuleSet::empty();
+            set.rules.push(rule("RULE-001", stored));
+            let before = set.clone();
+            assert_eq!(
+                set.put(rule("RULE-001", RuleStatus::Proposed)),
+                Err(RetiredIdentifier(RuleId("RULE-001".into())))
+            );
+            assert_eq!(set, before);
+            // Saved still retired, it gets its entry back.
+            assert_eq!(set.put(rule("RULE-001", stored)), Ok(()));
+            assert_eq!(set.retired, [RuleId("RULE-001".into())]);
         }
     }
 
