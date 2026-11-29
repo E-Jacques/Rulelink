@@ -33,10 +33,13 @@ The only new input is hand-edited content of the rules file. Refusals happen bef
 
 | Ticket | Reuses | Still missing |
 | --- | --- | --- |
-| #59 `rules edit` | `only`, through `put` or a new transition | field validation (candidate 3) |
+| #59 `rules edit` | `only`, through `put` or a new transition | field validation (candidate 3). Through `put`, a `proposed` Rule listed in `retired` is refused as `Refused` (exit 2), while `approve` exits 3. `put` does not require `proposed`, and the check of the `retired` list is in `approve` only |
 | #21 import | nothing new | `origin` on drafts, control-character check |
 
 ## Not in this change
 
+No open ticket inherits these; each needs a decision.
+
 - `where` on a shared Identifier still answers from the first Rule: it writes nothing, and the answer was not decided.
+- `where` says nothing about retirement for a stored `proposed` or `validated` Rule listed in `retired`.
 - `obsolete --superseded-by` accepts a replacement that several Rules have.

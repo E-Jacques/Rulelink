@@ -262,11 +262,9 @@ fn refused_for_the_file(repo: &Repo, args: &[&str], needle: &str) {
     let before = source(repo);
     let run = repo.run(args);
     assert_eq!(run.code, 3, "{args:?} stdout: {}", run.stdout);
-    assert!(
-        run.stderr.contains("RULE-001") && run.stderr.contains(needle),
-        "stderr: {}",
-        run.stderr
-    );
+    for part in ["RULE-001", needle, "rules/rules.json"] {
+        assert!(run.stderr.contains(part), "{part}: {}", run.stderr);
+    }
     assert_eq!(source(repo), before, "{args:?} changed the Source");
 }
 

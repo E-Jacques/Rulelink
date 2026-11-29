@@ -20,7 +20,7 @@ pub struct Located {
 /// an unknown one fails before any file is read.
 ///
 /// # Errors
-/// [`Error::Input`] if the Source does not know `id`,[`Error::Config`] if the exclusion
+/// [`Error::Input`] if the Source does not know `id`, [`Error::Config`] if the exclusion
 /// patterns cannot be combined, [`Error::Source`] for a missing, invalid or unsupported
 /// Source, [`Error::Internal`] if a file cannot be read.
 pub async fn locate(project: &Workspace, id: &RuleId) -> Result<Located, Error> {

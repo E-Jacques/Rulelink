@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rulelink_model::{Rule, RuleDraft, RuleId, RuleSet, RuleStatus, SearchText};
+use rulelink_model::{LifecycleError, Rule, RuleDraft, RuleId, RuleSet, RuleStatus, SearchText};
 
 use crate::{Error, Workspace, WriteOutcome};
 
@@ -69,20 +69,39 @@ pub struct Formatted {
     pub outcome: WriteOutcome,
 }
 
+/// Classifies a refused transition. A refusal caused by the rules file also names it.
+fn refused(project: &Workspace, refusal: LifecycleError) -> Error {
+    match Error::from(refusal) {
+        Error::Source(message) => match project.source_path() {
+            Ok(path) => Error::Source(format!("{message} (rules file: {})", path.display())),
+            Err(missing) => missing,
+        },
+        other => other,
+    }
+}
+
 /// Moves a `proposed` Rule to `validated`.
 ///
 /// # Errors
-/// [`Error::Input`] if the Rule does not exist or is not `proposed`; otherwise as [`add`].
+/// [`Error::Input`] if the Rule does not exist or is not `proposed`, [`Error::Source`] if
+/// several Rules have the Identifier or it is listed as retired; otherwise as [`add`].
 pub async fn approve(project: &Workspace, id: &RuleId) -> Result<(), Error> {
-    update_source(project, |set| Ok(set.approve(id)?)).await
+    update_source(project, |set| {
+        set.approve(id).map_err(|e| refused(project, e))
+    })
+    .await
 }
 
 /// Moves a `proposed` Rule to `rejected` and retires its Identifier.
 ///
 /// # Errors
-/// [`Error::Input`] if the Rule does not exist or is not `proposed`; otherwise as [`add`].
+/// [`Error::Input`] if the Rule does not exist or is not `proposed`, [`Error::Source`] if
+/// several Rules have the Identifier; otherwise as [`add`].
 pub async fn reject(project: &Workspace, id: &RuleId) -> Result<(), Error> {
-    update_source(project, |set| Ok(set.reject(id)?)).await
+    update_source(project, |set| {
+        set.reject(id).map_err(|e| refused(project, e))
+    })
+    .await
 }
 
 /// Moves a `validated` Rule to `obsolete`, retires its Identifier and records the Rule that
@@ -90,11 +109,16 @@ pub async fn reject(project: &Workspace, id: &RuleId) -> Result<(), Error> {
 ///
 /// # Errors
 /// [`Error::Input`] if the Rule does not exist or is not `validated`, or the replacement is
-/// unknown or the Rule itself; otherwise as [`add`].
+/// unknown or the Rule itself, [`Error::Source`] if several Rules have the Identifier;
+/// otherwise as [`add`].
 pub async fn obsolete(
     project: &Workspace,
     id: &RuleId,
     superseded_by: Option<&RuleId>,
 ) -> Result<(), Error> {
-    update_source(project, |set| Ok(set.obsolete(id, superseded_by)?)).await
+    update_source(project, |set| {
+        set.obsolete(id, superseded_by)
+            .map_err(|e| refused(project, e))
+    })
+    .await
 }
