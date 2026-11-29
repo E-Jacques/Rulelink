@@ -23,31 +23,26 @@ pub(super) async fn run(
 ) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
     let found = rulelink_app::links::locate(&open(cancel, out)?, &id).await?;
-    let retired = retirement(&id, &found.standing);
-    match &found.standing {
-        Standing::Stored(rule) => {
-            out.log(format_args!("{}  {}  {}", rule.id, rule.status, rule.title))?;
-            if let Some(retired) = retired {
-                out.log(retired)?;
-            }
-            for (label, value) in fields(rule) {
-                out.log(format_args!("{label}: {value}"))?;
-            }
-            out.log("")?;
-            citations(&id, &found.locations, out)
-        }
-        // There is no Rule to show: only the places still citing the Identifier, if any.
-        Standing::RetiredWithoutRule => {
-            if let Some(retired) = retired {
-                out.log(retired)?;
-            }
-            if found.locations.is_empty() {
-                return Ok(());
-            }
-            out.log("")?;
-            citations(&id, &found.locations, out)
-        }
+    let rule = match &found.standing {
+        Standing::Stored(rule) => Some(rule),
+        Standing::RetiredWithoutRule => None,
+    };
+    if let Some(rule) = rule {
+        out.log(format_args!("{}  {}  {}", rule.id, rule.status, rule.title))?;
     }
+    if let Some(retired) = retirement(&id, &found.standing) {
+        out.log(retired)?;
+    }
+    if let Some(rule) = rule {
+        for (label, value) in fields(rule) {
+            out.log(format_args!("{label}: {value}"))?;
+        }
+    } else if found.locations.is_empty() {
+        // No Rule and no citation: the retired line says it all.
+        return Ok(());
+    }
+    out.log("")?;
+    citations(&id, &found.locations, out)
 }
 
 /// `Cited by:` and one `file:line` per Annotation, or the sentence saying there is none.
