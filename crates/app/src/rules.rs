@@ -72,11 +72,16 @@ pub struct Formatted {
 /// Classifies a refused transition. A refusal caused by the rules file also names it.
 fn refused(project: &Workspace, refusal: LifecycleError) -> Error {
     match Error::from(refusal) {
-        Error::Source(message) => match project.source_path() {
-            Ok(path) => Error::Source(format!("{message} (rules file: {})", path.display())),
-            Err(missing) => missing,
-        },
+        Error::Source(message) => in_rules_file(project, &message),
         other => other,
+    }
+}
+
+/// A Source error about what the rules file holds, naming the file so the user can open it.
+pub(crate) fn in_rules_file(project: &Workspace, problem: &dyn std::fmt::Display) -> Error {
+    match project.source_path() {
+        Ok(path) => Error::Source(format!("{problem} (rules file: {})", path.display())),
+        Err(missing) => missing,
     }
 }
 

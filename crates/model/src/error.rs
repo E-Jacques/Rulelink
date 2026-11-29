@@ -86,6 +86,14 @@ pub enum LifecycleError {
     ListedAsRetired(RuleId),
 }
 
+/// Several Rules have the Identifier, so none of them is the Rule it names. The rules file is
+/// at fault.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "several Rules in the rules file have the Identifier {0}; if they are one Rule, keep one of them; otherwise give the newer Rule a new Identifier and fix its citations"
+)]
+pub struct SharedIdentifier(pub RuleId);
+
 /// Errors raised by `rulelink-model` outside input validation.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
