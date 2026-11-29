@@ -132,6 +132,9 @@ impl Finding {
     /// is the rules file, relative to the project root: it is at fault when no line of code
     /// is. The file starts at the project root and is `/`-separated.
     ///
+    /// `rules_file` is not checked: pass a path without a root or `..`, as the configuration
+    /// guarantees.
+    ///
     /// ```
     /// use std::path::Path;
     ///

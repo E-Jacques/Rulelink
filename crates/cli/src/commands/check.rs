@@ -75,9 +75,7 @@ fn print_human(checked: &Checked, out: &mut Presenter<'_>) -> Result<(), Error> 
 
 /// The published JSON report, and nothing else: programs parse the whole output.
 fn print_json(checked: &Checked, out: &mut Presenter<'_>) -> Result<(), Error> {
-    let json = serde_json::to_string_pretty(&checked.report_v1())
-        .map_err(|e| Error::Internal(format!("cannot write the report: {e}")))?;
-    out.json(&json)
+    out.json(&checked.report_v1())
 }
 
 /// `error RL001: message (file:line)`. A Finding with no Annotation points at the rules file.

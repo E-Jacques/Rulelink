@@ -46,6 +46,8 @@ warning RL106: the rules file is not in Canonical form: run `rulelink rules form
 check verifies the link between a Rule and the code, not that the code is correct.
 ```
 
+A control character in a Rule or a file name is printed escaped, so each Finding stays on one line.
+
 ## JSON report
 
 Scripts and agents read the Findings as JSON:

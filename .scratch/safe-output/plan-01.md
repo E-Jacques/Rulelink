@@ -9,12 +9,12 @@ Candidate 2 of the architecture review of 2026-11-29. No ticket. Stacked on #70,
 | Call | Text | Escaped |
 | --- | --- | --- |
 | `log` | one line of a result | every control character |
-| `json` | a serialised report | control characters JSON lets a string hold raw, as `\u` escapes |
-| `text` | help and version, written by this program | nothing |
+| `json` | a report it serialises | control characters JSON lets a string hold raw, as `\u` escapes |
+| `help` | help and version, written by this program | nothing |
 | `warn` | one line about `rulelink.toml` | every control character |
-| `error` | why the command failed, maybe several lines | every control character but line break and tab |
+| `error` | why the command failed, maybe several lines | every control character but line break (`\n`, `\r\n`) and tab |
 
-`rulelink_check::Place::location` gives the file and line of a Finding to both report formats.
+`rulelink_check::Finding::location` gives the file and line of a Finding to both report formats.
 
 - **Misuse:** the call a handler reaches for first, `log`, is the safe one.
 - **Ownership:** escaping is the CLI's; where a Finding is located belongs to `check`.
@@ -35,11 +35,12 @@ The untrusted inputs are rule titles, file names, arguments repeated in errors a
 
 | Ticket | Reuses | Still missing |
 | --- | --- | --- |
-| #20 `context` | `Presenter::json` for its JSON output, `log` for its lines of text | its own report type and schema |
-| #21 import | `log` for imported text | refusing control characters on input |
+| #20 `context` | `Presenter::json` for its JSON output, `log` for its one-line values | its own report type and schema; a statement may hold several lines, which needs a new escaped call that keeps them and indents the continuation lines. `help` must not be used for it |
+| #21 import | `log` for imported text | refusing control characters on input; hand edits still reach output |
 
 ## Not in this change
 
-- An error is not limited to one line, so a file name with a line break can still add a line to the error output.
-- Unicode direction characters are not control characters and pass through.
+- An error keeps its line breaks, so a value it quotes (a key of the rules file, an argument, a file name) can still add a line to the error output. Closing this needs a choice: indent continuation lines, which changes how errors look, or escape each value where its message is built. Not decided; no ticket.
+- Unicode direction characters and line separators (U+2028, U+2029) are not control characters and pass through. This affects #20 and #21.
+- An argument that is not valid UTF-8 still panics (exit 101), as before.
 - The LSP surface is a stub and writes its failure directly.

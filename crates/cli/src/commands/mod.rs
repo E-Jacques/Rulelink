@@ -151,9 +151,9 @@ async fn dispatch(
 ) -> Result<Outcome, Error> {
     let succeeded = |()| Outcome::Success;
     match args {
-        // `clap` ends its text with the line break that `text` adds.
+        // `clap` ends its text with the line break that `help` adds.
         CliArgs::Display(text) => out
-            .text(text.strip_suffix('\n').unwrap_or(&text))
+            .help(text.strip_suffix('\n').unwrap_or(&text))
             .map(succeeded),
         CliArgs::Run(Command::Check(args)) => check::run(&args, cancel, out).await,
         CliArgs::Run(Command::Init(args)) => init::run(&args, cancel, out).await.map(succeeded),

@@ -6,6 +6,7 @@ use std::fmt::{Display, Write as _};
 use std::io::Write;
 
 use rulelink_app::{Error, Warning};
+use serde::Serialize;
 
 /// Writes what a command has to say.
 pub struct Presenter<'a> {
@@ -27,17 +28,19 @@ impl<'a> Presenter<'a> {
         self.write_out(&line)
     }
 
-    /// A serialised JSON report, for programs. The control characters that JSON lets a
+    /// A report for programs, serialised as JSON. The control characters that JSON lets a
     /// string hold raw (DEL and U+0080 to U+009F) become `\u` escapes, so the parsed values
-    /// do not change. `report` must be JSON: its only other raw control characters are the
-    /// line breaks between its values.
-    pub fn json(&mut self, report: &str) -> Result<(), Error> {
-        self.write_out(&escaped_in_json(report))
+    /// do not change.
+    pub fn json(&mut self, report: &impl Serialize) -> Result<(), Error> {
+        let json = serde_json::to_string_pretty(report)
+            .map_err(|e| Error::Internal(format!("cannot write the report: {e}")))?;
+        // The only other raw control characters of `json` are the line breaks of its layout.
+        self.write_out(&escaped_in_json(&json))
     }
 
-    /// A text of several lines written by this program alone, such as the help. It is
-    /// printed as it is: never pass anything read from outside.
-    pub fn text(&mut self, text: &str) -> Result<(), Error> {
+    /// The help or version text, which this program alone writes. It is printed as it is:
+    /// never pass anything read from outside.
+    pub fn help(&mut self, text: &str) -> Result<(), Error> {
         self.write_out(text)
     }
 
@@ -48,10 +51,12 @@ impl<'a> Presenter<'a> {
             .map_err(|e| unwritable(&e))
     }
 
-    /// Why `name` failed. A failure may list several problems, so line breaks and tabs are
-    /// kept; every other control character is escaped.
+    /// Why `name` failed. A failure may list several problems, so line breaks (`\n` or
+    /// `\r\n`) and tabs are kept; every other control character is escaped. A value quoted
+    /// by the failure can therefore still add a line here.
     pub fn error(&mut self, name: &str, failure: &dyn Display) {
-        let failure = escaped(&failure.to_string(), &['\n', '\t']);
+        let failure = failure.to_string().replace("\r\n", "\n");
+        let failure = escaped(&failure, &['\n', '\t']);
         // The exit code still tells the failure if the error output cannot be written.
         let _ = writeln!(self.err, "{name}: {failure}");
     }
@@ -119,10 +124,17 @@ mod tests {
         assert_eq!(err, "rulelink: a\nb\\u{1b}\tc\\u{9b}\n");
     }
 
+    /// The TOML parser quotes the line at fault with its `\r` when the file uses CRLF.
+    #[test]
+    fn an_error_reads_a_windows_line_ending_as_a_line_break() {
+        let (_, err) = written(|p| p.error("rulelink", &"a\r\nb\rc"));
+        assert_eq!(err, "rulelink: a\nb\\rc\n");
+    }
+
     #[test]
     fn json_escapes_raw_control_characters_and_keeps_its_layout() {
-        let report = "{\n  \"file\": \"a\u{7f}\u{9b}\"\n}";
-        let (out, _) = written(|p| p.json(report).unwrap_or_else(|e| panic!("{e}")));
+        let report = std::collections::BTreeMap::from([("file", "a\u{7f}\u{9b}")]);
+        let (out, _) = written(|p| p.json(&report).unwrap_or_else(|e| panic!("{e}")));
         assert_eq!(out, "{\n  \"file\": \"a\\u007f\\u009b\"\n}\n");
     }
 
