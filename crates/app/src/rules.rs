@@ -9,7 +9,7 @@ use crate::{Error, Rewrite, Workspace};
 /// Reads the Source the project points to. Returns its path and its Rules.
 pub(crate) fn read_source(project: &Workspace) -> Result<(PathBuf, RuleSet), Error> {
     let source_path = project.root().join(project.source_path()?);
-    let rule_set = rulelink_adapter_json::read_source(&source_path)?;
+    let rule_set = rulelink_adapter_json::read_source(&source_path)?.0;
     Ok((source_path, rule_set))
 }
 
