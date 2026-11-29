@@ -8,6 +8,8 @@ since: 0.1.0
 
 Retires a `validated` Rule that no longer applies. The Rule stays in the Source with the status `obsolete` and its Identifier is retired: it is never allocated again. You can record the Rule that replaces it. Run it from the project root. The command stops without changing anything if the Rule does not exist, is not `validated`, or if the replacement does not exist.
 
+It also stops, with exit code `3`, if several Rules have the Identifier. [Findings](../concepts/findings.md) explains how to repair this.
+
 ## Example
 
 ```bash
