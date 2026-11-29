@@ -110,10 +110,8 @@ mod tests {
         let mut set = RuleSet::empty();
         set.sequences.insert("RULE".into(), 3);
         write_source(&path(&dir), &set).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            read_source(&path(&dir)).unwrap_or_else(|e| panic!("{e}")),
-            set
-        );
+        let (read, _) = read_source(&path(&dir)).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(read, set);
         assert_eq!(fs::read_dir(dir.path()).map_or(0, Iterator::count), 1);
     }
 
