@@ -1,6 +1,6 @@
 //! What an Identifier names in a Rule set. A file edited by hand or badly merged can give one
-//! Identifier to several Rules, or retire it without any Rule. Every lookup of the Rule of an
-//! Identifier singles it out here, so none of them can pick one of several Rules.
+//! Identifier to several Rules, or retire it without any Rule. A command that changes or shows
+//! the Rule of an Identifier singles it out here, so it never picks one of several Rules.
 
 use crate::{Rule, RuleId, RuleSet, SharedIdentifier};
 

@@ -4,8 +4,8 @@ use clap::Args;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{Error, Location, Rule, RuleId, Standing};
 
+use super::citations::{place, retirement, uncited};
 use super::open;
-use super::where_cmd::{place, retirement, uncited};
 use crate::presenter::Presenter;
 
 /// Arguments of `explain`.

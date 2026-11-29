@@ -9,6 +9,7 @@ use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 
 mod check;
+mod citations;
 mod explain;
 mod init;
 mod rules_add;

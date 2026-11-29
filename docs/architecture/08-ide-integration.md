@@ -134,7 +134,7 @@ Rulelink-specific requests (`rulelink/` prefix), used by the extension's views:
 | Method                 | Parameters | Result                               |
 | ---------------------- | ---------- | ------------------------------------ |
 | `rulelink/listRules`   | `filter?`  | Rules with status and location count |
-| `rulelink/explainFile` | `uri`      | Output of `explain`                  |
+| `rulelink/explainFile` | `uri`      | Output of `context`                  |
 | `rulelink/whereRule`   | `ids`      | Output of `where`                    |
 | `rulelink/runCheck`    | `changed?` | Full report                          |
 | `rulelink/status`      | —          | Coverage, for the status bar         |

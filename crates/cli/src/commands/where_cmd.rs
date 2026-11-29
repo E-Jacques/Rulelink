@@ -2,8 +2,9 @@
 
 use clap::Args;
 use rulelink_app::runtime::CancellationToken;
-use rulelink_app::{Error, Location, RuleId, Standing};
+use rulelink_app::{Error, RuleId};
 
+use super::citations::{place, retirement, uncited};
 use super::open;
 use crate::presenter::Presenter;
 
@@ -31,26 +32,4 @@ pub(super) async fn run(
         out.log(place(location))?;
     }
     Ok(())
-}
-
-/// Why the Identifier is not in use any more, if it is retired.
-pub(super) fn retirement(id: &RuleId, standing: &Standing) -> Option<String> {
-    match standing {
-        _ if !standing.is_retired() => None,
-        Standing::Stored(rule) => Some(format!(
-            "{id} is {}: its Identifier is retired",
-            rule.status
-        )),
-        Standing::RetiredWithoutRule => Some(format!("{id} is retired")),
-    }
-}
-
-/// Said in place of the locations of a Rule no Annotation cites.
-pub(super) fn uncited(id: &RuleId) -> String {
-    format!("{id} is not cited by any code")
-}
-
-/// `file:line`.
-pub(super) fn place(location: &Location) -> String {
-    format!("{}:{}", location.path, location.line)
 }

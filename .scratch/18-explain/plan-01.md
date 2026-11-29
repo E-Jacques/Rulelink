@@ -15,7 +15,7 @@ The ticket decides `explain` takes an Identifier, not a path; `docs/architecture
 
 ```rust
 // rulelink-model
-pub enum Standing { Stored(Rule), RetiredWithoutRule }     // was Stored(RuleStatus), Copy
+pub enum Standing { Stored(Box<Rule>), RetiredWithoutRule } // was Stored(RuleStatus), Copy; boxed for clippy's large_enum_variant
 impl Standing { pub fn is_retired(&self) -> bool }
 pub struct SharedIdentifier(pub RuleId);                    // replaces pub(crate) SeveralRules
 impl RuleSet {
@@ -49,12 +49,12 @@ pub async fn locate(project: &Workspace, id: &RuleId) -> Result<Located, Error>;
 - Domain logic in `cli`: `where` decided retirement with `status.retires_identifier()`. Fixed by `Standing::is_retired`.
 - Policy on a data type: `standing` chose "first Rule answers" without knowing the caller showed it. Fixed: it refuses.
 - Wrong error class: none; shared Identifier is Source (3), like the lifecycle commands.
-- Display text in the core: the labels stay in the CLI. The retired sentence is shared by `where` and `explain`, both CLI: one helper in the CLI.
+- Display text in the core: the labels stay in the CLI. The retired sentence is shared by `where` and `explain`, both CLI: one helper module, `commands/citations.rs`, which `context` (#20) can reuse.
 - Primitive obsession: none; the argument becomes `RuleId` in the handler's first line.
 
 ## 2. DRY
 
-Looked for: the "(rules file: …)" suffix of `rules::refused`, the `file:line` formatting of `where`, the retired sentence of `where`, `SeveralRules`/`only`. Reuse: extract `rules::in_rules_file` from `refused` for `locate`; share `retirement` and the `file:line` line between `where` and `explain`; `SharedIdentifier` replaces `SeveralRules` so `only` and `standing` share it.
+Looked for: the "(rules file: …)" suffix of `rules::refused`, the `file:line` formatting of `where`, the retired sentence of `where`, `SeveralRules`/`only`. Reuse: extract `rules::in_rules_file` from `refused` for `locate`; share `retirement`, `uncited` and the `file:line` line between `where` and `explain` in `commands/citations.rs`; `SharedIdentifier` replaces `SeveralRules` so `only` and `standing` share it.
 
 ## 3. Roadmap
 
