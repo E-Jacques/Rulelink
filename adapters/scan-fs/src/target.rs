@@ -80,6 +80,9 @@ impl Target {
         let metadata = std::fs::metadata(&resolved).map_err(|e| unreadable(raw, &e))?;
         let kind = if metadata.is_dir() {
             Kind::Directory
+        } else if written_as_directory(raw) {
+            // Linux refuses `file.rs/`, macOS resolves it to the file: refuse it everywhere.
+            return Err(TargetError::NotFound(raw.into()));
         } else if metadata.is_file() {
             Kind::File
         } else {
@@ -87,6 +90,12 @@ impl Target {
         };
         Ok(Self { kind, path })
     }
+}
+
+/// Whether `raw` ends with a path separator, as only a directory is written.
+fn written_as_directory(raw: &Path) -> bool {
+    raw.to_string_lossy()
+        .ends_with(|c: char| c == '/' || std::path::is_separator(c))
 }
 
 #[cfg(test)]
