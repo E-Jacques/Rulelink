@@ -28,7 +28,7 @@ fn documented_rule() -> Value {
         "applications": ["billing", "shop"],
         "module": "pricing",
         "scope": {"covered": ["domestic sales"], "excluded": ["exports"]},
-        "origin": {"kind": "jira", "ref": "PROJ-12", "url": "https://jira.example.com/PROJ-12"},
+        "origin": {"kind": "jira", "ref": "PROJ-12"},
         "related": ["RULE-007", "RULE-010"],
     })
 }
@@ -65,7 +65,7 @@ fn documented_example_shows_every_field_then_the_citations() {
             "Module: pricing",
             "Covered: domestic sales",
             "Excluded: exports",
-            "Origin: jira PROJ-12 https://jira.example.com/PROJ-12",
+            "Origin: jira PROJ-12",
             "Related: RULE-007, RULE-010",
             "",
             "Cited by:",
@@ -185,7 +185,36 @@ fn a_shared_identifier_is_refused_for_the_rules_file() {
 fn a_missing_rules_file_is_exit_3() {
     let repo = with_source(&[], &[]);
     std::fs::remove_file(repo.path().join("rules").join("rules.json")).expect("remove");
-    assert_eq!(repo.run(&["explain", "RULE-001"]).code, 3);
+    let run = repo.run(&["explain", "RULE-001"]);
+    assert_eq!(run.code, 3);
+    assert!(run.stderr.contains("rules.json"), "{}", run.stderr);
+}
+
+#[test]
+fn surrounding_spaces_around_the_identifier_are_ignored() {
+    let repo = with_source(&[rule("RULE-001", "validated", "One")], &[]);
+    assert_eq!(
+        ok(&repo.run(&["explain", " RULE-001 "]))[0],
+        "RULE-001  validated  One"
+    );
+}
+
+/// Windows refuses such file names.
+#[cfg(unix)]
+#[test]
+fn a_file_name_cannot_add_lines() {
+    let repo = with_source(&[rule("RULE-001", "validated", "One")], &[]);
+    repo.write("a\nb\u{1b}.rs", "// @rule RULE-001\n");
+    assert_eq!(
+        ok(&repo.run(&["explain", "RULE-001"])),
+        [
+            "RULE-001  validated  One",
+            "Statement: S",
+            "",
+            "Cited by:",
+            "a\\nb\\u{1b}.rs:1",
+        ]
+    );
 }
 
 // Hostile values.
@@ -195,6 +224,7 @@ fn a_value_cannot_add_lines_or_drive_the_terminal() {
     let mut hostile = rule("RULE-001", "validated", "T\u{1b}[31m");
     hostile["statement"] = json!("Line one.\nCited by:");
     hostile["module"] = json!("m\r\nx");
+    hostile["origin"] = json!({"kind": "manual", "url": "https://tracker.internal/1\n"});
     let repo = with_source(&[hostile], &[]);
     let run = repo.run(&["explain", "RULE-001"]);
     assert!(!run.stdout.contains('\u{1b}'), "{:?}", run.stdout);
@@ -204,6 +234,7 @@ fn a_value_cannot_add_lines_or_drive_the_terminal() {
             "RULE-001  validated  T\\u{1b}[31m",
             "Statement: Line one.\\nCited by:",
             "Module: m\\r\\nx",
+            "Origin: manual https://tracker.internal/1\\n",
             "",
             "RULE-001 is not cited by any code",
         ]

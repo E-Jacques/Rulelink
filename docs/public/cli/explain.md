@@ -23,7 +23,7 @@ Applications: billing, shop
 Module: pricing
 Covered: domestic sales
 Excluded: exports
-Origin: jira PROJ-12 https://jira.example.com/PROJ-12
+Origin: jira PROJ-12
 Related: RULE-007, RULE-010
 
 Cited by:
