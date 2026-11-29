@@ -9,6 +9,7 @@ use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 
 mod check;
+mod explain;
 mod init;
 mod rules_add;
 mod rules_format;
@@ -18,6 +19,7 @@ mod where_cmd;
 
 use crate::presenter::Presenter;
 use check::CheckArgs;
+use explain::ExplainArgs;
 use init::InitArgs;
 use rulelink_app::runtime::{
     AppContext, CancellationToken, Entrypoint, Outcome, ShutdownReason, TelemetryConfig, UsageError,
@@ -47,6 +49,8 @@ pub enum Command {
     Check(CheckArgs),
     /// List the code locations that cite a Rule.
     Where(WhereArgs),
+    /// Show a Rule with every field it stores and the code locations that cite it.
+    Explain(ExplainArgs),
     /// Create, inspect and change Rules.
     Rules {
         /// What to do with Rules.
@@ -159,6 +163,9 @@ async fn dispatch(
         CliArgs::Run(Command::Init(args)) => init::run(&args, cancel, out).await.map(succeeded),
         CliArgs::Run(Command::Where(args)) => {
             where_cmd::run(&args, cancel, out).await.map(succeeded)
+        }
+        CliArgs::Run(Command::Explain(args)) => {
+            explain::run(&args, cancel, out).await.map(succeeded)
         }
         CliArgs::Run(Command::Rules { action }) => rules(action, cancel, out).await.map(succeeded),
     }

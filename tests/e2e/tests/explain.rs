@@ -34,7 +34,11 @@ fn documented_rule() -> Value {
 }
 
 fn ok(run: &Run) -> Vec<&str> {
-    assert_eq!(run.code, 0, "stdout: {}\nstderr: {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.code, 0,
+        "stdout: {}\nstderr: {}",
+        run.stdout, run.stderr
+    );
     run.stdout.lines().collect()
 }
 
