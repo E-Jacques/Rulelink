@@ -10,7 +10,7 @@
 
 - Find the project root and the `rulelink.toml` file.
 - Load layered configuration, validate it, resolve secrets.
-- Build the application context: decorated source, scanner, adapters, check policy.
+- Build the application context: source adapter, scanner, other adapters, check policy.
 - Define every action as a command, execute it through a bus with middleware, publish events.
 - Provide `init`, `config`, `doctor`, `migrate`, `completions`, `version`, `schema`.
 - Handle monorepos (several applications in one repository, V1) and a source shared across repositories (V2).
@@ -38,9 +38,9 @@
 ## 3. Technical constraints
 
 - TOML format (`toml_edit` for writes: comments and ordering are preserved when `config set` changes the file).
-- The configuration is described by Rust types, from which a JSON Schema is generated (`rulelink schema config`), usable in editors through Taplo or `#:schema`. It does not cover adapter settings for now, and it is never used to validate (see [02](02-sources-of-truth.md), section 5.2).
+- The configuration is described by Rust types, from which a JSON Schema is generated (`rulelink schema config`), usable in editors through Taplo or `#:schema`. For now it cannot describe adapter settings: only the adapter's `create` validates them (02, section 5.1). It is never used to validate.
 - Unknown keys are errors (with a suggestion of the closest key), except under `[adapters.*]` and `x-*`.
-- Each setting is a type that parses itself. `[source]` apart from `kind` belongs to the source adapter, and `[scan]` to the scanning adapter. All independent problems are reported together; invalid TOML and an unsupported `version` are reported alone, and an unknown `source.kind` leaves the other `[source]` keys unchecked. Parsing returns a map read by setting type, with warnings; a failed parse carries problems only. `Workspace::open` is how use cases get it, and only a surface (CLI, LSP) writes what it says.
+- Each setting is a type that parses itself. `[source]` apart from `kind` belongs to the source adapter, whose `create` validates it, and `[scan]` to the scanning adapter. All independent problems are reported together; invalid TOML and an unsupported `version` are reported alone, and an unknown `source.kind` leaves the other `[source]` keys unchecked. Parsing returns a map read by setting type, with warnings; a failed parse carries problems only. `Workspace::open` is how use cases get it, and only a surface (CLI, LSP) writes what it says.
 - No plain-text secret is accepted: a `token`, `password` or `secret` key whose value is not a reference (`${env:...}`, `${keyring:...}`) makes loading fail.
 - The CLI detects CI (`CI=true` and provider-specific variables): no interactive prompts, no colour by default, and `github` format added automatically under GitHub Actions if no format is requested.
 
@@ -142,7 +142,7 @@ classDiagram
 
 Secrets are not resolved at load time but on demand (`SecretResolver`), and only by the adapter that needs them. A `check` therefore never touches the keychain.
 
-### 5.2 Wiring — configuration-driven **Abstract Factory** (02)
+### 5.2 Wiring — adapters chosen from the configuration (02)
 
 ```mermaid
 sequenceDiagram
@@ -150,19 +150,20 @@ sequenceDiagram
     participant MAIN as main (CLI)
     participant WS as Workspace
     participant CB as ConfigBuilder
-    participant AR as AdapterRegistry (02)
+    participant AD as Adapter
     participant CTX as AppContext
 
     MAIN->>WS: discover(cwd or -C)
     WS-->>MAIN: root + path of rulelink.toml
-    MAIN->>CB: layers → build()
-    CB-->>MAIN: ResolvedConfig
-    MAIN->>AR: registers native families + declared external ones
-    MAIN->>CTX: new(config, registry, mode)
-    CTX->>AR: source(config.source)
-    AR-->>CTX: RuleSource decorated for the mode (read-only, cache...)
+    MAIN->>CB: layers + the application's adapter list → build()
+    CB->>AD: create(settings, adapter context)
+    AD-->>CB: adapter + warnings, or configuration problems
+    CB-->>MAIN: ResolvedConfig + source adapter
+    MAIN->>CTX: new(config, source adapter, mode)
     CTX-->>MAIN: AppContext ready
 ```
+
+The application owns the list of adapters (02, section 5.2). For now, every use case receives the source with both its reading and writing traits.
 
 `AppContext` is passed explicitly to every command. There is no Singleton: the LSP server keeps one context per workspace root, and tests create as many as they need.
 
@@ -201,7 +202,7 @@ classDiagram
 | Middleware             | Role                                                                        | Where      |
 | ---------------------- | --------------------------------------------------------------------------- | ---------- |
 | `TracingMiddleware`    | Duration, outcome, correlation identifier                                   | Everywhere |
-| `SourceLockMiddleware` | Source lock for write commands                                              | CLI, LSP   |
+| `SourceLockMiddleware` | Source lock for write commands. Postponed (02, section 3)                   | CLI, LSP   |
 | `DryRunMiddleware`     | For a write command in preview: returns the `ChangeSet` without applying it | Everywhere |
 | `EventMiddleware`      | Publishes domain events after success                                       | Everywhere |
 
@@ -337,7 +338,7 @@ flowchart TB
     EVT --> LSP
     CFG["rulelink-config"] --> CTX["AppContext"]
     CTX --> BUS
-    AR["AdapterRegistry (02)"] --> CTX
+    AD["Source adapter (02)"] --> CTX
 ```
 
 ## 8. Tests and acceptance criteria

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rulelink_adapter_json::{Error as SourceError, WrongShape};
+use rulelink_adapter_sdk::{StorageErrorKind, StoredRuleSet};
 use rulelink_check::{CheckReportV1, Report, Source};
 
 use crate::{Error, Workspace};
@@ -32,20 +32,23 @@ impl Checked {
 /// [`Error::Config`] if the exclusion patterns cannot be combined, [`Error::Source`] for a
 /// Source that is missing, unreadable, not JSON or of an unsupported format,
 /// [`Error::Internal`] if a file cannot be read.
-pub fn run(project: &Workspace) -> Result<Checked, Error> {
+pub async fn run(project: &Workspace) -> Result<Checked, Error> {
     let source_path = project.source_path()?;
-    let path = project.root().join(source_path);
     // Every other failure ends the command here, before the code is scanned.
-    let read = match rulelink_adapter_json::read_source(&path) {
-        Ok(read) => Ok(read),
-        Err(SourceError::WrongShape { shape, .. }) => Err(shape),
-        Err(other) => return Err(other.into()),
+    let read = match project.source().read_ruleset().await {
+        Ok(stored) => Ok(stored),
+        Err(error) => match error.kind() {
+            StorageErrorKind::WrongShape { detail, line } => Err((detail.clone(), *line)),
+            _ => return Err(error.into()),
+        },
     };
-    let links =
-        rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?, source_path)?;
+    let links = rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?)?;
     let source = match &read {
-        Ok((rules, text)) => Source::Rules { rules, text },
-        Err(WrongShape { detail, line }) => Source::WrongShape {
+        Ok(StoredRuleSet { rules, canonical }) => Source::Rules {
+            rules,
+            canonical: *canonical,
+        },
+        Err((detail, line)) => Source::WrongShape {
             detail,
             line: *line,
         },

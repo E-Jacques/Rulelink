@@ -1,12 +1,17 @@
 //! Adapter contract: traits, protocol types and conformance kit.
 //!
-//! Each adapter parses and validates its own settings: it declares one [`Property`] for each,
-//! runs them through a [`TableParser`] and exposes the result as an [`AdapterConfig`].
+//! A Storage adapter implements [`StorageAdapter`], then [`RuleReader`] and [`RuleWriter`]
+//! for what it can do. All report the same [`StorageError`].
+//!
+//! Each adapter parses and validates its own settings: it declares one [`Property`] for each
+//! and runs them through a [`TableParser`]. A Storage adapter does so in
+//! [`StorageAdapter::create`]; the scanner exposes the result as an [`AdapterConfig`].
 
 mod error;
 mod map;
 mod path;
 mod report;
+mod storage;
 mod suggest;
 mod table;
 mod value;
@@ -14,14 +19,18 @@ mod value;
 pub use error::Error;
 pub use map::{ConfigMap, Property, UndeclaredProperty};
 pub use path::{OutsideProject, ProjectPath};
-pub use report::{ParseError, ParseResult, Parsed, Problem, Warning};
+pub use report::{ConfigError, ConfigResult, Problem, Warning, WithWarnings};
+pub use storage::{
+    AdapterContext, CancellationToken, RuleReader, RuleWriter, SourceStorage, StorageAdapter,
+    StorageError, StorageErrorKind, StoredRuleSet, WriteOutcome,
+};
 pub use table::{TableParser, combine};
 pub use value::{RawTable, RawValue, is_extension, required_text};
 
-/// The settings of one adapter.
+/// The settings of one scanner adapter.
 ///
 /// ```
-/// use rulelink_adapter_sdk::{AdapterConfig, ConfigMap, ParseResult, RawTable, TableParser};
+/// use rulelink_adapter_sdk::{AdapterConfig, ConfigMap, ConfigResult, RawTable, TableParser};
 ///
 /// struct Memory;
 ///
@@ -30,7 +39,7 @@ pub use value::{RawTable, RawValue, is_extension, required_text};
 ///         "memory"
 ///     }
 ///
-///     fn parse(&self, table: RawTable) -> ParseResult<ConfigMap> {
+///     fn parse(&self, table: RawTable) -> ConfigResult<ConfigMap> {
 ///         TableParser::new(table).finish()
 ///     }
 /// }
@@ -42,6 +51,6 @@ pub trait AdapterConfig: Sync {
     /// Parses and validates the adapter's section, refusing the names it does not know.
     ///
     /// # Errors
-    /// [`ParseError`] holding every problem found.
-    fn parse(&self, table: RawTable) -> ParseResult<ConfigMap>;
+    /// [`ConfigError`] holding every problem found.
+    fn parse(&self, table: RawTable) -> ConfigResult<ConfigMap>;
 }

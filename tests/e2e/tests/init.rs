@@ -60,3 +60,14 @@ fn init_refuses_existing_source_and_leaves_files_untouched() {
     );
     assert!(repo.read("rulelink.toml").is_none());
 }
+
+/// `rules` is a file, so the rules file cannot be created under it.
+#[test]
+fn init_that_cannot_write_the_rules_file_exits_3_and_leaves_no_configuration() {
+    let repo = Repo::new();
+    repo.write("rules", "not a directory\n");
+    let run = repo.run(&["init"]);
+    assert_eq!(run.code, 3, "stderr: {}", run.stderr);
+    assert!(run.stderr.contains("rules.json"), "stderr: {}", run.stderr);
+    assert!(repo.read("rulelink.toml").is_none());
+}

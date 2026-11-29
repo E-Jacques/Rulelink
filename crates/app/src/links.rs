@@ -22,16 +22,12 @@ pub struct Located {
 /// [`Error::Input`] if the Source holds no Rule `id`, [`Error::Config`] if the exclusion
 /// patterns cannot be combined, [`Error::Source`] for a missing, invalid or unsupported
 /// Source, [`Error::Internal`] if a file cannot be read.
-pub fn locate(project: &Workspace, id: &RuleId) -> Result<Located, Error> {
-    let (_, rule_set) = crate::rules::read_source(project)?;
+pub async fn locate(project: &Workspace, id: &RuleId) -> Result<Located, Error> {
+    let rule_set = crate::rules::read_source(project).await?;
     let rule = rule_set
         .find(id)
         .ok_or_else(|| Error::Input(format!("{id} is not a Rule of this project")))?;
-    let index = rulelink_adapter_scan_fs::scan(
-        project.root(),
-        project.scan_exclude()?,
-        project.source_path()?,
-    )?;
+    let index = rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?)?;
     Ok(Located {
         status: rule.status,
         locations: index.locations(id),

@@ -1,16 +1,17 @@
 //! `rules format`.
 
 use rulelink_app::rules::Formatted;
-use rulelink_app::{Error, Rewrite};
+use rulelink_app::runtime::CancellationToken;
+use rulelink_app::{Error, WriteOutcome};
 
 use super::open;
 use crate::presenter::Presenter;
 
-pub(super) fn run(out: &mut Presenter<'_>) -> Result<(), Error> {
-    let Formatted { path, rewrite } = rulelink_app::rules::format(&open(out)?)?;
+pub(super) async fn run(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<(), Error> {
+    let Formatted { path, outcome } = rulelink_app::rules::format(&open(cancel, out)?).await?;
     let path = path.display();
-    match rewrite {
-        Rewrite::Rewritten => out.log(format_args!("Rewrote {path} into Canonical form")),
-        Rewrite::Unchanged => out.log(format_args!("{path} is already in Canonical form")),
+    match outcome {
+        WriteOutcome::Changed => out.log(format_args!("Rewrote {path} into Canonical form")),
+        WriteOutcome::Unchanged => out.log(format_args!("{path} is already in Canonical form")),
     }
 }

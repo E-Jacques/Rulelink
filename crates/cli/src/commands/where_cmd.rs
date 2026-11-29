@@ -1,7 +1,8 @@
 //! `where`.
 
 use clap::Args;
-use rulelink_app::{Error, RuleId, RuleStatus};
+use rulelink_app::runtime::CancellationToken;
+use rulelink_app::{Error, RuleId};
 
 use super::open;
 use crate::presenter::Presenter;
@@ -14,10 +15,14 @@ pub struct WhereArgs {
 }
 
 /// Prints `file:line` for each Annotation citing the Rule, or says why there is none.
-pub(super) fn run(args: &WhereArgs, out: &mut Presenter<'_>) -> Result<(), Error> {
+pub(super) async fn run(
+    args: &WhereArgs,
+    cancel: &CancellationToken,
+    out: &mut Presenter<'_>,
+) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
-    let found = rulelink_app::links::locate(&open(out)?, &id)?;
-    if matches!(found.status, RuleStatus::Obsolete | RuleStatus::Rejected) {
+    let found = rulelink_app::links::locate(&open(cancel, out)?, &id).await?;
+    if found.status.retires_identifier() {
         out.log(format_args!(
             "{id} is {}: its Identifier is retired",
             found.status

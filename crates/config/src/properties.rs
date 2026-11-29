@@ -1,7 +1,8 @@
 //! The settings that do not belong to an adapter.
 
 use rulelink_adapter_sdk::{
-    ParseError, ParseResult, Parsed, Problem, Property, RawValue, is_extension, required_text,
+    ConfigError, ConfigResult, Problem, Property, RawValue, WithWarnings, is_extension,
+    required_text,
 };
 use rulelink_check::{Code, Level, Levels};
 use rulelink_model::IdPrefix;
@@ -16,9 +17,9 @@ pub struct Version(());
 impl Property for Version {
     const KEY: &'static str = "version";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let message = match raw {
-            Some(RawValue::Integer(SUPPORTED_VERSION)) => return Ok(Parsed::new(Self(()))),
+            Some(RawValue::Integer(SUPPORTED_VERSION)) => return Ok(WithWarnings::new(Self(()))),
             Some(RawValue::Integer(other)) => unsupported(other),
             Some(RawValue::LargeInteger(other)) => unsupported(other),
             Some(other) => format!(
@@ -52,9 +53,9 @@ impl SourceKind {
 impl Property for SourceKind {
     const KEY: &'static str = "source.kind";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let kind = required_text(Self::KEY, raw)?;
-        Ok(Parsed::new(Self(kind.to_owned())))
+        Ok(WithWarnings::new(Self(kind.to_owned())))
     }
 }
 
@@ -73,11 +74,11 @@ impl RulesPrefix {
 impl Property for RulesPrefix {
     const KEY: &'static str = "rules.prefix";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let text = required_text(Self::KEY, raw)?;
         let prefix = IdPrefix::parse(text)
             .map_err(|why| refused(Self::KEY, format!("`{}`: {why}", Self::KEY)))?;
-        Ok(Parsed::new(Self(prefix)))
+        Ok(WithWarnings::new(Self(prefix)))
     }
 }
 
@@ -97,7 +98,7 @@ impl CheckLevels {
 impl Property for CheckLevels {
     const KEY: &'static str = "check.levels";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let mut levels = Levels::default();
         let mut problems = Vec::new();
         match raw {
@@ -120,9 +121,9 @@ impl Property for CheckLevels {
                 problems.push(Problem::new(Self::KEY, message));
             }
         }
-        match ParseError::from_problems(problems) {
+        match ConfigError::from_problems(problems) {
             Some(error) => Err(error),
-            None => Ok(Parsed::new(Self(levels))),
+            None => Ok(WithWarnings::new(Self(levels))),
         }
     }
 }
@@ -146,6 +147,6 @@ fn set_level(levels: &mut Levels, name: &str, value: &RawValue) -> Result<(), St
         .map_err(|e: rulelink_check::FixedLevel| e.to_string())
 }
 
-fn refused(key: &str, message: String) -> ParseError {
-    ParseError::new(Problem::new(key, message))
+fn refused(key: &str, message: String) -> ConfigError {
+    ConfigError::new(Problem::new(key, message))
 }

@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use rulelink_adapter_sdk::{
-    AdapterConfig, ConfigMap, ParseError, ParseResult, Parsed, Problem, Property, RawTable,
-    RawValue, TableParser,
+    AdapterConfig, ConfigError, ConfigMap, ConfigResult, Problem, Property, RawTable, RawValue,
+    TableParser, WithWarnings,
 };
 
 /// Starts a negated `.gitignore` pattern, which `scan.exclude` refuses.
@@ -20,8 +20,8 @@ const NEGATION: char = '!';
 /// use rulelink_adapter_scan_fs::ScanExclude;
 ///
 /// let nothing = ScanExclude::parse(None)?;
-/// assert!(nothing.configuration.patterns().is_empty());
-/// # Ok::<(), rulelink_adapter_sdk::ParseError>(())
+/// assert!(nothing.value.patterns().is_empty());
+/// # Ok::<(), rulelink_adapter_sdk::ConfigError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanExclude(Vec<String>);
@@ -37,7 +37,7 @@ impl ScanExclude {
 impl Property for ScanExclude {
     const KEY: &'static str = "scan.exclude";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
         let items = match raw {
             None => &[][..],
             Some(RawValue::Array(items)) => items,
@@ -64,9 +64,9 @@ impl Property for ScanExclude {
         {
             errors.push(format!("`{}` cannot be used: {why}", Self::KEY));
         }
-        match ParseError::from_problems(errors.into_iter().map(problem)) {
+        match ConfigError::from_problems(errors.into_iter().map(problem)) {
             Some(error) => Err(error),
-            None => Ok(Parsed::new(Self(patterns))),
+            None => Ok(WithWarnings::new(Self(patterns))),
         }
     }
 }
@@ -100,8 +100,8 @@ fn problem(message: String) -> Problem {
     Problem::new(ScanExclude::KEY, message)
 }
 
-fn refused(message: String) -> ParseError {
-    ParseError::new(problem(message))
+fn refused(message: String) -> ConfigError {
+    ConfigError::new(problem(message))
 }
 
 /// The settings of this adapter, for the list the configuration is loaded with.
@@ -113,7 +113,7 @@ impl AdapterConfig for ScanFsConfig {
         "fs"
     }
 
-    fn parse(&self, table: RawTable) -> ParseResult<ConfigMap> {
+    fn parse(&self, table: RawTable) -> ConfigResult<ConfigMap> {
         TableParser::new(table).property::<ScanExclude>().finish()
     }
 }
@@ -143,13 +143,13 @@ mod tests {
         let parsed = ScanFsConfig
             .parse(RawTable::new("scan", BTreeMap::new()))
             .expect("valid");
-        assert!(parsed.configuration.get::<ScanExclude>().is_ok());
+        assert!(parsed.value.get::<ScanExclude>().is_ok());
     }
 
     #[test]
     fn patterns_are_trimmed() {
         let parsed = ScanExclude::parse(Some(&list(&[" vendor/ ", "*.gen.rs"]))).expect("valid");
-        assert_eq!(parsed.configuration.patterns(), ["vendor/", "*.gen.rs"]);
+        assert_eq!(parsed.value.patterns(), ["vendor/", "*.gen.rs"]);
     }
 
     #[test]

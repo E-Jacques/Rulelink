@@ -1,7 +1,7 @@
 //! Command groups of the CLI. No business logic here: arguments become application commands.
 //!
 //! Adding a command: add a variant to [`Command`] with its own `clap::Args` struct, a handler
-//! function returning `Result<(), Error>`, and one line in [`dispatch`]. A command that can run
+//! `async` function returning `Result<(), Error>`, and one line in [`dispatch`]. A command that can run
 //! to the end and still fail the run, like `check`, returns `Result<Outcome, Error>` instead.
 //! A handler writes only through its [`Presenter`], and gets the project from [`open`].
 
@@ -110,12 +110,12 @@ impl Entrypoint for CliEntrypoint {
         Ok(AppContext { cancel })
     }
 
-    async fn run(&self, _ctx: &AppContext) -> Outcome {
+    async fn run(&self, ctx: &AppContext) -> Outcome {
         // `Bootstrap` already validated the command line; parsing again is side-effect free.
         let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
         let mut presenter = Presenter::new(&mut out, &mut err);
         let result = match self.parse_args() {
-            Ok(args) => dispatch(args, &mut presenter),
+            Ok(args) => dispatch(args, &ctx.cancel, &mut presenter).await,
             Err(err) => Err(Error::Internal(err.to_string())),
         };
         result.unwrap_or_else(Outcome::Failed)
@@ -135,39 +135,49 @@ fn project_root() -> Result<std::path::PathBuf, Error> {
 
 /// Opens the project in the current directory, and shows what its configuration warns about
 /// before the command does anything.
-fn open(out: &mut Presenter<'_>) -> Result<Workspace, Error> {
-    let opened = Workspace::open(&project_root()?)?;
+fn open(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<Workspace, Error> {
+    let opened = Workspace::open(&project_root()?, cancel)?;
     for warning in &opened.warnings {
         out.warn(warning)?;
     }
-    Ok(opened.configuration)
+    Ok(opened.value)
 }
 
 /// Runs the command line. Only `check` can run to the end and still fail the run.
-fn dispatch(args: CliArgs, out: &mut Presenter<'_>) -> Result<Outcome, Error> {
+async fn dispatch(
+    args: CliArgs,
+    cancel: &CancellationToken,
+    out: &mut Presenter<'_>,
+) -> Result<Outcome, Error> {
     let succeeded = |()| Outcome::Success;
     match args {
         // `clap` ends its text with the line break that `log` adds.
         CliArgs::Display(text) => out
             .log(text.strip_suffix('\n').unwrap_or(&text))
             .map(succeeded),
-        CliArgs::Run(Command::Check(args)) => check::run(&args, out),
-        CliArgs::Run(Command::Init(args)) => init::run(&args, out).map(succeeded),
-        CliArgs::Run(Command::Where(args)) => where_cmd::run(&args, out).map(succeeded),
-        CliArgs::Run(Command::Rules { action }) => rules(action, out).map(succeeded),
+        CliArgs::Run(Command::Check(args)) => check::run(&args, cancel, out).await,
+        CliArgs::Run(Command::Init(args)) => init::run(&args, cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Where(args)) => {
+            where_cmd::run(&args, cancel, out).await.map(succeeded)
+        }
+        CliArgs::Run(Command::Rules { action }) => rules(action, cancel, out).await.map(succeeded),
     }
 }
 
 /// One line per `rules` command: the handlers hold the logic.
-fn rules(action: RulesAction, out: &mut Presenter<'_>) -> Result<(), Error> {
+async fn rules(
+    action: RulesAction,
+    cancel: &CancellationToken,
+    out: &mut Presenter<'_>,
+) -> Result<(), Error> {
     match action {
-        RulesAction::Add(args) => rules_add::run(&args, out),
-        RulesAction::Approve(args) => rules_lifecycle::approve(&args, out),
-        RulesAction::Reject(args) => rules_lifecycle::reject(&args, out),
-        RulesAction::Obsolete(args) => rules_lifecycle::obsolete(&args, out),
-        RulesAction::Format => rules_format::run(out),
-        RulesAction::List(args) => rules_query::list(&args, out),
-        RulesAction::Search(args) => rules_query::search(&args, out),
+        RulesAction::Add(args) => rules_add::run(&args, cancel, out).await,
+        RulesAction::Approve(args) => rules_lifecycle::approve(&args, cancel, out).await,
+        RulesAction::Reject(args) => rules_lifecycle::reject(&args, cancel, out).await,
+        RulesAction::Obsolete(args) => rules_lifecycle::obsolete(&args, cancel, out).await,
+        RulesAction::Format => rules_format::run(cancel, out).await,
+        RulesAction::List(args) => rules_query::list(&args, cancel, out).await,
+        RulesAction::Search(args) => rules_query::search(&args, cancel, out).await,
     }
 }
 
@@ -264,11 +274,14 @@ mod tests {
         assert!(parse(args(&["rules", "add", "--statement", "S"])).is_err());
     }
 
-    #[test]
-    fn a_displayed_text_ends_with_a_single_line_break() {
+    #[tokio::test]
+    async fn a_displayed_text_ends_with_a_single_line_break() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let text = CliArgs::Display("usage\n\nmore\n".to_owned());
-        dispatch(text, &mut Presenter::new(&mut out, &mut err)).unwrap_or_else(|e| panic!("{e}"));
+        let mut presenter = Presenter::new(&mut out, &mut err);
+        dispatch(text, &CancellationToken::default(), &mut presenter)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(String::from_utf8_lossy(&out), "usage\n\nmore\n");
     }
 

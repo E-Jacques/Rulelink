@@ -5,6 +5,7 @@ use std::path::Path;
 
 use clap::{Args, ValueEnum};
 use rulelink_app::checks::Checked;
+use rulelink_app::runtime::CancellationToken;
 use rulelink_app::runtime::Outcome;
 use rulelink_app::{CodeCheck, Error, Finding, Place, Severity};
 
@@ -37,8 +38,12 @@ enum Format {
 }
 
 /// Prints the report; the outcome fails if it holds an error, whatever the format.
-pub(super) fn run(args: &CheckArgs, out: &mut Presenter<'_>) -> Result<Outcome, Error> {
-    let checked = rulelink_app::checks::run(&open(out)?)?;
+pub(super) async fn run(
+    args: &CheckArgs,
+    cancel: &CancellationToken,
+    out: &mut Presenter<'_>,
+) -> Result<Outcome, Error> {
+    let checked = rulelink_app::checks::run(&open(cancel, out)?).await?;
     match args.format {
         Format::Human => print_human(&checked, out)?,
         Format::Json => print_json(&checked, out)?,

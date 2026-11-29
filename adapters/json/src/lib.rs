@@ -1,93 +1,166 @@
-//! JSON file adapter.
+//! JSON file adapter: the Rule set in one file, written in Canonical form.
+//!
+//! Its methods do blocking file access: nothing else has to run meanwhile in the command line.
 
 mod error;
 mod settings;
 mod shape;
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use rulelink_model::RuleSet;
+use async_trait::async_trait;
+use rulelink_adapter_sdk::{
+    AdapterContext, ConfigResult, RawTable, RuleReader, RuleWriter, StorageAdapter, StorageError,
+    StorageErrorKind, StoredRuleSet, TableParser, WithWarnings, WriteOutcome,
+};
+use rulelink_model::{Rule, RuleId, RuleSet};
 
-pub use error::Error;
-pub use settings::{JsonConfig, SourcePath};
-pub use shape::WrongShape;
+use settings::SourcePath;
 
-/// Creates a Source file holding `rules` in Canonical form.
+/// The Storage adapter of a JSON file. Its only setting is `path`, the file, inside the
+/// project.
 ///
-/// Parent directories are created. The file must not exist yet.
+/// ```
+/// use std::collections::BTreeMap;
 ///
-/// # Errors
-/// Returns [`Error::AlreadyExists`] if the file exists, [`Error::Io`] on other I/O failures.
-pub fn create_source(path: &Path, rules: &RuleSet) -> Result<(), Error> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+/// use rulelink_adapter_json::JsonAdapter;
+/// use rulelink_adapter_sdk::{AdapterContext, RawTable, RawValue, StorageAdapter};
+///
+/// let path = RawValue::String("rules/rules.json".to_owned());
+/// let settings = RawTable::new("source", BTreeMap::from([("path".to_owned(), path)]));
+/// let context = AdapterContext {
+///     project_root: ".".into(),
+///     cancel: Default::default(),
+/// };
+/// // Nothing is read: the file does not have to exist yet.
+/// let adapter = JsonAdapter::create(settings, &context)?.value;
+/// # Ok::<(), rulelink_adapter_sdk::ConfigError>(())
+/// ```
+#[derive(Debug)]
+pub struct JsonAdapter {
+    path: PathBuf,
+}
+
+impl JsonAdapter {
+    /// The value of `source.kind` that selects this adapter.
+    pub const KIND: &'static str = "json";
+}
+
+impl StorageAdapter for JsonAdapter {
+    fn create(settings: RawTable, context: &AdapterContext) -> ConfigResult<Self> {
+        let parsed = TableParser::new(settings)
+            .property::<SourcePath>()
+            .finish()?;
+        // The property was just declared: it is in the map.
+        let path = parsed
+            .value
+            .get::<SourcePath>()
+            .map_err(|e| {
+                use rulelink_adapter_sdk::{ConfigError, Problem};
+                ConfigError::new(Problem::new(e.key, e.to_string()))
+            })?
+            .as_path();
+        Ok(WithWarnings {
+            value: Self {
+                path: context.project_root.join(path),
+            },
+            warnings: parsed.warnings,
+        })
     }
+}
+
+#[async_trait]
+impl RuleReader for JsonAdapter {
+    async fn read_ruleset(&self) -> Result<StoredRuleSet, StorageError> {
+        let text = fs::read_to_string(&self.path).map_err(|e| error::from_read(&self.path, &e))?;
+        let rules = shape::parse(&self.path, &text)?;
+        Ok(StoredRuleSet {
+            canonical: rules.is_canonical(&text),
+            rules,
+        })
+    }
+
+    async fn read_rule(&self, id: &RuleId) -> Result<Option<Rule>, StorageError> {
+        Ok(self.read_ruleset().await?.rules.find(id).cloned())
+    }
+}
+
+#[async_trait]
+impl RuleWriter for JsonAdapter {
+    /// Parent directories are created.
+    async fn init(&self) -> Result<(), StorageError> {
+        create_file(&self.path, &RuleSet::empty().to_canonical())
+    }
+
+    async fn write_ruleset(&self, rules: &RuleSet) -> Result<WriteOutcome, StorageError> {
+        // Content that cannot be read as a Rule set is reported, never replaced: the caller
+        // may not have read it first. A missing file has nothing to lose.
+        match self.read_ruleset().await {
+            // The file is in canonical form and would be written as it already is.
+            Ok(stored)
+                if stored.canonical && stored.rules.to_canonical() == rules.to_canonical() =>
+            {
+                return Ok(WriteOutcome::Unchanged);
+            }
+            Ok(_) => {}
+            Err(error) if *error.kind() == StorageErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        replace_file(&self.path, &rules.to_canonical())
+            .map_err(|e| error::write_failed(&self.path, &e))?;
+        Ok(WriteOutcome::Changed)
+    }
+
+    async fn write_rule(&self, rule: &Rule) -> Result<WriteOutcome, StorageError> {
+        let mut rules = self.read_ruleset().await?.rules;
+        rules
+            .put(rule.clone())
+            .map_err(|e| error::from_put(&self.path, e))?;
+        self.write_ruleset(&rules).await
+    }
+}
+
+/// Writes `content` to a file that must not exist yet. A failure leaves no file behind.
+fn create_file(path: &Path, content: &str) -> Result<(), StorageError> {
+    let failed = |e: io::Error| error::write_failed(path, &e);
+    create_parent_directories(path).map_err(failed)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => Error::AlreadyExists,
-            _ => Error::Io(e),
+            io::ErrorKind::AlreadyExists => error::already_exists(path),
+            _ => failed(e),
         })?;
-    file.write_all(rules.to_canonical().as_bytes())?;
-    Ok(())
+    file.write_all(content.as_bytes()).map_err(|e| {
+        let _ = fs::remove_file(path);
+        failed(e)
+    })
 }
 
-/// Reads a Source file, keeping the text its Rules were parsed from.
-///
-/// # Errors
-/// As [`read_source`].
-pub fn read_source(path: &Path) -> Result<(RuleSet, String), Error> {
-    let text = read_text(path)?;
-    let rules = shape::parse(path, &text)?;
-    Ok((rules, text))
-}
-
-fn read_text(path: &Path) -> Result<String, Error> {
-    fs::read_to_string(path).map_err(|e| Error::from_read(path, &e))
-}
-
-/// What [`rewrite_source`] did to the file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rewrite {
-    /// The file was already in Canonical form and was not touched.
-    Unchanged,
-    /// The file was replaced by its Canonical form.
-    Rewritten,
-}
-
-/// Rewrites the Source file at `path` into Canonical form, if it is not already.
-///
-/// A file that cannot be read as a Source is refused and left as it was.
-///
-/// # Errors
-/// As [`read_source`], and [`Error::Io`] if the file cannot be replaced.
-pub fn rewrite_source(path: &Path) -> Result<Rewrite, Error> {
-    let (rules, text) = read_source(path)?;
-    if rules.is_canonical(&text) {
-        return Ok(Rewrite::Unchanged);
-    }
-    write_source(path, &rules)?;
-    Ok(Rewrite::Rewritten)
-}
-
-/// Replaces the Source file with `rules` in Canonical form.
+/// Replaces the file with `content`, creating it and its directories if they are missing.
 ///
 /// The content goes to a temporary file in the same directory, which then replaces the
 /// target, so a failure leaves the previous file intact.
-///
-/// # Errors
-/// [`Error::Io`] on I/O failure.
-pub fn write_source(path: &Path, rules: &RuleSet) -> Result<(), Error> {
+fn replace_file(path: &Path, content: &str) -> io::Result<()> {
+    create_parent_directories(path)?;
     let tmp = temporary_sibling(path);
-    let result = fs::write(&tmp, rules.to_canonical()).and_then(|()| fs::rename(&tmp, path));
+    let result = File::create(&tmp)
+        .and_then(|mut file| {
+            file.write_all(content.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&tmp, path));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    Ok(result?)
+    result
+}
+
+fn create_parent_directories(path: &Path) -> io::Result<()> {
+    path.parent().map_or(Ok(()), fs::create_dir_all)
 }
 
 fn temporary_sibling(path: &Path) -> PathBuf {
@@ -97,140 +170,4 @@ fn temporary_sibling(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn path(dir: &tempfile::TempDir) -> PathBuf {
-        dir.path().join("rules.json")
-    }
-
-    #[test]
-    fn written_source_reads_back_and_leaves_no_temporary_file() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let mut set = RuleSet::empty();
-        set.sequences.insert("RULE".into(), 3);
-        write_source(&path(&dir), &set).unwrap_or_else(|e| panic!("{e}"));
-        let (read, _) = read_source(&path(&dir)).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(read, set);
-        assert_eq!(fs::read_dir(dir.path()).map_or(0, Iterator::count), 1);
-    }
-
-    #[test]
-    fn rewriting_normalises_once_then_leaves_the_file_alone() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        fs::write(path(&dir), "{\"format\":1}").unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            rewrite_source(&path(&dir)).unwrap_or_else(|e| panic!("{e}")),
-            Rewrite::Rewritten
-        );
-        assert_eq!(
-            fs::read_to_string(path(&dir)).unwrap_or_default(),
-            RuleSet::empty().to_canonical()
-        );
-        assert_eq!(
-            rewrite_source(&path(&dir)).unwrap_or_else(|e| panic!("{e}")),
-            Rewrite::Unchanged
-        );
-        assert_eq!(fs::read_dir(dir.path()).map_or(0, Iterator::count), 1);
-    }
-
-    #[test]
-    fn an_unchanged_source_is_not_written_at_all() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        write_source(&path(&dir), &RuleSet::empty()).unwrap_or_else(|e| panic!("{e}"));
-        let before = fs::metadata(path(&dir))
-            .and_then(|m| m.modified())
-            .unwrap_or_else(|e| panic!("{e}"));
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        rewrite_source(&path(&dir)).unwrap_or_else(|e| panic!("{e}"));
-        let after = fs::metadata(path(&dir))
-            .and_then(|m| m.modified())
-            .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(before, after);
-    }
-
-    #[test]
-    fn a_byte_order_mark_is_refused_and_the_file_left_alone() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let bom = "\u{FEFF}{\"format\":1}";
-        fs::write(path(&dir), bom).unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            rewrite_source(&path(&dir)),
-            Err(Error::Invalid { .. })
-        ));
-        assert_eq!(fs::read_to_string(path(&dir)).unwrap_or_default(), bom);
-    }
-
-    #[test]
-    fn rewriting_an_invalid_source_leaves_it_as_it_was() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        fs::write(path(&dir), "<<<<<<< HEAD").unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            rewrite_source(&path(&dir)),
-            Err(Error::Invalid { .. })
-        ));
-        assert_eq!(
-            fs::read_to_string(path(&dir)).unwrap_or_default(),
-            "<<<<<<< HEAD"
-        );
-    }
-
-    #[test]
-    fn writing_replaces_an_existing_source() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        fs::write(path(&dir), "old").unwrap_or_else(|e| panic!("{e}"));
-        write_source(&path(&dir), &RuleSet::empty()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            fs::read_to_string(path(&dir)).unwrap_or_default(),
-            RuleSet::empty().to_canonical()
-        );
-    }
-
-    #[test]
-    fn unknown_fields_are_refused_instead_of_dropped_on_the_next_write() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        fs::write(path(&dir), "{\"format\": 1, \"mine\": true}").unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            read_source(&path(&dir)),
-            Err(Error::WrongShape {
-                shape: WrongShape { line: Some(1), .. },
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn a_format_too_large_for_this_tool_is_unsupported_not_misshapen() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        fs::write(path(&dir), "{\"format\": 4294967297}").unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            read_source(&path(&dir)),
-            Err(Error::UnsupportedFormat { .. })
-        ));
-    }
-
-    #[test]
-    fn a_directory_is_unreadable_not_internal() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            read_source(dir.path()),
-            Err(Error::Unreadable { .. })
-        ));
-    }
-
-    #[test]
-    fn missing_invalid_and_foreign_format_are_distinguished() {
-        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(read_source(&path(&dir)), Err(Error::NotFound(_))));
-        fs::write(path(&dir), "{ nope").unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            read_source(&path(&dir)),
-            Err(Error::Invalid { .. })
-        ));
-        fs::write(path(&dir), "{\"format\": 9, \"other\": 1}").unwrap_or_else(|e| panic!("{e}"));
-        assert!(matches!(
-            read_source(&path(&dir)),
-            Err(Error::UnsupportedFormat { found: 9, .. })
-        ));
-    }
-}
+mod tests;

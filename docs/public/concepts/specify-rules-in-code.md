@@ -58,4 +58,12 @@ These are accepted false positives, to be removed when the scan understands the 
 
 ## Which files are scanned
 
-Skipped: the rules file itself, so that an Annotation quoted in the text of a Rule cites nothing; files ignored by `.gitignore`, `.ignore` or `.rulelinkignore`; files matching `scan.exclude` in `rulelink.toml`; hidden files; symbolic links; binary files; files that are not UTF-8; files over 2 MB.
+Skipped: files ignored by `.gitignore`, `.ignore` or `.rulelinkignore`; files matching `scan.exclude` in `rulelink.toml`; hidden files; symbolic links; binary files; files that are not UTF-8; files over 2 MB.
+
+### The rules file
+
+The rules file is scanned like any other file. If the text of a Rule quotes an Annotation after a comment opener, such as `// @rule RULE-007`, it counts as a citation. `where` then lists the rules file, and `check` can take a Rule with no code for a linked one. A quoted Identifier that no Rule has, or that is retired, adds a Finding, so a `check` that passed with an earlier version can fail. A `//` in a web address counts as a comment opener too. To prevent this, list the rules file in a `.rulelinkignore` file at the root of your project:
+
+```text
+rules/rules.json
+```

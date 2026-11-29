@@ -394,6 +394,8 @@ pub enum RuleChange {
 
 `base_fingerprint` lets the source detect a concurrent modification (exit code 5).
 
+> **Open.** The storage traits of [02](02-sources-of-truth.md) have no method that applies a `ChangeSet`, and detection of concurrent modification is postponed. What becomes of `ChangeSet` is not decided (02, section 9).
+
 ## 6. Public API
 
 ### 6.1 `rulelink-registry` crate

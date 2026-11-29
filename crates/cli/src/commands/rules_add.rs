@@ -2,6 +2,7 @@
 
 use clap::Args;
 use rulelink_app::Error;
+use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{RuleDraft, RuleId};
 
 use super::open;
@@ -33,7 +34,11 @@ pub struct RulesAddArgs {
     pub(super) related: Vec<String>,
 }
 
-pub(super) fn run(args: &RulesAddArgs, out: &mut Presenter<'_>) -> Result<(), Error> {
+pub(super) async fn run(
+    args: &RulesAddArgs,
+    cancel: &CancellationToken,
+    out: &mut Presenter<'_>,
+) -> Result<(), Error> {
     let related = args
         .related
         .iter()
@@ -48,6 +53,6 @@ pub(super) fn run(args: &RulesAddArgs, out: &mut Presenter<'_>) -> Result<(), Er
         &args.excluded,
         &related,
     )?;
-    let id = rulelink_app::rules::add(&open(out)?, draft)?;
+    let id = rulelink_app::rules::add(&open(cancel, out)?, draft).await?;
     out.log(format_args!("Created {} (proposed)", id.0))
 }

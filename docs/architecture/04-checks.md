@@ -234,7 +234,7 @@ sequenceDiagram
     participant ENG as rulelink-check
 
     CLI->>APP: run(root)
-    APP->>SRC: config, then read the Source (Rules and text, or a wrong-shape error)
+    APP->>SRC: config, then read_ruleset (Rules and whether canonical, or a wrong-shape error)
     APP->>LNK: scan(root, scan.exclude)
     LNK-->>APP: LinkIndex
     APP->>ENG: check(source, links, levels)
@@ -250,7 +250,7 @@ sequenceDiagram
 ```rust
 pub fn check(source: Source<'_>, links: &LinkIndex, levels: &Levels) -> Report;
 
-pub enum Source<'a> { Rules { rules: &'a RuleSet, text: &'a str },
+pub enum Source<'a> { Rules { rules: &'a RuleSet, canonical: bool },
                       WrongShape { detail: &'a str, line: Option<u32> } }
 pub struct Report { pub findings: Vec<Finding>, pub code_check: CodeCheck }
 pub enum CodeCheck { Run, RunWithoutRules, Stopped }

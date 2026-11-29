@@ -103,3 +103,19 @@ pub struct UnknownStatus {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the search text must not be empty or blank")]
 pub struct BlankSearchText;
+
+/// [`RuleSet::put`](crate::RuleSet::put) refuses to save a Rule.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PutError {
+    /// The save would use a Retired identifier again: for a Rule that is no longer stored, or
+    /// to put the retired Rule back into use.
+    #[error(
+        "{0} is a Retired identifier: it cannot name another Rule, and its Rule cannot come back into use; add a new Rule instead"
+    )]
+    Retired(RuleId),
+    /// Several stored Rules have the Identifier, so the one to replace is unknown.
+    #[error(
+        "{0} is the Identifier of several entries: if they are one Rule, keep one of them; otherwise give the newer Rule a new Identifier and fix its citations"
+    )]
+    Shared(RuleId),
+}

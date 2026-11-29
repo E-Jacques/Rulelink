@@ -14,7 +14,7 @@ You can run `rulelink` in your CI workflow, like any other command. The build fa
 
 ## Read the exit code
 
-Every `rulelink` command ends with an exit code. `0` means it succeeded. `2` means a value or the configuration is invalid. `3` means the rules file is missing, unreadable or invalid. For `check`, a rules file of the wrong shape is a Finding instead, with exit code `1`. `10` is an unexpected error. A CI system stops the job on any code other than `0`, so a missing rules file already fails the build.
+Every `rulelink` command ends with an exit code. `0` means it succeeded. `2` means a value or the configuration is invalid. `3` means the rules file is missing, unreadable or invalid, or cannot be written. For `check`, a rules file of the wrong shape is a Finding instead, with exit code `1`. `10` is an unexpected error. A CI system stops the job on any code other than `0`, so a missing rules file already fails the build.
 
 ```bash
 rulelink rules list

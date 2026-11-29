@@ -38,7 +38,7 @@
 | Configuration reload in a server                            | < 500 ms, no request lost        |
 
 - **Async runtime**: Tokio is created only by entry points, never by domain crates (00, section 5, rule 1). The CLI uses a current-thread runtime; CPU-bound scanning runs on the `ignore` / `rayon` thread pools, outside the runtime. Servers use a multi-thread runtime.
-- **Cancellation**: one `CancellationToken` (`tokio-util`) per process, passed down through `AppContext` (09) and `AdapterContext` (02). Every loop over files, pages or items checks it.
+- **Cancellation**: one `CancellationToken` (`tokio-util`) per process, passed down through `AppContext` (09) and given to each adapter's `create` in its `AdapterContext` (02), so storage methods take no context. Every loop over files, pages or items checks it.
 - **Standard streams**: results on stdout, diagnostics and logs on stderr (00, section 9.4). The LSP server uses stdout exclusively for protocol messages.
 
 ## 4. Runtime lifecycle
@@ -208,13 +208,13 @@ File watching uses the `notify` crate with a 300 ms debounce. Watching is an **O
 
 Every resource that must be released is owned by a guard whose drop releases it (RAII, non-GoF), so that cancellation, errors and panics all release resources the same way.
 
-| Resource                              | Owner                        | Released by                                              |
-| ------------------------------------- | ---------------------------- | -------------------------------------------------------- |
-| Source write lock (`rules.json.lock`) | `SourceLockMiddleware` (09)  | Guard drop at the end of the command                     |
-| Temporary file of an atomic write     | `JsonFileSource::apply` (02) | Rename on success, deletion on drop otherwise            |
-| External adapter child process        | `ExternalAdapterProxy` (02)  | `shutdown` request, then kill after 2 s (`kill_on_drop`) |
-| HTTP connection pool                  | `AdapterContext`             | Context drop                                             |
-| Index cache file                      | `IndexStore` (03)            | Written on clean shutdown and every 60 s in servers      |
+| Resource                                              | Owner                       | Released by                                              |
+| ----------------------------------------------------- | --------------------------- | -------------------------------------------------------- |
+| Source write lock (`rules.json.lock`), postponed (02) | `SourceLockMiddleware` (09) | Guard drop at the end of the command                     |
+| Temporary file of an atomic write                     | `JsonAdapter` writes (02)   | Rename on success, deletion on drop otherwise            |
+| External adapter child process                        | `ExternalAdapterProxy` (02) | `shutdown` request, then kill after 2 s (`kill_on_drop`) |
+| HTTP connection pool, when added                      | `AdapterContext`            | Context drop                                             |
+| Index cache file                                      | `IndexStore` (03)           | Written on clean shutdown and every 60 s in servers      |
 
 ### 4.5 External adapter processes
 

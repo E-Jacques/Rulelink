@@ -1,32 +1,34 @@
-/// What a successful parse returns: the result and what to warn about.
+/// What accepted settings give, with what to warn about.
 ///
 /// ```
-/// use rulelink_adapter_sdk::Parsed;
+/// use rulelink_adapter_sdk::WithWarnings;
 ///
-/// let parsed = Parsed::new(1);
-/// assert!(parsed.warnings.is_empty());
+/// let accepted = WithWarnings::new(1);
+/// assert_eq!(accepted.value, 1);
+/// assert!(accepted.warnings.is_empty());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Parsed<T> {
-    /// What was parsed.
-    pub configuration: T,
+pub struct WithWarnings<T> {
+    /// What the settings gave: a setting, a map of them or an adapter.
+    pub value: T,
     /// What the user should know, although nothing is refused.
     pub warnings: Vec<Warning>,
 }
 
-impl<T> Parsed<T> {
-    /// A result with no warning.
+impl<T> WithWarnings<T> {
+    /// A value with no warning.
     #[must_use]
-    pub fn new(configuration: T) -> Self {
+    pub fn new(value: T) -> Self {
         Self {
-            configuration,
+            value,
             warnings: Vec::new(),
         }
     }
 }
 
-/// The result of a parse. A failed one carries no warning.
-pub type ParseResult<T> = Result<Parsed<T>, ParseError>;
+/// What comes out of reading settings: a value, or every reason to refuse them. A refusal
+/// carries no warning.
+pub type ConfigResult<T> = Result<WithWarnings<T>, ConfigError>;
 
 /// A setting that is accepted but deserves attention.
 ///
@@ -113,18 +115,18 @@ impl Problem {
 /// Displayed as the problem alone, or as an indented list when there are several.
 ///
 /// ```
-/// use rulelink_adapter_sdk::{ParseError, Problem};
+/// use rulelink_adapter_sdk::{ConfigError, Problem};
 ///
-/// let error = ParseError::new(Problem::new("a", "missing `a`"));
+/// let error = ConfigError::new(Problem::new("a", "missing `a`"));
 /// assert_eq!(error.problems().count(), 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
+pub struct ConfigError {
     first: Problem,
     rest: Vec<Problem>,
 }
 
-impl ParseError {
+impl ConfigError {
     /// An error for one problem.
     #[must_use]
     pub fn new(first: Problem) -> Self {
@@ -164,7 +166,7 @@ impl ParseError {
     }
 }
 
-impl std::fmt::Display for ParseError {
+impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.rest.is_empty() {
             return write!(f, "{}", self.first);
@@ -176,4 +178,4 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-impl std::error::Error for ParseError {}
+impl std::error::Error for ConfigError {}

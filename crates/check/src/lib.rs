@@ -27,8 +27,8 @@ pub enum Source<'a> {
     Rules {
         /// Its content.
         rules: &'a RuleSet,
-        /// The file `rules` was read from, as written.
-        text: &'a str,
+        /// Whether it is stored in Canonical form.
+        canonical: bool,
     },
     /// A file that is JSON, but not of the shape of a Source.
     WrongShape {
@@ -82,11 +82,10 @@ impl Report {
 /// use rulelink_model::RuleSet;
 ///
 /// let rules = RuleSet::empty();
-/// let text = rules.to_canonical();
 /// let mut links = LinkIndex::new();
 /// links.add_file("src/billing.rs", "// @rule RULE-099\n");
 ///
-/// let source = Source::Rules { rules: &rules, text: &text };
+/// let source = Source::Rules { rules: &rules, canonical: true };
 /// let report = check(source, &links, &Levels::default());
 ///
 /// assert_eq!(report.findings[0].problem.code(), Code::UnknownReference);
@@ -95,7 +94,7 @@ impl Report {
 #[must_use]
 pub fn check(source: Source<'_>, links: &LinkIndex, levels: &Levels) -> Report {
     let (mut raw, rules) = match source {
-        Source::Rules { rules, text } => (source::findings(rules, text), Some(rules)),
+        Source::Rules { rules, canonical } => (source::findings(rules, canonical), Some(rules)),
         Source::WrongShape { detail, line } => (vec![Raw::wrong_shape(detail, line)], None),
     };
     let trusted = rules.filter(|_| !raw.iter().any(|r| r.problem.code().stops_code_check()));

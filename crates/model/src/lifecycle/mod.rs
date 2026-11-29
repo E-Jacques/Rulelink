@@ -43,7 +43,7 @@ impl RuleSet {
         }
     }
 
-    fn retire(&mut self, id: &RuleId) {
+    pub(crate) fn retire(&mut self, id: &RuleId) {
         if !self.retired.contains(id) {
             self.retired.push(id.clone());
         }

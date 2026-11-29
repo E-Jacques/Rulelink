@@ -110,6 +110,8 @@ sequenceDiagram
     CL-->>ED: workspace/codeLens/refresh
 ```
 
+> Change watching and Rule positions are not part of the storage traits. They are designed with editor support, as separate traits, and watching must not assume that the storage is a file (02, sections 3 and 5.1). The behaviour below depends on them.
+
 When `rules.json` changes (on disk or in a buffer), `CachedSource` (02) reloads and notifies the same observers: a rule that becomes `obsolete` immediately shows a warning on all of its open annotations (`RL002`, at its default level).
 
 ### 4.3 LSP features

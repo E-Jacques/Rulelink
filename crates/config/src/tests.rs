@@ -1,4 +1,9 @@
-use rulelink_adapter_sdk::{RawValue, Warning};
+use async_trait::async_trait;
+use rulelink_adapter_sdk::{
+    RawValue, RuleReader, RuleWriter, StorageAdapter, StorageError, StorageErrorKind,
+    StoredRuleSet, Warning, WriteOutcome,
+};
+use rulelink_model::{Rule, RuleId, RuleSet};
 
 use super::*;
 
@@ -9,8 +14,8 @@ struct Note(bool);
 impl Property for Note {
     const KEY: &'static str = "source.note";
 
-    fn parse(raw: Option<&RawValue>) -> ParseResult<Self> {
-        let mut parsed = Parsed::new(Self(raw.is_some()));
+    fn parse(raw: Option<&RawValue>) -> ConfigResult<Self> {
+        let mut parsed = WithWarnings::new(Self(raw.is_some()));
         if raw.is_some() {
             parsed
                 .warnings
@@ -20,16 +25,56 @@ impl Property for Note {
     }
 }
 
+#[derive(Debug)]
 struct Fake;
 
-impl AdapterConfig for Fake {
-    fn kind(&self) -> &'static str {
-        "json"
+impl StorageAdapter for Fake {
+    fn create(table: RawTable, _: &AdapterContext) -> ConfigResult<Self> {
+        let parsed = TableParser::new(table).property::<Note>().finish()?;
+        Ok(WithWarnings {
+            value: Self,
+            warnings: parsed.warnings,
+        })
+    }
+}
+
+/// Loading a configuration must never touch the storage.
+fn untouched() -> StorageError {
+    StorageError::new(StorageErrorKind::ReadFailed, "fake", "touched")
+}
+
+#[async_trait]
+impl RuleReader for Fake {
+    async fn read_ruleset(&self) -> Result<StoredRuleSet, StorageError> {
+        Err(untouched())
     }
 
-    fn parse(&self, table: RawTable) -> ParseResult<ConfigMap> {
-        TableParser::new(table).property::<Note>().finish()
+    async fn read_rule(&self, _: &RuleId) -> Result<Option<Rule>, StorageError> {
+        Err(untouched())
     }
+}
+
+#[async_trait]
+impl RuleWriter for Fake {
+    async fn init(&self) -> Result<(), StorageError> {
+        Err(untouched())
+    }
+
+    async fn write_ruleset(&self, _: &RuleSet) -> Result<WriteOutcome, StorageError> {
+        Err(untouched())
+    }
+
+    async fn write_rule(&self, _: &Rule) -> Result<WriteOutcome, StorageError> {
+        Err(untouched())
+    }
+}
+
+fn create_fake(table: RawTable, context: &AdapterContext) -> ConfigResult<Box<dyn SourceStorage>> {
+    let parsed = Fake::create(table, context)?;
+    Ok(WithWarnings {
+        value: Box::new(parsed.value),
+        warnings: parsed.warnings,
+    })
 }
 
 /// A scanner without settings.
@@ -40,26 +85,41 @@ impl AdapterConfig for NoScan {
         "none"
     }
 
-    fn parse(&self, table: RawTable) -> ParseResult<ConfigMap> {
+    fn parse(&self, table: RawTable) -> ConfigResult<ConfigMap> {
         TableParser::new(table).finish()
     }
 }
 
 const CATALOG: AdapterCatalog<'static> = AdapterCatalog {
-    sources: &[&Fake],
+    sources: &[SourceEntry {
+        kind: "json",
+        create: create_fake,
+    }],
     scanner: &NoScan,
 };
 
 const VALID: &str = "version = 1\n[source]\nkind = \"json\"\n[rules]\nprefix = \"BR\"\n";
 
+fn context(root: &std::path::Path) -> AdapterContext {
+    AdapterContext {
+        project_root: root.to_path_buf(),
+        cancel: rulelink_adapter_sdk::CancellationToken::default(),
+    }
+}
+
+fn parsed(text: &str) -> ConfigResult<Loaded> {
+    parse(text, &context(std::path::Path::new(".")), CATALOG)
+}
+
 fn problems(text: &str) -> Vec<String> {
-    let error = parse(text, CATALOG).expect_err("refused");
+    let error = parsed(text).expect_err("refused");
     error.problems().map(|p| p.message.clone()).collect()
 }
 
 #[test]
 fn every_property_is_declared() {
-    let map = parse(VALID, CATALOG).expect("valid").configuration;
+    let loaded = parsed(VALID).expect("valid").value;
+    let map = loaded.configuration;
     assert!(map.get::<Version>().is_ok());
     assert_eq!(map.get::<SourceKind>().map(SourceKind::as_str), Ok("json"));
     assert_eq!(
@@ -67,14 +127,14 @@ fn every_property_is_declared() {
         Ok("BR")
     );
     assert!(map.get::<CheckLevels>().is_ok());
-    assert!(map.get::<Note>().is_ok());
+    assert!(loaded.source_path.is_none());
 }
 
 #[test]
-fn a_warning_of_an_adapter_comes_with_the_map() {
+fn a_warning_of_an_adapter_comes_with_what_is_loaded() {
     let text = VALID.replace("[source]", "[source]\nnote = 1");
-    let parsed = parse(&text, CATALOG).expect("valid");
-    assert_eq!(parsed.warnings.len(), 1);
+    let accepted = parsed(&text).expect("valid");
+    assert_eq!(accepted.warnings.len(), 1);
 }
 
 #[test]
@@ -115,7 +175,7 @@ fn an_unknown_kind_lists_the_available_ones_and_leaves_its_keys_unchecked() {
 
 #[test]
 fn numbers_are_read_in_any_base() {
-    assert!(parse(&VALID.replace("version = 1", "version = 0x1"), CATALOG).is_ok());
+    assert!(parsed(&VALID.replace("version = 1", "version = 0x1")).is_ok());
 }
 
 #[test]
@@ -129,7 +189,7 @@ fn every_refused_level_is_reported() {
 
 #[test]
 fn one_problem_stays_on_the_line_and_several_are_listed_below() {
-    let invalid = |text: &str| Error::Invalid(parse(text, CATALOG).expect_err("refused"));
+    let invalid = |text: &str| Error::Invalid(parsed(text).expect_err("refused"));
     assert_eq!(
         invalid("").to_string(),
         "invalid rulelink.toml: missing `version`"
@@ -191,13 +251,13 @@ fn a_key_close_to_one_parsed_early_or_reserved_gets_a_suggestion() {
 #[test]
 fn an_extension_name_is_accepted_among_the_levels() {
     let text = format!("{VALID}[check.levels]\nx-note = \"why\"\n");
-    assert!(parse(&text, CATALOG).is_ok());
+    assert!(parsed(&text).is_ok());
 }
 
 #[test]
 fn missing_file_points_to_init() {
     let dir = std::env::temp_dir().join("rulelink-config-missing-test");
-    let err = load(&dir, CATALOG)
+    let err = load(&context(&dir), CATALOG)
         .expect_err("no config in an empty directory")
         .to_string();
     assert!(err.contains("rulelink init"), "{err}");

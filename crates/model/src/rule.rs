@@ -95,6 +95,19 @@ impl RuleStatus {
         Self::Obsolete,
         Self::Rejected,
     ];
+
+    /// Whether a Rule in this status has a Retired identifier.
+    ///
+    /// ```
+    /// use rulelink_model::RuleStatus;
+    ///
+    /// assert!(RuleStatus::Rejected.retires_identifier());
+    /// assert!(!RuleStatus::Validated.retires_identifier());
+    /// ```
+    #[must_use]
+    pub fn retires_identifier(self) -> bool {
+        matches!(self, Self::Obsolete | Self::Rejected)
+    }
 }
 
 impl std::fmt::Display for RuleStatus {

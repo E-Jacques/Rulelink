@@ -17,3 +17,6 @@ toml.workspace = true
 rulelink-adapter-sdk.workspace = true
 rulelink-model.workspace = true
 rulelink-check.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true

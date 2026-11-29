@@ -2,18 +2,19 @@
 
 use std::path::Path;
 
+use rulelink_adapter_sdk::StorageError;
 use rulelink_model::{FORMAT_VERSION, RuleSet};
 use serde_json::Value;
 
-use crate::Error;
+use crate::error;
 
 /// Why valid JSON is not a Source.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WrongShape {
+pub(crate) struct WrongShape {
     /// What is wrong, naming the key or value at fault.
-    pub detail: String,
+    pub(crate) detail: String,
     /// The line at fault, from 1, when the parser knows it.
-    pub line: Option<u32>,
+    pub(crate) line: Option<u32>,
 }
 
 impl From<serde_json::Error> for WrongShape {
@@ -26,26 +27,21 @@ impl From<serde_json::Error> for WrongShape {
 }
 
 /// Parses the content of the Source file at `path`; `path` only names the file in errors.
-pub(crate) fn parse(path: &Path, text: &str) -> Result<RuleSet, Error> {
-    let value: Value = serde_json::from_str(text).map_err(|e| Error::invalid(path, e))?;
+pub(crate) fn parse(path: &Path, text: &str) -> Result<RuleSet, StorageError> {
+    let value: Value = serde_json::from_str(text).map_err(|e| error::invalid(path, e))?;
     // Before the shape: a file of another format is reported as such.
     check_format(path, &value)?;
-    let wrong_shape = |shape| Error::WrongShape {
-        path: path.to_owned(),
-        shape,
-    };
+    let wrong_shape = |shape| error::wrong_shape(path, shape);
     refuse_positional(&value).map_err(wrong_shape)?;
     serde_json::from_str(text).map_err(|e| wrong_shape(e.into()))
 }
 
 /// A missing `format`, or one that is not a whole number, is a wrong shape.
-fn check_format(path: &Path, value: &Value) -> Result<(), Error> {
+fn check_format(path: &Path, value: &Value) -> Result<(), StorageError> {
     match value.get("format").and_then(Value::as_u64) {
-        Some(found) if found != u64::from(FORMAT_VERSION) => Err(Error::UnsupportedFormat {
-            path: path.to_owned(),
-            found,
-            expected: FORMAT_VERSION,
-        }),
+        Some(found) if found != u64::from(FORMAT_VERSION) => {
+            Err(error::unsupported_format(path, found, FORMAT_VERSION))
+        }
         _ => Ok(()),
     }
 }

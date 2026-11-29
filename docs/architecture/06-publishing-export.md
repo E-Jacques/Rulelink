@@ -43,6 +43,8 @@
 
 ## 4. Detailed design
 
+> A publisher builds on `StorageAdapter` (02, section 5.1). Its methods are designed with the publishing feature.
+
 ### 4.1 Document — **Builder** + **Composite**
 
 ```mermaid
@@ -244,6 +246,8 @@ pub struct PublishRules {
 | `rulelink export html`        | `--output <DIR>`                                                                                                           | V2      |
 | `rulelink publish confluence` | `--space <KEY>`, `--parent <ID>`, `--page <ID\|TITLE>`, `--dry-run`, `--force`, `--edition auto\|cloud\|datacenter`        | V1      |
 | `rulelink publish <external>` | `--target <JSON>`, `--dry-run`                                                                                             | V1      |
+
+Everything an `export` command creates is a Publication, including the raw rules of `export json`: it is never read back as a Source. Moving the Rules to another Source is the job of `source migrate` (02).
 
 ### 5.2 Configuration
 
