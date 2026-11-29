@@ -1,35 +1,36 @@
 //! Link use cases: where the code cites a Rule.
 
 use rulelink_link::Location;
-use rulelink_model::{RuleId, RuleStatus};
+use rulelink_model::{RuleId, Standing};
 
 use crate::{Error, Workspace};
 
-/// A Rule and the places that cite it.
+/// An Identifier of the Source and the places that cite it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Located {
-    /// Status of the Rule in the Source.
-    pub status: RuleStatus,
+    /// How the Identifier stands in the Source.
+    pub standing: Standing,
     /// The Annotations that cite it, sorted by path then line.
     pub locations: Vec<Location>,
 }
 
 /// Finds the code locations that cite `id`.
 ///
-/// Scans only if the Rule exists, so an unknown Identifier fails before any file is read.
+/// Scans only if the Source knows the Identifier, as a Rule or as a Retired identifier, so
+/// an unknown one fails before any file is read.
 ///
 /// # Errors
-/// [`Error::Input`] if the Source holds no Rule `id`, [`Error::Config`] if the exclusion
+/// [`Error::Input`] if the Source does not know `id`, [`Error::Config`] if the exclusion
 /// patterns cannot be combined, [`Error::Source`] for a missing, invalid or unsupported
 /// Source, [`Error::Internal`] if a file cannot be read.
 pub async fn locate(project: &Workspace, id: &RuleId) -> Result<Located, Error> {
     let rule_set = crate::rules::read_source(project).await?;
-    let rule = rule_set
-        .find(id)
+    let standing = rule_set
+        .standing(id)
         .ok_or_else(|| Error::Input(format!("{id} is not a Rule of this project")))?;
     let index = rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?)?;
     Ok(Located {
-        status: rule.status,
+        standing,
         locations: index.locations(id),
     })
 }

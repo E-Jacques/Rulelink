@@ -7,8 +7,9 @@ impl RuleSet {
     /// Identifier is retired.
     ///
     /// # Errors
-    /// [`LifecycleError`] if the Rule does not exist or is not `validated`, or if the
-    /// replacement is the Rule itself or does not exist. Nothing changes.
+    /// [`LifecycleError`] if the Rule does not exist or is not `validated`, if several Rules
+    /// have the Identifier, or if the replacement is the Rule itself or does not exist.
+    /// Nothing changes.
     pub fn obsolete(
         &mut self,
         id: &RuleId,
@@ -34,9 +35,17 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::super::support::{
-        assert_refused_unless, assert_unknown_rule_refused, id, set_with, status,
+        assert_refused_unless, assert_shared_identifier_refused, assert_unknown_rule_refused, id,
+        set_with, status,
     };
     use super::*;
+
+    #[test]
+    fn is_refused_for_a_shared_identifier() {
+        assert_shared_identifier_refused(RuleStatus::Validated, "obsolete", |s| {
+            s.obsolete(&id(1), None)
+        });
+    }
 
     #[test]
     fn retires_and_records_the_replacement() {

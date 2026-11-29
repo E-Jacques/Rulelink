@@ -68,6 +68,22 @@ pub enum LifecycleError {
     /// A Rule cannot replace itself.
     #[error("{0} cannot be its own replacement")]
     SelfReplacement(RuleId),
+    /// Several Rules have the Identifier, so the one to change is unknown. The rules file is
+    /// at fault.
+    #[error(
+        "cannot {action} {id}: several Rules in the rules file have this Identifier; if they are one Rule, keep one of them; otherwise give the newer Rule a new Identifier and fix its citations"
+    )]
+    SharedIdentifier {
+        /// The Identifier.
+        id: RuleId,
+        /// The refused action (`approve`, `reject`, `obsolete`).
+        action: &'static str,
+    },
+    /// The Rule to approve has an Identifier listed as retired. The rules file is at fault.
+    #[error(
+        "cannot approve {0}: the rules file lists it as retired, and a Retired identifier is never used again; reject the Rule, or give it an Identifier never used before"
+    )]
+    ListedAsRetired(RuleId),
 }
 
 /// Errors raised by `rulelink-model` outside input validation.

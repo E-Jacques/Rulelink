@@ -25,7 +25,8 @@ An Identifier needs a distinct answer when there is no code to list:
 
 - A Rule that no Annotation cites prints `RULE-042 is not cited by any code`.
 - An `obsolete` or `rejected` Rule prints `RULE-042 is obsolete: its Identifier is retired`, then the locations that still cite it, if any.
-- An Identifier that is not in the Source stops the command with an error that names it.
+- A Retired identifier that no Rule in the Source has prints `RULE-042 is retired`, then the locations that still cite it, if any.
+- Any other Identifier that is not in the Source stops the command with an error that names it.
 
 ## Arguments
 

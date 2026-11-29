@@ -6,9 +6,14 @@ impl RuleSet {
     /// `proposed` → `validated`.
     ///
     /// # Errors
-    /// [`LifecycleError`] if the Rule does not exist or is not `proposed`. Nothing changes.
+    /// [`LifecycleError`] if the Rule does not exist or is not `proposed`, if several Rules
+    /// have the Identifier, or if it is listed as retired. Nothing changes.
     pub fn approve(&mut self, id: &RuleId) -> Result<(), LifecycleError> {
         let at = self.position(id, "approve", RuleStatus::Proposed)?;
+        // Validating it would put a Retired identifier back into use.
+        if self.retired.contains(id) {
+            return Err(LifecycleError::ListedAsRetired(id.clone()));
+        }
         self.rules[at].status = RuleStatus::Validated;
         Ok(())
     }
@@ -17,9 +22,27 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::super::support::{
-        assert_refused_unless, assert_unknown_rule_refused, id, set_with, status,
+        assert_refused_unless, assert_shared_identifier_refused, assert_unknown_rule_refused, id,
+        set_with, status,
     };
     use super::*;
+
+    #[test]
+    fn is_refused_for_a_shared_identifier() {
+        assert_shared_identifier_refused(RuleStatus::Proposed, "approve", |s| s.approve(&id(1)));
+    }
+
+    #[test]
+    fn is_refused_for_an_identifier_listed_as_retired() {
+        let mut set = set_with(RuleStatus::Proposed);
+        set.retired.push(id(1));
+        let before = set.clone();
+        assert_eq!(
+            set.approve(&id(1)),
+            Err(LifecycleError::ListedAsRetired(id(1)))
+        );
+        assert_eq!(set, before);
+    }
 
     #[test]
     fn validates_a_proposed_rule_and_only_that_one() {

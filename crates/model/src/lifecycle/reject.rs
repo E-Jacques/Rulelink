@@ -6,7 +6,8 @@ impl RuleSet {
     /// `proposed` → `rejected`; the Identifier is retired.
     ///
     /// # Errors
-    /// [`LifecycleError`] if the Rule does not exist or is not `proposed`. Nothing changes.
+    /// [`LifecycleError`] if the Rule does not exist or is not `proposed`, or if several Rules
+    /// have the Identifier. Nothing changes.
     pub fn reject(&mut self, id: &RuleId) -> Result<(), LifecycleError> {
         let at = self.position(id, "reject", RuleStatus::Proposed)?;
         self.rules[at].status = RuleStatus::Rejected;
@@ -18,9 +19,15 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::super::support::{
-        assert_refused_unless, assert_unknown_rule_refused, id, set_with, status,
+        assert_refused_unless, assert_shared_identifier_refused, assert_unknown_rule_refused, id,
+        set_with, status,
     };
     use super::*;
+
+    #[test]
+    fn is_refused_for_a_shared_identifier() {
+        assert_shared_identifier_refused(RuleStatus::Proposed, "reject", |s| s.reject(&id(1)));
+    }
 
     #[test]
     fn rejects_a_proposed_rule_and_retires_its_identifier() {

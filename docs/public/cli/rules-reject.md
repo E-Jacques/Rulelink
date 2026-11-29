@@ -8,6 +8,8 @@ since: 0.1.0
 
 Declines a `proposed` Rule. The Rule stays in the Source with the status `rejected`, so it is not proposed again, and its Identifier is retired: it is never allocated again. Run it from the project root. The command stops without changing anything if the Rule does not exist or is not `proposed`.
 
+It also stops, with exit code `3`, if several Rules have the Identifier. [Findings](../concepts/findings.md) explains how to repair this.
+
 ## Example
 
 ```bash
