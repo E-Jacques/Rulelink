@@ -136,6 +136,22 @@ fn a_retired_identifier_without_a_rule_is_said_to_be_retired() {
     assert_eq!(lines(&cited), ["RULE-009 is retired", "old.rs:1"]);
 }
 
+#[test]
+fn a_shared_identifier_is_refused_for_the_rules_file() {
+    let repo = project();
+    let source = repo.read("rules/rules.json").expect("source");
+    let shared = source.replace("\"RULE-002\"", "\"RULE-001\"");
+    assert_ne!(shared, source, "the Identifier to change was not found");
+    repo.write("rules/rules.json", &shared);
+    repo.write("a.rs", "// @rule RULE-001\n");
+    let run = repo.run(&["where", "RULE-001"]);
+    assert_eq!(run.code, 3, "stdout: {}", run.stdout);
+    assert!(run.stdout.is_empty(), "{}", run.stdout);
+    for part in ["RULE-001", "several Rules", "rules/rules.json"] {
+        assert!(run.stderr.contains(part), "{part}: {}", run.stderr);
+    }
+}
+
 /// Windows refuses such file names.
 #[cfg(unix)]
 #[test]

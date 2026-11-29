@@ -11,7 +11,7 @@
 - Define and parse the annotation grammar (`// @rule RULE-042`), in any language.
 - Traverse the repository in parallel, honouring `.gitignore` and the configuration.
 - Build a `LinkIndex`: rule → locations, file → rules, with the location kind (implementation or test).
-- Answer `explain <file>[:line]` and `where <ID>`.
+- Answer `explain <ID>` and `where <ID>`. The Rules of a file are the job of `context` ([07](07-agent-integration.md)).
 - Insert or remove an annotation with the right comment syntax (`annotate`).
 - Update the index incrementally for the LSP server.
 
@@ -333,7 +333,7 @@ Placement rules:
 
 ### 5.5 Enclosing symbol (V2) — **Adapter** over tree-sitter
 
-`SymbolResolver` is a port. Its tree-sitter adapter loads the grammars of the main languages and returns the symbol that follows the annotation (qualified name, range). Without an available grammar, the resolver returns `None` and the file + line behaviour applies. This enables `explain src/vat.rs#compute_line_vat` and CodeLens placed on the function.
+`SymbolResolver` is a port. Its tree-sitter adapter loads the grammars of the main languages and returns the symbol that follows the annotation (qualified name, range). Without an available grammar, the resolver returns `None` and the file + line behaviour applies. This enables `context src/vat.rs#compute_line_vat` and CodeLens placed on the function.
 
 ## 6. API and entry points
 
@@ -358,22 +358,23 @@ pub fn plan_annotation(file_text: &str, path: &RelPath, line: u32, ids: &[RuleId
 
 ### 6.2 CLI commands
 
-| Command                                   | Arguments and options                                                               | Output                                                                                     | Release |
-| ----------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------- |
-| `rulelink explain <PATH>[:LINE]`          | `--format human\|json\|markdown`, `--status <S>`, `--with-statement`                | Rules cited in the file (or at the line), with title, status, labels, statement on request | MVP     |
-| `rulelink where <ID>...`                  | `--kind impl\|test\|doc`, `--format human\|json\|vimgrep`, `--first`, `--permalink` | `path:line:column` locations                                                               | MVP     |
-| `rulelink scan`                           | `--paths <P>...`, `--format json\|ndjson`, `--stats`                                | Raw index, for debugging and tooling                                                       | MVP     |
-| `rulelink annotate <PATH>:<LINE> <ID>...` | `--remove`, `--dry-run`, `--placement above\|inline\|doc`                           | Inserts or removes, prints the diff                                                        | MVP     |
+| Command                                   | Arguments and options                                                               | Output                                                                                               | Release |
+| ----------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------- |
+| `rulelink explain <ID>`                   | —                                                                                   | The Rule with every stored field, then its `path:line` locations; says when it is retired or uncited | MVP     |
+| `rulelink where <ID>...`                  | `--kind impl\|test\|doc`, `--format human\|json\|vimgrep`, `--first`, `--permalink` | `path:line:column` locations                                                                         | MVP     |
+| `rulelink scan`                           | `--paths <P>...`, `--format json\|ndjson`, `--stats`                                | Raw index, for debugging and tooling                                                                 | MVP     |
+| `rulelink annotate <PATH>:<LINE> <ID>...` | `--remove`, `--dry-run`, `--placement above\|inline\|doc`                           | Inserts or removes, prints the diff                                                                  | MVP     |
 
-Example `rulelink explain src/billing/vat.rs`:
+Example `rulelink explain RULE-042` (the full layout is on the public page `docs/public/cli/explain.md`):
 
 ```
-src/billing/vat.rs — 2 rules
+RULE-042  validated  Line-level VAT rounding
+Statement: VAT is computed and rounded on each invoice line.
+Module: billing
 
-  RULE-042  validated  Line-level VAT rounding                          l.88
-          Billing › VAT calculation · #vat #rounding
-  RULE-051  proposed   Reduced rate for essential goods                 l.131
-          ⚠ rule still proposed (RL005)
+Cited by:
+src/billing/vat.rs:88
+tests/billing/vat_test.rs:12
 ```
 
 Example `rulelink where RULE-042 --format json`:

@@ -91,7 +91,7 @@ The technical format and its JSON keys are specified in [architecture/01](../arc
 | Bootstrap  | The retro-documentation skill proposes rules with their locations; a human validates, then the skill adds the annotations |
 | Develop    | The consultation skill gives the agent the relevant rules and asks it to annotate its code                                |
 | Check      | `rulelink check` runs on every pull request                                                                               |
-| Understand | `rulelink explain <file>` lists the rules of a file; `rulelink where RULE-042` lists the locations of a rule              |
+| Understand | `rulelink explain RULE-042` shows a rule and its locations; `rulelink where RULE-042` lists only the locations            |
 
 ## 8. Needs coverage
 

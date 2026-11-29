@@ -30,6 +30,10 @@ An Identifier needs a distinct answer when there is no code to list:
 - A Retired identifier that no Rule in the Source has prints `RULE-042 is retired`, then the locations that still cite it, if any.
 - Any other Identifier that is not in the Source stops the command with an error that names it.
 
+The command also stops, with exit code `3`, if several Rules have the Identifier. [`rulelink check`](check.md) reports it, and [Findings](../concepts/findings.md) explains how to repair it.
+
+To see the Rule itself with the same places, use [`rulelink explain`](explain.md).
+
 ## Arguments
 
 | name   | description                                   | example    |
@@ -38,15 +42,16 @@ An Identifier needs a distinct answer when there is no code to list:
 
 ## Exit codes
 
-| code | meaning                                                                |
-| ---- | ---------------------------------------------------------------------- |
-| `0`  | The command succeeded.                                                 |
-| `2`  | A value or the configuration is invalid. Nothing was changed.          |
-| `3`  | The rules file is missing, unreadable or invalid. Nothing was changed. |
-| `10` | Unexpected internal error.                                             |
+| code | meaning                                                                                 |
+| ---- | --------------------------------------------------------------------------------------- |
+| `0`  | The command succeeded.                                                                  |
+| `2`  | A value or the configuration is invalid. Nothing was changed.                           |
+| `3`  | The rules file is missing, unreadable or invalid, or several Rules have the Identifier. |
+| `10` | Unexpected internal error.                                                              |
 
 ## See also
 
+- [`rulelink explain`](explain.md)
 - [`rulelink rules list`](rules-list.md)
 - [`rulelink rules search`](rules-search.md)
 - [Specify Rules in code](../concepts/specify-rules-in-code.md)

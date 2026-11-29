@@ -236,7 +236,7 @@ impl Rulelink {
     pub fn open(opts: OpenOptions) -> Result<Self, app::Error>;      // discovery + configuration + wiring
     pub async fn rules(&self, q: RuleQuery) -> Result<Vec<RuleView>, app::Error>;
     pub async fn show(&self, ids: &[RuleId]) -> Result<Vec<RuleView>, app::Error>;
-    pub async fn explain(&self, target: FileTarget) -> Result<Explanation, app::Error>;
+    pub async fn explain(&self, id: &RuleId) -> Result<Located, app::Error>;  // the Rule and its locations
     pub async fn where_(&self, ids: &[RuleId], kind: Option<LocationKind>) -> Result<Locations, app::Error>;
     pub async fn check(&self, opts: CheckOptions) -> Result<CheckOutcome, app::Error>;
     pub async fn context(&self, req: ContextRequest) -> Result<AgentContext, app::Error>;
