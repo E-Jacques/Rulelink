@@ -82,6 +82,30 @@ impl Repo {
     }
 }
 
+/// `schema`, a published JSON Schema, refusing in addition every field it does not declare.
+/// A report schema lets a later version add fields; the current version must not print any
+/// by accident.
+#[must_use]
+pub fn closed(mut schema: serde_json::Value) -> serde_json::Value {
+    fn close(node: &mut serde_json::Value) {
+        match node {
+            serde_json::Value::Object(map) => {
+                if map.contains_key("properties") {
+                    map.insert(
+                        "additionalProperties".into(),
+                        serde_json::Value::Bool(false),
+                    );
+                }
+                map.values_mut().for_each(close);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(close),
+            _ => {}
+        }
+    }
+    close(&mut schema);
+    schema
+}
+
 /// Builds (once) and locates the `rulelink` binary.
 ///
 /// # Panics

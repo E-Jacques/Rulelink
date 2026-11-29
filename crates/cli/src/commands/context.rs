@@ -2,9 +2,9 @@
 
 use clap::Args;
 use rulelink_app::runtime::CancellationToken;
-use rulelink_app::{Cited, ContextReportV1, Error, RuleStatus, Standing};
+use rulelink_app::{Cited, ContextReportV1, Error, RuleStatus};
 
-use super::citations::{place, retirement};
+use super::citations::{place, retired_rule};
 use super::format::Format;
 use super::open;
 use crate::presenter::Presenter;
@@ -55,9 +55,7 @@ fn print_human(cited: &[Cited], out: &mut Presenter<'_>) -> Result<(), Error> {
 fn block(cited: &Cited, out: &mut Presenter<'_>) -> Result<(), Error> {
     let rule = &cited.rule;
     out.log(format_args!("{}  {}  {}", rule.id, rule.status, rule.title))?;
-    // `retirement` takes a Standing to share its sentence with `where` and `explain`.
-    let standing = Standing::Stored(Box::new(rule.clone()));
-    if let Some(retired) = retirement(&rule.id, &standing) {
+    if let Some(retired) = retired_rule(rule) {
         out.log(retired)?;
     } else if rule.status == RuleStatus::Proposed {
         out.log(format_args!(

@@ -104,29 +104,15 @@ fn ok(run: &Run) -> Vec<&str> {
     run.stdout.lines().collect()
 }
 
-/// The published schema, refusing in addition every field it does not declare: the contract
-/// lets a later version add fields, this one must not print any by accident.
+/// The published schema, refusing every field it does not declare. Read when the test runs,
+/// so the tests build before the schema is generated.
 fn closed_schema() -> Value {
-    fn close(node: &mut Value) {
-        match node {
-            Value::Object(map) => {
-                if map.contains_key("properties") {
-                    map.insert("additionalProperties".into(), Value::Bool(false));
-                }
-                map.values_mut().for_each(close);
-            }
-            Value::Array(items) => items.iter_mut().for_each(close),
-            _ => {}
-        }
-    }
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../schemas/context-report.schema.json"
     );
     let text = std::fs::read_to_string(path).expect("the schema is published");
-    let mut schema = serde_json::from_str(&text).expect("the schema is JSON");
-    close(&mut schema);
-    schema
+    rulelink_e2e::closed(serde_json::from_str(&text).expect("the schema is JSON"))
 }
 
 /// The report printed by `run`, checked against the published schema.
