@@ -38,11 +38,11 @@ An `obsolete` or `rejected` Rule says that its Identifier is retired, and a `pro
 
 When no Annotation in the paths cites a Rule, for a new file for instance, the command prints `No Rule is cited in the given paths` and succeeds.
 
-Give as many paths as you like, from the project root. A file you name is always read, even if the scan skips it otherwise. Inside a directory you name, the files are those [`rulelink check`](check.md) scans: see [Which files are scanned](../concepts/specify-rules-in-code.md#which-files-are-scanned). A binary file, a file that is not UTF-8 and a file over 2 MB are never read.
+Give as many paths as you like, from the project root. A file you name is always read, even if the scan skips it otherwise. Inside a directory you name, the files are those [`rulelink check`](check.md) scans: see [Which files are scanned](../concepts/specify-rules-in-code.md#which-files-are-scanned). A directory that the scan skips gives nothing. A binary file, a file that is not UTF-8 and a file over 2 MB are never read. A symbolic link is followed: the places are shown under the file it leads to.
 
 An Annotation that cites an Identifier no Rule in the rules file has is left out. [`rulelink check`](check.md) reports it.
 
-The command stops with an error that names the path if a path does not exist or leads outside the project. It stops with exit code `3` if several Rules have an Identifier that the paths cite. [Findings](../concepts/findings.md) explains how to repair it.
+The command stops with an error that names the path if a path does not exist, leads outside the project, or is neither a file nor a directory. It stops with exit code `3` if several Rules have an Identifier that the paths cite. [Findings](../concepts/findings.md) explains how to repair it.
 
 ## JSON report
 
@@ -146,12 +146,12 @@ Warnings about `rulelink.toml` stay on the error output. When the command stops 
 
 ## Exit codes
 
-| code | meaning                                                                                                   |
-| ---- | --------------------------------------------------------------------------------------------------------- |
-| `0`  | The command succeeded, even if no Rule is cited in the paths.                                             |
-| `2`  | A path does not exist or leads outside the project, or the configuration is invalid. Nothing was changed. |
-| `3`  | The rules file is missing, unreadable or invalid, or several Rules have an Identifier the paths cite.     |
-| `10` | Unexpected internal error.                                                                                |
+| code | meaning                                                                                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------- |
+| `0`  | The command succeeded, even if no Rule is cited in the paths.                                              |
+| `2`  | A path is missing, outside the project or neither a file nor a directory, or the configuration is invalid. |
+| `3`  | The rules file is missing, unreadable or invalid, or several Rules have an Identifier the paths cite.      |
+| `10` | Unexpected internal error.                                                                                 |
 
 ## See also
 

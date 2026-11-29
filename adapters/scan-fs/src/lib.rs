@@ -2,8 +2,9 @@
 
 mod error;
 mod settings;
+mod target;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ignore::WalkBuilder;
 use ignore::overrides::{Override, OverrideBuilder};
@@ -11,6 +12,8 @@ use rulelink_link::LinkIndex;
 
 pub use error::Error;
 pub use settings::{ScanExclude, ScanFsConfig};
+use target::Kind;
+pub use target::{Target, TargetError};
 
 /// Name of the Rulelink-specific ignore file, in `.gitignore` syntax.
 const IGNORE_FILE: &str = ".rulelinkignore";
@@ -34,21 +37,11 @@ pub fn scan(root: &Path, exclude: &ScanExclude) -> Result<LinkIndex, Error> {
     Ok(index)
 }
 
-/// A part of the project to scan, relative to its root. Build it only for a path known to be
-/// inside the project.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Target {
-    /// A file, read even if an ignore file, `exclude` or the hidden-file rule would skip it.
-    File(PathBuf),
-    /// A directory, walked as [`scan`] walks the project.
-    Directory(PathBuf),
-}
-
 /// Scans only `targets` for Annotations. A file of several targets is indexed once.
 ///
-/// A [`Target::File`] is read whatever the exclusions, since it was named; a binary file,
-/// a file that is not UTF-8 and a file over 2 MB are still skipped. Inside a
-/// [`Target::Directory`], the files are those [`scan`] reads.
+/// A named file is read whatever the exclusions; a binary file, a file that is not UTF-8
+/// and a file over 2 MB are still skipped. Under a named directory, the files are exactly
+/// those [`scan`] reads: an excluded or hidden directory gives none.
 ///
 /// # Errors
 /// As [`scan`].
@@ -59,16 +52,21 @@ pub fn scan_targets(
 ) -> Result<LinkIndex, Error> {
     let mut index = LinkIndex::new();
     for target in targets {
-        match target {
-            Target::File(file) => index_file(root, &root.join(file), &mut index)?,
-            Target::Directory(dir) => walk_into(root, &root.join(dir), exclude, &mut index)?,
+        let path = root.join(&target.path);
+        match target.kind {
+            Kind::File => index_file(root, &path, &mut index)?,
+            Kind::Directory => walk_into(root, &path, exclude, &mut index)?,
         }
     }
     Ok(index)
 }
 
 /// Indexes the files under `start`, a directory of the project `root`, as [`scan`] selects
-/// them. Exclusions and ignore files are matched from `root`, wherever `start` is.
+/// them.
+///
+/// The walk starts at `root` and enters only the directories on the way to `start`: a walk
+/// started at `start` would never test `start` itself against the ignore files, `exclude`
+/// or the hidden-file rule.
 fn walk_into(
     root: &Path,
     start: &Path,
@@ -87,14 +85,19 @@ fn walk_into(
     Ok(())
 }
 
-/// The walk over `start`: ignore files and `exclude` patterns applied, nothing read yet.
+/// The walk of `root` down to and under `start`: ignore files and `exclude` patterns
+/// applied, nothing read yet.
 fn files_to_walk(root: &Path, start: &Path, exclude: &[String]) -> Result<ignore::Walk, Error> {
     let overrides = overrides(root, exclude)
         .map_err(|(pattern, message)| Error::InvalidExclude { pattern, message })?;
-    Ok(WalkBuilder::new(start)
+    let start = start.to_path_buf();
+    Ok(WalkBuilder::new(root)
         .require_git(false)
         .add_custom_ignore_filename(IGNORE_FILE)
         .overrides(overrides)
+        .filter_entry(move |entry| {
+            entry.path().starts_with(&start) || start.starts_with(entry.path())
+        })
         .build())
 }
 
@@ -128,7 +131,9 @@ fn index_file(root: &Path, path: &Path, index: &mut LinkIndex) -> Result<(), Err
         path: path.to_path_buf(),
         message: e.to_string(),
     };
-    if std::fs::metadata(path).map_err(|e| unreadable(&e))?.len() > MAX_FILE_BYTES {
+    let metadata = std::fs::metadata(path).map_err(|e| unreadable(&e))?;
+    // A pipe or a device could block a read forever.
+    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
         return Ok(());
     }
     let bytes = std::fs::read(path).map_err(|e| unreadable(&e))?;
@@ -206,6 +211,10 @@ mod tests {
         assert_eq!(cited(&dir, &["gen/"]), ["a/b/c.rs:1"]);
     }
 
+    fn target(dir: &tempfile::TempDir, raw: &str) -> Target {
+        Target::resolve(dir.path(), Path::new(raw)).unwrap_or_else(|e| panic!("{e}"))
+    }
+
     fn cited_in(dir: &tempfile::TempDir, exclude: &[&str], targets: &[Target]) -> Vec<String> {
         scan_targets(dir.path(), &exclusions(exclude), targets)
             .unwrap_or_else(|e| panic!("{e}"))
@@ -223,8 +232,8 @@ mod tests {
         write(&dir, "gen/x.rs", b"// @rule RULE-1\n");
         write(&dir, ".hidden.rs", b"// @rule RULE-1\n");
         write(&dir, "bin.dat", b"\0// @rule RULE-1\n");
-        let named = ["ignored.rs", "gen/x.rs", ".hidden.rs", "bin.dat"]
-            .map(|file| Target::File(PathBuf::from(file)));
+        let named =
+            ["ignored.rs", "gen/x.rs", ".hidden.rs", "bin.dat"].map(|file| target(&dir, file));
         assert_eq!(
             cited_in(&dir, &["gen/"], &named),
             [".hidden.rs:1", "gen/x.rs:1", "ignored.rs:1"]
@@ -239,18 +248,28 @@ mod tests {
         write(&dir, "src/ignored.rs", b"// @rule RULE-1\n");
         write(&dir, "src/gen/x.rs", b"// @rule RULE-1\n");
         write(&dir, "other.rs", b"// @rule RULE-1\n");
-        let src = [Target::Directory(PathBuf::from("src"))];
+        let src = [target(&dir, "src")];
         assert_eq!(cited_in(&dir, &["src/gen/**"], &src), ["src/ok.rs:1"]);
+    }
+
+    #[test]
+    fn a_named_directory_that_is_excluded_or_hidden_gives_nothing() {
+        let dir = tempfile::tempdir().expect("dir");
+        write(&dir, ".rulelinkignore", b"build/\n");
+        for file in ["gen/x.rs", "build/y.rs", ".github/z.yml", "gen/sub/w.rs"] {
+            write(&dir, file, b"# @rule RULE-1\n");
+        }
+        for named in ["gen", "gen/sub", "build", ".github"] {
+            let found = cited_in(&dir, &["gen/"], &[target(&dir, named)]);
+            assert_eq!(found, Vec::<String>::new(), "{named}");
+        }
     }
 
     #[test]
     fn a_file_named_twice_is_indexed_once() {
         let dir = tempfile::tempdir().expect("dir");
         write(&dir, "src/a.rs", b"// @rule RULE-1\n");
-        let targets = [
-            Target::Directory(PathBuf::from("src")),
-            Target::File(PathBuf::from("src/a.rs")),
-        ];
+        let targets = [target(&dir, "src"), target(&dir, "src/a.rs")];
         assert_eq!(cited_in(&dir, &[], &targets), ["src/a.rs:1"]);
     }
 }

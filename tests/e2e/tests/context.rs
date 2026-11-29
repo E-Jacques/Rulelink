@@ -405,3 +405,34 @@ fn a_file_name_cannot_add_lines() {
         "Cited by: a\\nb\\u{1b}.rs:1"
     );
 }
+
+#[test]
+fn a_named_directory_that_the_scan_skips_gives_nothing() {
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let config = repo.read("rulelink.toml").expect("config");
+    repo.write(
+        "rulelink.toml",
+        &format!("{config}\n[scan]\nexclude = [\"gen/\"]\n"),
+    );
+    cite(&repo, "gen/x.rs", &[(1, "RULE-001")]);
+    cite(&repo, ".github/y.rs", &[(1, "RULE-001")]);
+    for named in ["gen", ".github"] {
+        assert_eq!(
+            ok(&repo.run(&["context", named])),
+            ["No Rule is cited in the given paths"],
+            "{named}"
+        );
+    }
+}
+
+#[test]
+fn a_file_written_as_a_directory_is_refused_as_missing() {
+    let repo = documented();
+    let run = repo.run(&["context", "src/shop.rs/"]);
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert!(
+        run.stderr.contains("src/shop.rs/ does not exist"),
+        "{}",
+        run.stderr
+    );
+}

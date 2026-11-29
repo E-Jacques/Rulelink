@@ -279,8 +279,8 @@ sequenceDiagram
 
     Dev->>AG: "Implement the discount calculation"
     AG->>SK: loads the skill (trigger: business code)
-    SK->>CLI: rulelink context --paths src/billing --query discount --format json
-    CLI-->>AG: relevant validated rules + existing locations
+    SK->>CLI: rulelink context src/billing --format json
+    CLI-->>AG: Rules cited in src/billing + their locations
     AG->>AG: implements according to the rules
     AG->>CLI: rulelink annotate src/billing/discount.rs:42 RULE-042
     AG->>CLI: rulelink check --changed --format json

@@ -1,5 +1,7 @@
 //! `context`.
 
+use std::path::PathBuf;
+
 use clap::Args;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{Cited, ContextReportV1, Error, RuleStatus};
@@ -17,7 +19,7 @@ const NONE_CITED: &str = "No Rule is cited in the given paths";
 pub struct ContextArgs {
     /// Files or directories to read, from the project root.
     #[arg(required = true, value_name = "PATH")]
-    pub(super) paths: Vec<String>,
+    pub(super) paths: Vec<PathBuf>,
     /// The report to print: lines for people, or JSON for programs.
     #[arg(long, value_enum, default_value_t = Format::Human)]
     format: Format,
@@ -53,7 +55,7 @@ fn print_human(cited: &[Cited], out: &mut Presenter<'_>) -> Result<(), Error> {
 /// The header, what the status means if the Rule is not to be followed, the text and the
 /// places.
 fn block(cited: &Cited, out: &mut Presenter<'_>) -> Result<(), Error> {
-    let rule = &cited.rule;
+    let rule = cited.rule();
     out.log(format_args!("{}  {}  {}", rule.id, rule.status, rule.title))?;
     if let Some(retired) = retired_rule(rule) {
         out.log(retired)?;
@@ -71,6 +73,6 @@ fn block(cited: &Cited, out: &mut Presenter<'_>) -> Result<(), Error> {
             }
         }
     }
-    let places: Vec<String> = cited.locations.iter().map(place).collect();
+    let places: Vec<String> = cited.locations().iter().map(place).collect();
     out.log(format_args!("Cited by: {}", places.join(", ")))
 }

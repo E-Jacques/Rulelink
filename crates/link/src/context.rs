@@ -23,10 +23,23 @@ fields: ignore what you do not know.";
 /// A Rule and the places that cite it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cited {
+    rule: Rule,
+    locations: Vec<Location>,
+}
+
+impl Cited {
     /// The Rule, as the Rule set stores it.
-    pub rule: Rule,
-    /// The Annotations that cite it, sorted by path then line. Never empty.
-    pub locations: Vec<Location>,
+    #[must_use]
+    pub fn rule(&self) -> &Rule {
+        &self.rule
+    }
+
+    /// The Annotations that cite it, sorted by path then line. Never empty: only
+    /// [`cited_rules`] builds a `Cited`, from the Annotations it found.
+    #[must_use]
+    pub fn locations(&self) -> &[Location] {
+        &self.locations
+    }
 }
 
 /// The Rules of `rules` that an Annotation of `index` cites, in natural Identifier order.
@@ -57,7 +70,7 @@ pub struct Cited {
 ///
 /// let cited = cited_rules(&rules, &index).expect("no shared Identifier");
 ///
-/// let ids: Vec<_> = cited.iter().map(|c| c.rule.id.0.as_str()).collect();
+/// let ids: Vec<_> = cited.iter().map(|c| c.rule().id.0.as_str()).collect();
 /// assert_eq!(ids, ["RULE-2", "RULE-10"]);
 /// ```
 ///

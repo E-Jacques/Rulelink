@@ -124,3 +124,16 @@ impl From<rulelink_model::Error> for Error {
         }
     }
 }
+
+impl From<rulelink_adapter_scan_fs::TargetError> for Error {
+    fn from(err: rulelink_adapter_scan_fs::TargetError) -> Self {
+        use rulelink_adapter_scan_fs::TargetError as E;
+        match err {
+            // A path the user typed.
+            E::NotFound(_) | E::Outside(_) | E::NotAFile(_) | E::Invalid { .. } => {
+                Self::Input(err.to_string())
+            }
+            E::Unreadable { .. } => Self::Internal(err.to_string()),
+        }
+    }
+}
