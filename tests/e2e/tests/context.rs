@@ -25,10 +25,10 @@ fn cite(repo: &Repo, file: &str, citations: &[(usize, &str)]) {
     let last = citations.iter().map(|(line, _)| *line).max().unwrap_or(0);
     let text: String = (1..=last)
         .map(|n| {
-            citations
-                .iter()
-                .find(|(line, _)| *line == n)
-                .map_or_else(|| "code();\n".to_owned(), |(_, id)| format!("// @rule {id}\n"))
+            citations.iter().find(|(line, _)| *line == n).map_or_else(
+                || "code();\n".to_owned(),
+                |(_, id)| format!("// @rule {id}\n"),
+            )
         })
         .collect();
     repo.write(file, &text);
@@ -63,7 +63,11 @@ fn documented() -> Repo {
         ],
         &["RULE-003"],
     );
-    cite(&repo, "src/billing/vat.rs", &[(3, "RULE-003"), (12, "RULE-005")]);
+    cite(
+        &repo,
+        "src/billing/vat.rs",
+        &[(3, "RULE-003"), (12, "RULE-005")],
+    );
     cite(
         &repo,
         "src/billing/total.rs",
@@ -359,7 +363,10 @@ fn a_shared_identifier_cited_in_the_paths_stops_the_command() {
     for part in ["RULE-001", "several Rules", "rules/rules.json"] {
         assert!(run.stderr.contains(part), "{part}: {}", run.stderr);
     }
-    assert_eq!(ok(&repo.run(&["context", "b.rs"]))[0], "RULE-002  validated  Two");
+    assert_eq!(
+        ok(&repo.run(&["context", "b.rs"]))[0],
+        "RULE-002  validated  Two"
+    );
 }
 
 #[test]
@@ -376,7 +383,12 @@ fn a_missing_rules_file_is_exit_3() {
 
 #[test]
 fn a_value_cannot_add_lines_or_drive_the_terminal() {
-    let mut hostile = rule("RULE-001", "validated", "T\u{1b}[31m", "Line one.\nCited by: x");
+    let mut hostile = rule(
+        "RULE-001",
+        "validated",
+        "T\u{1b}[31m",
+        "Line one.\nCited by: x",
+    );
     hostile["scope"] = json!({"covered": ["a\r\nb"]});
     let repo = with_source(&[hostile], &[]);
     cite(&repo, "a.rs", &[(1, "RULE-001")]);

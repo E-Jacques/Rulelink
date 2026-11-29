@@ -2,12 +2,13 @@
 
 use std::path::Path;
 
-use clap::{Args, ValueEnum};
+use clap::Args;
 use rulelink_app::checks::Checked;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::runtime::Outcome;
 use rulelink_app::{CodeCheck, Error, Finding, Severity};
 
+use super::format::Format;
 use super::open;
 use crate::presenter::Presenter;
 
@@ -27,13 +28,6 @@ pub struct CheckArgs {
     /// The report to print: lines for people, or JSON for programs.
     #[arg(long, value_enum, default_value_t = Format::Human)]
     format: Format,
-}
-
-/// The forms a report can take.
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum Format {
-    Human,
-    Json,
 }
 
 /// Prints the report; the outcome fails if it holds an error, whatever the format.

@@ -21,6 +21,10 @@ pub fn run(check: bool) -> Result<(), String> {
             "check-report.schema.json",
             written::<rulelink_check::CheckReportV1>(),
         ),
+        (
+            "context-report.schema.json",
+            written::<rulelink_link::ContextReportV1>(),
+        ),
     ];
     for (file, schema) in schemas {
         let mut body = serde_json::to_string_pretty(&schema).map_err(|e| e.to_string())?;
