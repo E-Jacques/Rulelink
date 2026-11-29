@@ -136,6 +136,26 @@ fn a_retired_identifier_without_a_rule_is_said_to_be_retired() {
     assert_eq!(lines(&cited), ["RULE-009 is retired", "old.rs:1"]);
 }
 
+/// Windows refuses such file names.
+#[cfg(unix)]
+#[test]
+fn a_file_name_cannot_add_lines() {
+    let repo = project();
+    repo.write("a\nb\u{1b}.rs", "// @rule RULE-001\n");
+    let run = repo.run(&["where", "RULE-001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(lines(&run), ["a\\nb\\u{1b}.rs:1"]);
+}
+
+#[test]
+fn an_error_cannot_drive_the_terminal() {
+    let repo = project();
+    let run = repo.run(&["where", "RULE-\u{1b}[31m"]);
+    assert_eq!(run.code, 2);
+    assert!(!run.stderr.contains('\u{1b}'), "{:?}", run.stderr);
+    assert!(run.stderr.contains("RULE-\\u{1b}[31m"), "{}", run.stderr);
+}
+
 #[test]
 fn a_blank_identifier_is_refused() {
     let repo = project();

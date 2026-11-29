@@ -191,6 +191,8 @@ fn the_rules_file_is_named_like_a_scanned_file() {
         report(&check_json(&repo))["findings"][0]["file"],
         "rules/rules.json"
     );
+    let human = repo.run(&["check"]).stdout;
+    assert!(human.contains("(rules/rules.json)"), "{human}");
 }
 
 #[test]

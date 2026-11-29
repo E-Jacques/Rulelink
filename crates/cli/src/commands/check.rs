@@ -1,13 +1,12 @@
 //! `check`.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use clap::{Args, ValueEnum};
 use rulelink_app::checks::Checked;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::runtime::Outcome;
-use rulelink_app::{CodeCheck, Error, Finding, Place, Severity};
+use rulelink_app::{CodeCheck, Error, Finding, Severity};
 
 use super::open;
 use crate::presenter::Presenter;
@@ -76,55 +75,21 @@ fn print_human(checked: &Checked, out: &mut Presenter<'_>) -> Result<(), Error> 
 
 /// The published JSON report, and nothing else: programs parse the whole output.
 fn print_json(checked: &Checked, out: &mut Presenter<'_>) -> Result<(), Error> {
-    let json = serde_json::to_string_pretty(&checked.report_v1())
-        .map_err(|e| Error::Internal(format!("cannot write the report: {e}")))?;
-    out.log(escape_controls_in_json(&json))
-}
-
-/// Writes as `\u` escapes the control characters that JSON lets a string hold raw (DEL and
-/// U+0080 to U+009F): a file name must not be able to drive the terminal. The parsed values
-/// do not change. The only other raw control characters of `json` are its line breaks.
-fn escape_controls_in_json(json: &str) -> String {
-    let mut out = String::with_capacity(json.len());
-    for c in json.chars() {
-        if c.is_control() && c != '\n' {
-            // Every control character is below U+00A0: four hexadecimal digits hold it.
-            // Writing to a `String` cannot fail.
-            let _ = write!(out, "\\u{:04x}", u32::from(c));
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    out.json(&checked.report_v1())
 }
 
 /// `error RL001: message (file:line)`. A Finding with no Annotation points at the rules file.
 fn line(finding: &Finding, source_path: &Path) -> String {
-    let location = match &finding.place {
-        Place::Code(at) => format!("{}:{}", at.path, at.line),
-        Place::RulesFile { line: Some(line) } => format!("{}:{line}", source_path.display()),
-        Place::RulesFile { line: None } => source_path.display().to_string(),
+    let location = match finding.location(source_path) {
+        (file, Some(line)) => format!("{file}:{line}"),
+        (file, None) => file,
     };
-    on_one_line(&format!(
+    format!(
         "{} {}: {} ({location})",
         finding.severity,
         finding.problem.code().id(),
         finding.message()
-    ))
-}
-
-/// Escapes control characters: a hand-edited rules file or a file name must not be able to
-/// add lines to the report.
-fn on_one_line(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_control() {
-            out.extend(c.escape_default());
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    )
 }
 
 /// `1 error`, `0 errors`.
