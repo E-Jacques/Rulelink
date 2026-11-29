@@ -1,47 +1,60 @@
 //! `init`: create the configuration and an empty Source.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
+use rulelink_adapter_sdk::{CancellationToken, StorageErrorKind};
 use rulelink_config::{CONFIG_FILE, DEFAULT_SOURCE_PATH, IdPrefix};
-use rulelink_model::RuleSet;
 
-use crate::Error;
+use crate::{Error, Workspace};
 
-/// Initialises Rulelink in `root`. Refuses, touching nothing, if a setup already exists.
+/// Initialises Rulelink in `root`. Refuses, changing nothing, if a setup already exists.
+///
+/// The configuration is written first, as it says which adapter creates the Source. If that
+/// fails, only the configuration just written is removed.
 ///
 /// # Errors
-/// Returns [`Error::Config`] for an invalid prefix or an existing setup, and
-/// [`Error::Internal`] on I/O failure.
-pub fn init(root: &Path, prefix: &str) -> Result<(), Error> {
+/// Returns [`Error::Config`] for an invalid prefix or an existing setup, [`Error::Source`] if
+/// the Source cannot be written, and [`Error::Internal`] on other I/O failures.
+pub async fn init(root: &Path, prefix: &str, cancel: &CancellationToken) -> Result<(), Error> {
     let prefix = IdPrefix::parse(prefix).map_err(|e| Error::Config(e.to_string()))?;
     let config_path = root.join(CONFIG_FILE);
-    let source_path = root.join(DEFAULT_SOURCE_PATH);
-    for (path, name) in [
-        (&config_path, CONFIG_FILE),
-        (&source_path, DEFAULT_SOURCE_PATH),
-    ] {
-        if path.exists() {
-            return Err(Error::Config(format!(
-                "already initialised: {name} exists, nothing was changed"
-            )));
+    write_new(&config_path, &rulelink_config::render_initial(&prefix)).map_err(|e| {
+        match e.kind() {
+            ErrorKind::AlreadyExists => already_initialised(CONFIG_FILE),
+            _ => internal(e),
         }
+    })?;
+    let created = create_source(root, cancel).await;
+    if created.is_err() {
+        let _ = fs::remove_file(&config_path);
     }
-    rulelink_adapter_json::create_source(&source_path, &RuleSet::empty()).map_err(internal)?;
-    if let Err(err) = write_new(&config_path, &rulelink_config::render_initial(&prefix)) {
-        let _ = fs::remove_file(&source_path);
-        return Err(internal(err));
-    }
-    Ok(())
+    created
 }
 
+async fn create_source(root: &Path, cancel: &CancellationToken) -> Result<(), Error> {
+    let project = Workspace::open(root, cancel)
+        .map_err(internal)?
+        .configuration;
+    project.source().init().await.map_err(|e| match e.kind() {
+        StorageErrorKind::AlreadyExists => already_initialised(DEFAULT_SOURCE_PATH),
+        _ => e.into(),
+    })
+}
+
+fn already_initialised(name: &str) -> Error {
+    Error::Config(format!(
+        "already initialised: {name} exists, nothing was changed"
+    ))
+}
+
+/// Writes a file that must not exist yet. A failed write leaves no file behind.
 fn write_new(path: &Path, content: &str) -> std::io::Result<()> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?
-        .write_all(content.as_bytes())
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(content.as_bytes()).inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
 }
 
 fn internal(err: impl std::fmt::Display) -> Error {

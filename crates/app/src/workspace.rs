@@ -3,25 +3,46 @@
 
 use std::path::{Path, PathBuf};
 
-use rulelink_adapter_json::{JsonConfig, SourcePath};
+use rulelink_adapter_json::JsonAdapter;
 use rulelink_adapter_scan_fs::{ScanExclude, ScanFsConfig};
-use rulelink_adapter_sdk::{ConfigMap, Parsed, Property};
+use rulelink_adapter_sdk::{
+    AdapterContext, CancellationToken, ConfigMap, ParseResult, Parsed, Property, RawTable,
+    SourceStorage,
+};
 use rulelink_check::Levels;
-use rulelink_config::{AdapterCatalog, CheckLevels, IdPrefix, RulesPrefix};
+use rulelink_config::{AdapterCatalog, CheckLevels, IdPrefix, RulesPrefix, SourceEntry};
 
 use crate::Error;
 
+/// `A::create`, for the list of Source adapters. The compiler checks that every adapter
+/// listed reads and writes.
+fn create_source<A: SourceStorage + 'static>(
+    settings: RawTable,
+    context: &AdapterContext,
+) -> ParseResult<Box<dyn SourceStorage>> {
+    let parsed = A::create(settings, context)?;
+    Ok(Parsed {
+        configuration: Box::new(parsed.configuration),
+        warnings: parsed.warnings,
+    })
+}
+
 /// The adapters built into this version.
 const CATALOG: AdapterCatalog<'static> = AdapterCatalog {
-    sources: &[&JsonConfig],
+    sources: &[SourceEntry {
+        kind: JsonAdapter::KIND,
+        create: create_source::<JsonAdapter>,
+    }],
     scanner: &ScanFsConfig,
 };
 
-/// An open project: its root and its parsed settings.
+/// An open project: its root, its parsed settings and its Source.
 #[derive(Debug)]
 pub struct Workspace {
     root: PathBuf,
     settings: ConfigMap,
+    source: Box<dyn SourceStorage>,
+    source_path: Option<PathBuf>,
 }
 
 impl Workspace {
@@ -30,12 +51,19 @@ impl Workspace {
     ///
     /// # Errors
     /// [`Error::Config`] for a missing, unreadable or invalid `rulelink.toml`.
-    pub fn open(root: &Path) -> Result<Parsed<Self>, Error> {
-        let parsed = rulelink_config::load(root, CATALOG)?;
+    pub fn open(root: &Path, cancel: &CancellationToken) -> Result<Parsed<Self>, Error> {
+        let context = AdapterContext {
+            project_root: root.to_path_buf(),
+            cancel: cancel.clone(),
+        };
+        let parsed = rulelink_config::load(&context, CATALOG)?;
+        let loaded = parsed.configuration;
         Ok(Parsed {
             configuration: Self {
-                root: root.to_path_buf(),
-                settings: parsed.configuration,
+                root: context.project_root,
+                settings: loaded.configuration,
+                source: loaded.source,
+                source_path: loaded.source_path.map(|path| path.as_path().to_path_buf()),
             },
             warnings: parsed.warnings,
         })
@@ -49,9 +77,15 @@ impl Workspace {
         Ok(self.setting::<RulesPrefix>()?.prefix())
     }
 
-    /// The Source, as `rulelink.toml` names it (relative to the project root).
+    pub(crate) fn source(&self) -> &dyn SourceStorage {
+        self.source.as_ref()
+    }
+
+    /// The rules file, as `rulelink.toml` names it (relative to the project root), for output.
     pub(crate) fn source_path(&self) -> Result<&Path, Error> {
-        Ok(self.setting::<SourcePath>()?.as_path())
+        self.source_path
+            .as_deref()
+            .ok_or_else(|| Error::Internal("the Source has no path to show".to_owned()))
     }
 
     pub(crate) fn scan_exclude(&self) -> Result<&ScanExclude, Error> {
@@ -72,11 +106,14 @@ mod tests {
     use super::*;
 
     /// What `init` writes must be accepted by the adapters it was written for.
-    #[test]
-    fn an_initialised_project_opens_with_every_setting() {
+    #[tokio::test]
+    async fn an_initialised_project_opens_with_every_setting() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        crate::init::init(dir.path(), "BR").unwrap_or_else(|e| panic!("{e}"));
-        let opened = Workspace::open(dir.path()).unwrap_or_else(|e| panic!("{e}"));
+        let cancel = CancellationToken::default();
+        crate::init::init(dir.path(), "BR", &cancel)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        let opened = Workspace::open(dir.path(), &cancel).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(opened.warnings.len(), 0);
         let project = opened.configuration;
         assert_eq!(project.id_prefix().map(IdPrefix::as_str).ok(), Some("BR"));

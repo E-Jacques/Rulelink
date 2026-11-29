@@ -123,6 +123,15 @@ impl RawTable {
         }
     }
 
+    /// The setting `name` as written, if it is text. It is not validated.
+    #[must_use]
+    pub fn text(&self, name: &str) -> Option<&str> {
+        match self.entries.get(name) {
+            Some(RawValue::String(text)) => Some(text),
+            _ => None,
+        }
+    }
+
     /// Moves the setting `name`, if present, into its own table of the same section, so that
     /// it can be parsed before the rest.
     #[must_use = "the setting is no longer in the original table"]

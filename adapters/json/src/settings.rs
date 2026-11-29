@@ -3,31 +3,16 @@
 use std::path::Path;
 
 use rulelink_adapter_sdk::{
-    AdapterConfig, ConfigMap, ParseError, ParseResult, Parsed, Problem, ProjectPath, Property,
-    RawTable, RawValue, TableParser, required_text,
+    ParseError, ParseResult, Parsed, Problem, ProjectPath, Property, RawValue, required_text,
 };
 
-/// The value of `source.kind` that selects this adapter.
-const KIND: &str = "json";
-
 /// `source.path`: the JSON file holding the Rules, inside the project. Required.
-///
-/// ```
-/// use rulelink_adapter_json::SourcePath;
-/// use rulelink_adapter_sdk::{Property, RawValue};
-///
-/// let raw = RawValue::String("rules/rules.json".to_owned());
-/// let parsed = SourcePath::parse(Some(&raw))?;
-/// assert!(parsed.configuration.as_path().ends_with("rules.json"));
-/// # Ok::<(), rulelink_adapter_sdk::ParseError>(())
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourcePath(ProjectPath);
+pub(crate) struct SourcePath(ProjectPath);
 
 impl SourcePath {
     /// The path, relative to the project root.
-    #[must_use]
-    pub fn as_path(&self) -> &Path {
+    pub(crate) fn as_path(&self) -> &Path {
         self.0.as_path()
     }
 }
@@ -45,40 +30,44 @@ impl Property for SourcePath {
     }
 }
 
-/// The settings of this adapter, for the list the configuration is loaded with.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct JsonConfig;
-
-impl AdapterConfig for JsonConfig {
-    fn kind(&self) -> &'static str {
-        KIND
-    }
-
-    fn parse(&self, table: RawTable) -> ParseResult<ConfigMap> {
-        TableParser::new(table).property::<SourcePath>().finish()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::*;
+    use rulelink_adapter_sdk::{AdapterContext, RawTable, StorageAdapter};
 
-    fn source(path: &str) -> RawTable {
+    use super::*;
+    use crate::JsonAdapter;
+
+    fn create(entries: BTreeMap<String, RawValue>) -> ParseResult<JsonAdapter> {
+        let context = AdapterContext {
+            project_root: "project".into(),
+            cancel: rulelink_adapter_sdk::CancellationToken::default(),
+        };
+        JsonAdapter::create(RawTable::new("source", entries), &context)
+    }
+
+    fn source(path: &str) -> BTreeMap<String, RawValue> {
         let path = RawValue::String(path.to_owned());
-        RawTable::new("source", BTreeMap::from([("path".to_owned(), path)]))
+        BTreeMap::from([("path".to_owned(), path)])
     }
 
     #[test]
-    fn every_property_is_declared() {
-        let parsed = JsonConfig.parse(source("a.json")).expect("valid");
-        assert!(parsed.configuration.get::<SourcePath>().is_ok());
+    fn an_adapter_is_created_before_its_file_exists() {
+        assert!(create(source("a.json")).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_setting_is_refused() {
+        let mut settings = source("a.json");
+        settings.insert("pth".to_owned(), RawValue::Boolean(true));
+        let error = create(settings).expect_err("refused");
+        assert!(error.to_string().contains("source.pth"), "{error}");
     }
 
     #[test]
     fn a_path_leaving_the_project_is_refused_by_name() {
-        let error = JsonConfig.parse(source("../x.json")).expect_err("refused");
+        let error = create(source("../x.json")).expect_err("refused");
         assert_eq!(
             error.to_string(),
             "`source.path` \"../x.json\" must be a relative path inside the project, without `..`"
@@ -87,9 +76,7 @@ mod tests {
 
     #[test]
     fn the_path_is_required() {
-        let error = JsonConfig
-            .parse(RawTable::new("source", BTreeMap::new()))
-            .expect_err("refused");
+        let error = create(BTreeMap::new()).expect_err("refused");
         assert_eq!(error.to_string(), "missing `source.path`");
     }
 }

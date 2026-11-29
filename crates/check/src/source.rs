@@ -6,10 +6,9 @@ use rulelink_model::{Rule, RuleId, RuleSet, RuleStatus};
 
 use crate::{IdentifierAt, Problem, Raw};
 
-/// What is wrong with the Source as read: `text` is the file `rules` was parsed from.
-pub(crate) fn findings(rules: &RuleSet, text: &str) -> Vec<Raw> {
-    let not_canonical =
-        (!rules.is_canonical(text)).then(|| Raw::in_rules_file(None, Problem::NotCanonical));
+/// What is wrong with the Source as read: `canonical` says how `rules` is stored.
+pub(crate) fn findings(rules: &RuleSet, canonical: bool) -> Vec<Raw> {
+    let not_canonical = (!canonical).then(|| Raw::in_rules_file(None, Problem::NotCanonical));
     duplicates(rules)
         .chain(invalid_identifiers(rules))
         .chain(reused_retired(rules))

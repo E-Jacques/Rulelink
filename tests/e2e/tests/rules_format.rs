@@ -243,3 +243,28 @@ fn two_independent_edits_to_different_rules_merge_without_conflict() {
     );
     assert_eq!(merged.matches("\"validated\"").count(), 2);
 }
+
+/// A directory without write permission lets the rules file be read but not replaced.
+#[cfg(unix)]
+#[test]
+fn a_rules_file_that_cannot_be_written_exits_3_and_is_left_as_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = initialised();
+    repo.write("rules/rules.json", MANGLED);
+    let directory = repo.path().join("rules");
+    let set_mode = |mode| {
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode))
+            .expect("permissions");
+    };
+    set_mode(0o555);
+    let run = repo.run(&["rules", "format"]);
+    set_mode(0o755);
+    assert_eq!(run.code, 3, "stderr: {}", run.stderr);
+    assert!(
+        run.stderr.contains("cannot write source file"),
+        "stderr: {}",
+        run.stderr
+    );
+    assert_eq!(source(&repo), MANGLED);
+}

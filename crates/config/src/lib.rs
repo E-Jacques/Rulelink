@@ -1,17 +1,15 @@
 //! Project discovery and configuration (rulelink.toml).
 //!
 //! This crate reads the file and owns the settings that no adapter owns. The caller passes
-//! the adapters, which parse their own sections, so this crate depends on none of them.
+//! the adapters, which check their own sections, so this crate depends on none of them.
 
 mod error;
 mod properties;
 mod raw;
 
-use std::path::Path;
-
 use rulelink_adapter_sdk::{
-    AdapterConfig, ConfigMap, ParseError, ParseResult, Parsed, Problem, Property, RawTable,
-    TableParser, combine,
+    AdapterConfig, AdapterContext, ConfigMap, ParseError, ParseResult, Parsed, Problem,
+    ProjectPath, Property, RawTable, SourceStorage, TableParser, combine,
 };
 
 pub use error::Error;
@@ -33,24 +31,52 @@ pub fn render_initial(prefix: &IdPrefix) -> String {
         .replace("{{id_prefix}}", prefix.as_str())
 }
 
+/// Builds a Source adapter from the settings of `[source]` apart from `kind`.
+pub type CreateSource = fn(RawTable, &AdapterContext) -> ParseResult<Box<dyn SourceStorage>>;
+
+/// One kind of Source that `source.kind` accepts.
+#[derive(Clone, Copy)]
+pub struct SourceEntry {
+    /// The value of `source.kind` that selects it.
+    pub kind: &'static str,
+    /// The [`StorageAdapter::create`](rulelink_adapter_sdk::StorageAdapter::create) of its
+    /// adapter.
+    pub create: CreateSource,
+}
+
 /// The adapters whose settings `rulelink.toml` may hold.
 #[derive(Clone, Copy)]
 pub struct AdapterCatalog<'a> {
-    /// One for each kind `source.kind` accepts; each parses the rest of `[source]`.
-    pub sources: &'a [&'a dyn AdapterConfig],
+    /// One for each kind `source.kind` accepts.
+    pub sources: &'a [SourceEntry],
     /// The adapter that scans the code; it parses `[scan]`.
     pub scanner: &'a dyn AdapterConfig,
 }
 
-/// Reads `rulelink.toml` in `root` and lets each owner parse its settings.
-///
-/// Read the result by property type: [`Version`], [`SourceKind`], [`RulesPrefix`],
-/// [`CheckLevels`], then the properties of the selected source adapter and of the scanner.
+/// What an accepted `rulelink.toml` gives.
+#[derive(Debug)]
+pub struct Loaded {
+    /// The settings, read by property type: [`Version`], [`SourceKind`], [`RulesPrefix`],
+    /// [`CheckLevels`], then the properties of the scanner. Those of the Source adapter stay
+    /// inside it.
+    pub configuration: ConfigMap,
+    /// The Source adapter that `source.kind` selects.
+    pub source: Box<dyn SourceStorage>,
+    /// `source.path` as written, for output that names the rules file. `None` if the Source
+    /// has no such setting. Only its adapter decides whether it is valid.
+    pub source_path: Option<ProjectPath>,
+}
+
+/// Reads `rulelink.toml` in the project root of `context`, lets each owner check its
+/// settings and creates the Source adapter.
 ///
 /// ```no_run
-/// # fn demo(catalog: rulelink_config::AdapterCatalog<'_>) -> Result<(), Box<dyn std::error::Error>> {
-/// let parsed = rulelink_config::load(std::path::Path::new("."), catalog)?;
-/// let prefix = parsed.configuration.get::<rulelink_config::RulesPrefix>()?;
+/// # fn demo(
+/// #     catalog: rulelink_config::AdapterCatalog<'_>,
+/// #     context: rulelink_adapter_sdk::AdapterContext,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// let loaded = rulelink_config::load(&context, catalog)?.configuration;
+/// let prefix = loaded.configuration.get::<rulelink_config::RulesPrefix>()?;
 /// println!("{}", prefix.prefix().as_str());
 /// # Ok(())
 /// # }
@@ -59,8 +85,11 @@ pub struct AdapterCatalog<'a> {
 /// # Errors
 /// [`Error::NotFound`], [`Error::Unreadable`], or [`Error::Invalid`] holding every problem
 /// found. Invalid TOML and an unsupported `version` are reported alone.
-pub fn load(root: &Path, catalog: AdapterCatalog<'_>) -> Result<Parsed<ConfigMap>, Error> {
-    let path = root.join(CONFIG_FILE);
+pub fn load(
+    context: &AdapterContext,
+    catalog: AdapterCatalog<'_>,
+) -> Result<Parsed<Loaded>, Error> {
+    let path = context.project_root.join(CONFIG_FILE);
     let text = std::fs::read_to_string(&path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::NotFound(path.clone()),
         _ => Error::Unreadable {
@@ -68,16 +97,22 @@ pub fn load(root: &Path, catalog: AdapterCatalog<'_>) -> Result<Parsed<ConfigMap
             message: e.to_string(),
         },
     })?;
-    parse(&text, catalog).map_err(Error::Invalid)
+    parse(&text, context, catalog).map_err(Error::Invalid)
 }
 
-fn parse(text: &str, catalog: AdapterCatalog<'_>) -> ParseResult<ConfigMap> {
+/// The Source adapter and the path written for it, once `[source]` is accepted.
+type Source = (Box<dyn SourceStorage>, Option<ProjectPath>);
+
+fn parse(text: &str, context: &AdapterContext, catalog: AdapterCatalog<'_>) -> ParseResult<Loaded> {
     let mut root =
         raw::root(text).map_err(|e| ParseError::new(Problem::verbatim(e.to_string())))?;
     // Nothing else can be trusted in a file of another version.
     let version = parse_first::<Version>(&mut root, "version")?;
+    let mut created = None;
     let rest = TableParser::new(root)
-        .section("source", |table| parse_source(table, catalog))
+        .section("source", |table| {
+            parse_source(table, context, catalog, &mut created)
+        })
         .section("rules", |table| {
             TableParser::new(table).property::<RulesPrefix>().finish()
         })
@@ -87,7 +122,18 @@ fn parse(text: &str, catalog: AdapterCatalog<'_>) -> ParseResult<ConfigMap> {
         })
         .reserved("adapters")
         .finish();
-    combine(Ok(version), rest)
+    let parsed = combine(Ok(version), rest)?;
+    // An accepted `[source]` created an adapter: its absence would be a bug.
+    let (source, source_path) = created
+        .ok_or_else(|| ParseError::new(Problem::new("source", "no Source adapter was created")))?;
+    Ok(Parsed {
+        configuration: Loaded {
+            configuration: parsed.configuration,
+            source,
+            source_path,
+        },
+        warnings: parsed.warnings,
+    })
 }
 
 /// Parses `P`, named `name` in `table`, before the rest of the table. If it is refused, the
@@ -100,18 +146,28 @@ fn parse_first<P: Property>(table: &mut RawTable, name: &'static str) -> ParseRe
         .map_err(|error| error.with(table.misspelling_of(name)))
 }
 
-/// `[source]`: `kind` first, as it chooses who parses the other keys. If it is refused, they
-/// are left unchecked.
-fn parse_source(mut table: RawTable, catalog: AdapterCatalog<'_>) -> ParseResult<ConfigMap> {
-    let kind = parse_first::<SourceKind>(&mut table, "kind")?;
-    let adapter = selected(&kind.configuration, catalog)?;
-    combine(Ok(kind), adapter.parse(table))
+/// `[source]`: `kind` first, as it chooses whose `create` receives the other keys. If it is
+/// refused, they are left unchecked. The adapter goes to `created`.
+fn parse_source(
+    mut table: RawTable,
+    context: &AdapterContext,
+    catalog: AdapterCatalog<'_>,
+    created: &mut Option<Source>,
+) -> ParseResult<ConfigMap> {
+    let mut kind = parse_first::<SourceKind>(&mut table, "kind")?;
+    let entry = selected(&kind.configuration, catalog)?;
+    // The one place where something else than the adapter reads one of its settings: output
+    // names the rules file.
+    let path = table
+        .text("path")
+        .and_then(|raw| ProjectPath::parse(raw).ok());
+    let adapter = (entry.create)(table, context)?;
+    kind.warnings.extend(adapter.warnings);
+    *created = Some((adapter.configuration, path));
+    Ok(kind)
 }
 
-fn selected<'a>(
-    kind: &ConfigMap,
-    catalog: AdapterCatalog<'a>,
-) -> Result<&'a dyn AdapterConfig, ParseError> {
+fn selected(kind: &ConfigMap, catalog: AdapterCatalog<'_>) -> Result<SourceEntry, ParseError> {
     let refused = |message: String| ParseError::new(Problem::new(SourceKind::KEY, message));
     let kind = kind
         .get::<SourceKind>()
@@ -121,7 +177,7 @@ fn selected<'a>(
         .sources
         .iter()
         .copied()
-        .find(|adapter| adapter.kind() == kind)
+        .find(|entry| entry.kind == kind)
         .ok_or_else(|| {
             refused(format!(
                 "unsupported `{}` \"{}\", {}",
@@ -132,10 +188,10 @@ fn selected<'a>(
         })
 }
 
-fn available(sources: &[&dyn AdapterConfig]) -> String {
+fn available(sources: &[SourceEntry]) -> String {
     let kinds: Vec<String> = sources
         .iter()
-        .map(|adapter| format!("\"{}\"", adapter.kind()))
+        .map(|entry| format!("\"{}\"", entry.kind))
         .collect();
     match kinds.as_slice() {
         [only] => format!("only {only} is available"),

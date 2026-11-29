@@ -103,3 +103,8 @@ pub struct UnknownStatus {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the search text must not be empty or blank")]
 pub struct BlankSearchText;
+
+/// A Rule cannot be saved under a Retired identifier that no stored Rule holds any more.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0} is a Retired identifier: it is never given to another Rule")]
+pub struct RetiredIdentifier(pub RuleId);

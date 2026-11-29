@@ -126,6 +126,8 @@ A property returns `ParseResult<Self>`. A table and the whole file return `Parse
 pub struct Loaded {
     pub configuration: ConfigMap,
     pub source: Box<dyn SourceStorage>,
+    /// `source.path` as written, only for output that names the rules file.
+    pub source_path: Option<ProjectPath>,
 }
 // load(..) -> ParseResult<Loaded>
 ```

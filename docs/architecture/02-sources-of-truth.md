@@ -80,7 +80,7 @@ classDiagram
     }
     class RuleReader {
         <<interface>>
-        +read_ruleset() RuleSet
+        +read_ruleset() StoredRuleSet
         +read_rule(id) Option~Rule~
     }
     class RuleWriter {
@@ -112,14 +112,14 @@ Signatures (proposals; names of supporting types may change with the implementat
 ```rust
 pub trait StorageAdapter: Send + Sync {
     /// Validates the settings and builds the adapter.
-    fn create(settings: &RawTable, context: &AdapterContext) -> ParseResult<Self>
+    fn create(settings: RawTable, context: &AdapterContext) -> ParseResult<Self>
     where
         Self: Sized;
 }
 
 #[async_trait]
 pub trait RuleReader: StorageAdapter {
-    async fn read_ruleset(&self) -> Result<RuleSet, StorageError>;
+    async fn read_ruleset(&self) -> Result<StoredRuleSet, StorageError>;
     async fn read_rule(&self, id: &RuleId) -> Result<Option<Rule>, StorageError>;
 }
 
@@ -134,6 +134,11 @@ pub trait RuleWriter: StorageAdapter {
 pub trait SourceStorage: RuleReader + RuleWriter {}
 
 pub enum WriteOutcome { Changed, Unchanged }
+
+pub struct StoredRuleSet {
+    pub rules: RuleSet,
+    pub canonical: bool,
+}
 ```
 
 These are the only public methods of a storage adapter used as a Source. Callers use nothing specific to one tool.
@@ -142,7 +147,7 @@ These are the only public methods of a storage adapter used as a Source. Callers
 | --- | --- |
 | `create` | Receives the settings **unchecked**, as written, without `kind`. It is the only check of these settings. It returns the adapter with any warnings, or a configuration error listing every problem it found (exit code 2). It does not read or write the storage, and succeeds when the storage does not exist yet. It is synchronous |
 | `init` | Creates the storage, empty. If it already exists, returns `AlreadyExists` and leaves it unchanged |
-| `read_ruleset` | Returns the whole rule set |
+| `read_ruleset` | Returns the whole rule set, and whether it is stored in canonical form (as this adapter would write it). Content of the wrong shape is the `WrongShape` error, which `check` reports as a Finding instead of failing |
 | `read_rule` | Returns `None` when the Rule does not exist. A missing or broken storage is still an error. The caller decides what a missing Rule means: for an Identifier the user typed, invalid input (exit code 2). `None` does not make an Identifier free: it may be retired |
 | `write_ruleset` | Replaces the rule set. If there is nothing to change, leaves the storage untouched and returns `Unchanged`. For the JSON source, a change of layout alone is `Changed` |
 | `write_rule` | Adds the Rule, or replaces the Rule with the same Identifier, and keeps `retired` and `sequences` up to date. It refuses a retired Identifier whose Rule is no longer in the storage. These checks live in `rulelink-model`, so every adapter applies the same ones. It cannot tell an intended addition from a replacement: adding an Identifier that is in use replaces that Rule. An Identifier is still never reassigned to a different Rule: the calling code must allocate a new Identifier before saving a new Rule, because `write_rule` alone does not guarantee it. Returns a `WriteOutcome` as `write_ruleset` does |
@@ -155,6 +160,7 @@ These are the only public methods of a storage adapter used as a Source. Callers
 | --- | --- | --- |
 | `NotFound` | The rules file does not exist | 3 |
 | `Invalid` | The content is broken, or its format is not supported (the message gives the version found and the one expected) | 3 |
+| `WrongShape` | The file is JSON but not a rule set. The error also carries the detail and, when known, the line | 3; `check` reports `RL100` instead |
 | `ReadFailed` | Permission denied while reading | 3 |
 | `WriteFailed` | Disk full while saving, including during `init` | 3 |
 | `AlreadyExists` | `init` finds a rules file | 2 during `rulelink init` |
@@ -356,7 +362,7 @@ flowchart LR
 Open:
 
 - **`ChangeSet`**: [01](01-rule-registry.md), [05](05-import.md) and [09](09-project-configuration.md) describe writes and previews as a `ChangeSet` applied by the source. The storage traits have no such method, and what becomes of `ChangeSet` is not decided.
-- **Storage location in command output**: how a command that succeeds names the storage is not decided.
+- **Storage location in command output**: for now, commands name `source.path` as the configuration writes it. `rulelink-config` reads it in one place, apart from the adapter's own check. A storage that is not a file will need another answer.
 
 Settled:
 

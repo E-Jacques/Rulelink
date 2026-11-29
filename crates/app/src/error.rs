@@ -81,16 +81,19 @@ impl From<rulelink_adapter_sdk::UndeclaredProperty> for Error {
     }
 }
 
-impl From<rulelink_adapter_json::Error> for Error {
-    fn from(err: rulelink_adapter_json::Error) -> Self {
-        use rulelink_adapter_json::Error as E;
-        match err {
-            E::NotFound(_)
-            | E::Invalid { .. }
-            | E::WrongShape { .. }
-            | E::UnsupportedFormat { .. }
-            | E::Unreadable { .. } => Self::Source(err.to_string()),
-            E::AlreadyExists | E::Io(_) => Self::Internal(err.to_string()),
+/// The same for every Storage adapter.
+impl From<rulelink_adapter_sdk::StorageError> for Error {
+    fn from(err: rulelink_adapter_sdk::StorageError) -> Self {
+        use rulelink_adapter_sdk::StorageErrorKind as Kind;
+        let message = err.to_string();
+        match err.kind() {
+            Kind::NotFound
+            | Kind::Invalid
+            | Kind::WrongShape { .. }
+            | Kind::ReadFailed
+            | Kind::WriteFailed => Self::Source(message),
+            Kind::AlreadyExists => Self::Config(message),
+            Kind::Refused => Self::Input(message),
         }
     }
 }

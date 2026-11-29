@@ -163,7 +163,7 @@ sequenceDiagram
     CTX-->>MAIN: AppContext ready
 ```
 
-The application owns the list of adapters (02, section 5.2). A command that only reads receives the source as a `RuleReader`.
+The application owns the list of adapters (02, section 5.2). For now, every use case receives the source with both its reading and writing traits.
 
 `AppContext` is passed explicitly to every command. There is no Singleton: the LSP server keeps one context per workspace root, and tests create as many as they need.
 

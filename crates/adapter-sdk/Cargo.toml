@@ -12,5 +12,6 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 thiserror.workspace = true
 rulelink-model.workspace = true

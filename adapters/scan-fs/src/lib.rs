@@ -25,15 +25,10 @@ const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// plus `exclude`, a list of `.gitignore`-style patterns relative to `root`. Skips hidden
 /// files, symbolic links, files over 2 MB, binary files and files that are not UTF-8.
 ///
-/// `rules_file`, relative to `root`, is skipped too: Rule text is data, so an Annotation
-/// quoted in it cites nothing.
-///
 /// # Errors
 /// [`Error::InvalidExclude`] if the patterns cannot be combined (each one was checked when
 /// parsed), [`Error::Unreadable`] for a directory or file that cannot be read.
-pub fn scan(root: &Path, exclude: &ScanExclude, rules_file: &Path) -> Result<LinkIndex, Error> {
-    // `Path` equality compares components, so `./rules.json` matches the walked `rules.json`.
-    let rules_file = root.join(rules_file);
+pub fn scan(root: &Path, exclude: &ScanExclude) -> Result<LinkIndex, Error> {
     let walk = files_to_walk(root, exclude.patterns())?;
     let mut index = LinkIndex::new();
     for entry in walk {
@@ -41,9 +36,7 @@ pub fn scan(root: &Path, exclude: &ScanExclude, rules_file: &Path) -> Result<Lin
             path: root.to_path_buf(),
             message: e.to_string(),
         })?;
-        if entry.path() != rules_file {
-            index_entry(root, &entry, &mut index)?;
-        }
+        index_entry(root, &entry, &mut index)?;
     }
     Ok(index)
 }
@@ -136,7 +129,7 @@ mod tests {
     }
 
     fn cited(dir: &tempfile::TempDir, exclude: &[&str]) -> Vec<String> {
-        scan(dir.path(), &exclusions(exclude), Path::new("rules.json"))
+        scan(dir.path(), &exclusions(exclude))
             .unwrap_or_else(|e| panic!("{e}"))
             .locations(&RuleId("RULE-1".to_owned()))
             .into_iter()

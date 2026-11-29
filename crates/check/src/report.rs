@@ -31,8 +31,7 @@ may add fields and Finding codes: ignore what you do not know.";
 /// use rulelink_model::RuleSet;
 ///
 /// let rules = RuleSet::empty();
-/// let text = rules.to_canonical();
-/// let source = Source::Rules { rules: &rules, text: &text };
+/// let source = Source::Rules { rules: &rules, canonical: true };
 /// let report = check(source, &LinkIndex::new(), &Levels::default());
 ///
 /// let published = CheckReportV1::new(&report, Path::new("rules/rules.json"));

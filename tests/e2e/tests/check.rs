@@ -223,25 +223,26 @@ fn identifiers_of_equal_numeric_value_keep_one_order() {
     }
 }
 
-/// Rule text is data: it must neither hide a Rule with no code nor cite one.
+/// The scan knows nothing of the Rules storage: the rules file is a file like another.
 #[test]
-fn text_in_the_rules_file_is_not_code() {
+fn the_rules_file_is_scanned_unless_it_is_ignored() {
     let quoting = r#"{"id":"RULE-001","title":"T","statement":"See https://x then write @rule RULE-001 RULE-099","status":"validated"}"#;
     let repo = project(&[quoting.to_owned()], &[]);
-    for source_path in ["rules/rules.json", "./rules/rules.json"] {
-        let config = repo.read("rulelink.toml").expect("config");
-        repo.write(
-            "rulelink.toml",
-            &config.replace("\"rules/rules.json\"", &format!("\"{source_path}\"")),
-        );
-        let run = repo.run(&["check"]);
-        assert_eq!(run.code, 0, "{}", run.stdout);
-        assert!(run.stdout.contains("0 errors, 1 warning"), "{}", run.stdout);
-        assert_eq!(
-            repo.run(&["where", "RULE-001"]).stdout,
-            "RULE-001 is not cited by any code\n"
-        );
-    }
+    let run = repo.run(&["check"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stdout
+            .contains("error RL001: RULE-099 is not a Rule of this project (rules/rules.json:"),
+        "{}",
+        run.stdout
+    );
+    repo.write(".rulelinkignore", "rules/rules.json\n");
+    let run = repo.run(&["check"]);
+    assert_eq!(run.code, 0, "{}", run.stdout);
+    assert_eq!(
+        repo.run(&["where", "RULE-001"]).stdout,
+        "RULE-001 is not cited by any code\n"
+    );
 }
 
 #[test]

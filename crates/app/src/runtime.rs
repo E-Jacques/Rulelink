@@ -4,27 +4,10 @@
 //! process: `main()` lives in `rulelink-cli` only.
 
 use std::future::Future;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::Error;
 
-/// Cooperative cancellation flag shared between the signal handlers and the run loop.
-#[derive(Debug, Clone, Default)]
-pub struct CancellationToken(Arc<AtomicBool>);
-
-impl CancellationToken {
-    /// Requests cancellation.
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-
-    /// Whether cancellation was requested.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
-    }
-}
+pub use rulelink_adapter_sdk::CancellationToken;
 
 /// Invalid command line usage.
 #[derive(Debug, thiserror::Error)]

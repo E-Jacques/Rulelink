@@ -4,6 +4,7 @@ mod draft;
 mod error;
 mod id_prefix;
 mod lifecycle;
+mod put;
 mod rule;
 mod ruleset;
 mod search;
@@ -12,7 +13,7 @@ mod sequences;
 pub use draft::{RuleDraft, TITLE_MAX_CHARS};
 pub use error::{
     AddError, BlankRuleId, BlankSearchText, DraftError, Error, InvalidIdPrefix, LifecycleError,
-    UnknownStatus,
+    RetiredIdentifier, UnknownStatus,
 };
 pub use id_prefix::{DEFAULT_ID_PREFIX, IdPrefix};
 pub use rule::{Origin, Rule, RuleId, RuleStatus, Scope};
