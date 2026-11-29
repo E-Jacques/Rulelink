@@ -15,4 +15,4 @@ pub use rulelink_adapter_sdk::{Warning, WithWarnings, WriteOutcome};
 pub use rulelink_check::{CheckReportV1, CodeCheck, Finding, Place, Severity};
 pub use rulelink_config::DEFAULT_ID_PREFIX;
 pub use rulelink_link::Location;
-pub use rulelink_model::{Rule, RuleDraft, RuleId, RuleStatus, SearchText};
+pub use rulelink_model::{Rule, RuleDraft, RuleId, RuleStatus, SearchText, Standing};

@@ -17,7 +17,7 @@ impl RuleSet {
         self.rules.iter().find(|r| &r.id == id)
     }
 
-    /// Index of the Rule `id` if it is in the status `required`; the check every
+    /// Index of the one Rule `id` if it is in the status `required`; the check every
     /// transition shares.
     fn position(
         &self,
@@ -26,9 +26,11 @@ impl RuleSet {
         required: RuleStatus,
     ) -> Result<usize, LifecycleError> {
         let at = self
-            .rules
-            .iter()
-            .position(|r| &r.id == id)
+            .only(id)
+            .map_err(|_| LifecycleError::SharedIdentifier {
+                id: id.clone(),
+                action,
+            })?
             .ok_or_else(|| LifecycleError::RuleNotFound(id.clone()))?;
         let status = self.rules[at].status;
         if status == required {
@@ -101,6 +103,23 @@ mod support {
             );
             assert_eq!(set, before, "{action} from {from} changed the set");
         }
+    }
+
+    /// Asserts that `run` on RULE-001 (in `from`) is refused when another Rule has the same
+    /// Identifier, and changes nothing.
+    pub(super) fn assert_shared_identifier_refused(
+        from: RuleStatus,
+        action: &'static str,
+        run: impl Fn(&mut RuleSet) -> Result<(), LifecycleError>,
+    ) {
+        let mut set = set_with(from);
+        set.rules[1].id = id(1);
+        let before = set.clone();
+        assert_eq!(
+            run(&mut set),
+            Err(LifecycleError::SharedIdentifier { id: id(1), action })
+        );
+        assert_eq!(set, before, "{action} changed the set");
     }
 
     /// Asserts that `run` on an unknown Rule is refused and changes nothing.

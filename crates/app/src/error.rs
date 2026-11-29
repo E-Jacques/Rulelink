@@ -58,10 +58,18 @@ impl From<rulelink_model::BlankRuleId> for Error {
     }
 }
 
-/// Every variant is a Rule or replacement the user named, or a transition they asked for.
 impl From<rulelink_model::LifecycleError> for Error {
     fn from(err: rulelink_model::LifecycleError) -> Self {
-        Self::Input(err.to_string())
+        use rulelink_model::LifecycleError as E;
+        match err {
+            // A Rule or replacement the user named, or a transition they asked for.
+            E::RuleNotFound(_)
+            | E::TransitionRefused { .. }
+            | E::ReplacementNotFound(_)
+            | E::SelfReplacement(_) => Self::Input(err.to_string()),
+            // The rules file contradicts itself.
+            E::SharedIdentifier { .. } | E::ListedAsRetired(_) => Self::Source(err.to_string()),
+        }
     }
 }
 

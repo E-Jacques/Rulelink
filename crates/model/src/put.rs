@@ -28,20 +28,13 @@ impl RuleSet {
     /// [`PutError::Retired`] for a retired Identifier whose Rule is no longer in the set, or
     /// that would put it back into use as `proposed` or `validated`. Nothing changes then.
     pub fn put(&mut self, rule: Rule) -> Result<(), PutError> {
-        let mut stored = self
-            .rules
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.id == rule.id);
-        let first = stored.next();
-        if stored.next().is_some() {
+        let Ok(at) = self.only(&rule.id) else {
             return Err(PutError::Shared(rule.id));
-        }
-        let at = first.map(|(at, _)| at);
+        };
         let retires = rule.status.retires_identifier();
         // The status of a stored Rule counts too: a hand edit can drop the entry of `retired`.
         let was_retired = self.retired.contains(&rule.id)
-            || first.is_some_and(|(_, r)| r.status.retires_identifier());
+            || at.is_some_and(|at| self.rules[at].status.retires_identifier());
         // Only the retired Rule itself, still retired, may be saved under its Identifier.
         if was_retired && (at.is_none() || !retires) {
             return Err(PutError::Retired(rule.id));
