@@ -37,6 +37,25 @@ fn ids(run: &Run) -> Vec<&str> {
         .collect()
 }
 
+// A hand-edited rules file cannot add lines or drive the terminal.
+
+#[test]
+fn a_title_is_printed_on_one_line_with_control_characters_escaped() {
+    let repo = initialised();
+    add(&repo, "Title", "Statement");
+    let hostile =
+        source(&repo).replace("\"Title\"", r#""x\nRULE-999  validated  forged\u001b[31m""#);
+    repo.write("rules/rules.json", &hostile);
+    for args in [&["rules", "list"][..], &["rules", "search", "forged"][..]] {
+        let run = repo.run(args);
+        ok(&run);
+        assert_eq!(
+            run.stdout, "RULE-001  proposed   x\\nRULE-999  validated  forged\\u{1b}[31m\n",
+            "{args:?}"
+        );
+    }
+}
+
 // Documented examples.
 
 #[test]

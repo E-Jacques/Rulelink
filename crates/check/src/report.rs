@@ -64,13 +64,12 @@ impl CheckReportV1 {
     /// guarantees.
     #[must_use]
     pub fn new(report: &Report, source_path: &Path) -> Self {
-        let source_file = slashed(source_path);
         Self {
             schema: SCHEMA_V1,
             findings: report
                 .findings
                 .iter()
-                .map(|finding| FindingV1::new(finding, &source_file))
+                .map(|finding| FindingV1::new(finding, source_path))
                 .collect(),
             totals: TotalsV1 {
                 errors: report.count(Severity::Error),
@@ -113,12 +112,9 @@ struct FindingV1 {
 }
 
 impl FindingV1 {
-    fn new(finding: &Finding, source_file: &str) -> Self {
+    fn new(finding: &Finding, source_path: &Path) -> Self {
         let code = finding.problem.code();
-        let (file, line) = match &finding.place {
-            Place::Code(at) => (at.path.clone(), Some(at.line)),
-            Place::RulesFile { line } => (source_file.to_owned(), *line),
-        };
+        let (file, line) = finding.location(source_path);
         Self {
             code: code.id(),
             name: code.name(),
@@ -127,6 +123,33 @@ impl FindingV1 {
             rule: finding.rule.as_ref().map(|id| id.0.clone()),
             file: Some(file),
             line,
+        }
+    }
+}
+
+impl Finding {
+    /// The file at fault and its line, if known, as every report names them. `rules_file`
+    /// is the rules file, relative to the project root: it is at fault when no line of code
+    /// is. The file starts at the project root and is `/`-separated.
+    ///
+    /// ```
+    /// use std::path::Path;
+    ///
+    /// use rulelink_check::{Levels, Source, check};
+    /// use rulelink_link::LinkIndex;
+    ///
+    /// let source = Source::WrongShape { detail: "no rules", line: Some(3) };
+    /// let report = check(source, &LinkIndex::new(), &Levels::default());
+    ///
+    /// let location = report.findings[0].location(Path::new("./rules/rules.json"));
+    ///
+    /// assert_eq!(location, ("rules/rules.json".to_owned(), Some(3)));
+    /// ```
+    #[must_use]
+    pub fn location(&self, rules_file: &Path) -> (String, Option<u32>) {
+        match &self.place {
+            Place::Code(at) => (at.path.clone(), Some(at.line)),
+            Place::RulesFile { line } => (slashed(rules_file), *line),
         }
     }
 }

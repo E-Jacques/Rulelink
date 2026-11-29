@@ -1,7 +1,8 @@
 //! The only place the CLI writes (docs/architecture/00, section 9.4). A command says what
-//! kind of message it has; where each kind goes is decided here only.
+//! kind of message it has; where each kind goes, and how it is made safe for a terminal, is
+//! decided here only. A message may quote a rules file, a file name or an argument.
 
-use std::fmt::Display;
+use std::fmt::{Display, Write as _};
 use std::io::Write;
 
 use rulelink_app::{Error, Warning};
@@ -18,23 +19,73 @@ impl<'a> Presenter<'a> {
         Self { out, err }
     }
 
-    /// What a command reports, followed by a line break. A Finding is logged whatever its
+    /// One line of what a command reports, followed by a line break. Every control
+    /// character is escaped, so the message stays one line. A Finding is logged whatever its
     /// severity: it is the result of `check`, not a failure of the command.
     pub fn log(&mut self, message: impl Display) -> Result<(), Error> {
-        writeln!(self.out, "{message}").map_err(|e| unwritable(&e))
+        let line = escaped(&message.to_string(), &[]);
+        self.write_out(&line)
     }
 
-    /// Something about `rulelink.toml` that does not stop the command.
+    /// A serialised JSON report, for programs. The control characters that JSON lets a
+    /// string hold raw (DEL and U+0080 to U+009F) become `\u` escapes, so the parsed values
+    /// do not change. `report` must be JSON: its only other raw control characters are the
+    /// line breaks between its values.
+    pub fn json(&mut self, report: &str) -> Result<(), Error> {
+        self.write_out(&escaped_in_json(report))
+    }
+
+    /// A text of several lines written by this program alone, such as the help. It is
+    /// printed as it is: never pass anything read from outside.
+    pub fn text(&mut self, text: &str) -> Result<(), Error> {
+        self.write_out(text)
+    }
+
+    /// Something about `rulelink.toml` that does not stop the command, on one line.
     pub fn warn(&mut self, warning: &Warning) -> Result<(), Error> {
+        let warning = escaped(&warning.to_string(), &[]);
         writeln!(self.err, "rulelink: warning: rulelink.toml: {warning}")
             .map_err(|e| unwritable(&e))
     }
 
-    /// Why `name` failed.
+    /// Why `name` failed. A failure may list several problems, so line breaks and tabs are
+    /// kept; every other control character is escaped.
     pub fn error(&mut self, name: &str, failure: &dyn Display) {
+        let failure = escaped(&failure.to_string(), &['\n', '\t']);
         // The exit code still tells the failure if the error output cannot be written.
         let _ = writeln!(self.err, "{name}: {failure}");
     }
+
+    fn write_out(&mut self, text: &str) -> Result<(), Error> {
+        writeln!(self.out, "{text}").map_err(|e| unwritable(&e))
+    }
+}
+
+/// `text` with every control character not in `kept` written as an escape, such as `\n`.
+fn escaped(text: &str, kept: &[char]) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() && !kept.contains(&c) {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn escaped_in_json(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c.is_control() && c != '\n' {
+            // Every control character is below U+00A0: four hexadecimal digits hold it.
+            // Writing to a `String` cannot fail.
+            let _ = write!(out, "\\u{:04x}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn unwritable(cause: &std::io::Error) -> Error {
@@ -44,6 +95,36 @@ fn unwritable(cause: &std::io::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line break, a terminal escape, a tab and a C1 control character.
+    const HOSTILE: &str = "a\nb\u{1b}\tc\u{9b}";
+
+    /// What `say` writes to the standard and error outputs.
+    fn written(say: impl FnOnce(&mut Presenter<'_>)) -> (String, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        say(&mut Presenter::new(&mut out, &mut err));
+        let text = |bytes| String::from_utf8(bytes).unwrap_or_else(|e| panic!("{e}"));
+        (text(out), text(err))
+    }
+
+    #[test]
+    fn a_logged_line_stays_one_line_without_control_characters() {
+        let (out, _) = written(|p| p.log(HOSTILE).unwrap_or_else(|e| panic!("{e}")));
+        assert_eq!(out, "a\\nb\\u{1b}\\tc\\u{9b}\n");
+    }
+
+    #[test]
+    fn an_error_keeps_its_lines_and_tabs_only() {
+        let (_, err) = written(|p| p.error("rulelink", &HOSTILE));
+        assert_eq!(err, "rulelink: a\nb\\u{1b}\tc\\u{9b}\n");
+    }
+
+    #[test]
+    fn json_escapes_raw_control_characters_and_keeps_its_layout() {
+        let report = "{\n  \"file\": \"a\u{7f}\u{9b}\"\n}";
+        let (out, _) = written(|p| p.json(report).unwrap_or_else(|e| panic!("{e}")));
+        assert_eq!(out, "{\n  \"file\": \"a\\u007f\\u009b\"\n}\n");
+    }
 
     #[test]
     fn logs_and_diagnostics_go_to_their_own_output() {
