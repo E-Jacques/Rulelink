@@ -21,6 +21,8 @@ src/pricing.rs:12
 tests/pricing_test.rs:40
 ```
 
+A control character in a file name is printed escaped, so each location stays on one line.
+
 An Identifier needs a distinct answer when there is no code to list:
 
 - A Rule that no Annotation cites prints `RULE-042 is not cited by any code`.

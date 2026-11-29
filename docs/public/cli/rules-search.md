@@ -6,7 +6,7 @@ since: 0.1.0
 
 # rulelink rules search
 
-Finds the Rules that contain a keyword, and prints them like `rulelink rules list`. The search ignores case and accents, so `enonce` finds "Énoncé", and works with values written in any language. It looks in the Identifier, title, statement, module, applications and covered and excluded cases. Run it from the project root. Nothing is printed when no Rule matches.
+Finds the Rules that contain a keyword, and prints them like [`rulelink rules list`](rules-list.md), with control characters escaped. The search ignores case and accents, so `enonce` finds "Énoncé", and works with values written in any language. It looks in the Identifier, title, statement, module, applications and covered and excluded cases. Run it from the project root. Nothing is printed when no Rule matches.
 
 ## Example
 
