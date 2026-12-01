@@ -71,7 +71,7 @@ _Avoid_: Error, violation, issue
 ## Agents
 
 **Skill**:
-A folder of instructions (a `SKILL.md` and its reference files, in the Agent Skills format) that an AI agent loads to work with Rulelink. The MVP ships two: `rulelink-consult` (read the Rules before changing code, then annotate it) and `rulelink-retrodoc` (propose Rules from existing code). A Skill only runs `rulelink` commands, never reads the Source directly, and never approves a Rule. Installed by hand, from the `skills/` folder.
+A folder of instructions (a `SKILL.md` and its reference files, in the Agent Skills format) that an AI agent loads to work with Rulelink. The MVP ships two: `rulelink-consult` (read-only: the agent reads the Rules and Findings that apply to the code it works on) and `rulelink-bootstrap` (started by a person: propose the Rules of an existing codebase, then write the Annotations of the approved ones). A Skill only runs `rulelink` commands, never reads the Source directly, and never approves a Rule. Installed by hand, from the `skills/` folder.
 _Avoid_: Plugin, prompt, agent (for the instructions themselves)
 
 ## Adapters

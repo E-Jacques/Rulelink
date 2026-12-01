@@ -52,7 +52,7 @@ The terms used across this documentation, defined once.
 ## AI agents
 
 **Skill**
-: A folder of instructions that your AI agent loads to work with Rulelink. Rulelink has two: `rulelink-consult` and `rulelink-retrodoc`. See [Use Rulelink with an AI agent](../guides/use-rulelink-with-an-ai-agent.md).
+: A folder of instructions that your AI agent loads to work with Rulelink. Rulelink has two: `rulelink-consult` and `rulelink-bootstrap`. See [Use Rulelink with an AI agent](../guides/use-rulelink-with-an-ai-agent.md).
 
 ## Releases
 

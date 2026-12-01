@@ -1,11 +1,11 @@
 ---
 title: Use Rulelink with an AI agent
-description: Learn how to install the two Rulelink skills so your AI agent reads, cites and proposes Rules.
+description: Learn how to install the two Rulelink Skills so your AI agent reads your Rules and helps you build them.
 ---
 
 # Use Rulelink with an AI agent
 
-Rulelink has two Skills: folders of instructions that your AI agent loads. With them, your agent reads the Rules before it changes code, writes the Annotations, and proposes Rules for code that has none. A person still approves every Rule: the Skills tell the agent never to do it.
+Rulelink has two Skills: folders of instructions that your AI agent loads. `rulelink-consult` lets your agent read the Rules that apply to the code it works on. `rulelink-bootstrap` builds the Rules of an existing codebase with you, and links the code to them. A person still approves every Rule: the Skills tell the agent never to do it.
 
 ## Before you start
 
@@ -21,7 +21,7 @@ With `npx skills`:
 
 ```bash
 npx skills add E-Jacques/rulelink --skill rulelink-consult
-npx skills add E-Jacques/rulelink --skill rulelink-retrodoc
+npx skills add E-Jacques/rulelink --skill rulelink-bootstrap
 ```
 
 Name each Skill as shown. The Rulelink repository also holds instructions for the people who build Rulelink, which you do not want in your project.
@@ -30,43 +30,41 @@ With APM, one Skill at a time:
 
 ```bash
 apm install E-Jacques/rulelink/skills/rulelink-consult
-apm install E-Jacques/rulelink/skills/rulelink-retrodoc
+apm install E-Jacques/rulelink/skills/rulelink-bootstrap
 ```
 
-Without either tool, copy the folders `skills/rulelink-consult` and `skills/rulelink-retrodoc` of the [Rulelink repository](https://github.com/E-Jacques/rulelink) into the Skills folder of your agent, for example `.claude/skills/` for Claude Code or `.agents/skills/` for Codex.
+Without either tool, copy the folders `skills/rulelink-consult` and `skills/rulelink-bootstrap` of the [Rulelink repository](https://github.com/E-Jacques/rulelink) into the Skills folder of your agent, for example `.claude/skills/` for Claude Code or `.agents/skills/` for Codex.
 
 Commit the installed Skills, so everyone on the team, and every agent, uses the same ones.
 
-## Change code with `rulelink-consult`
+## Read the Rules with `rulelink-consult`
 
-Your agent loads `rulelink-consult` when it changes code in a project that has a `rulelink.toml`. It then:
+Your agent loads `rulelink-consult` when it works on code in a project that has a `rulelink.toml`. The Skill only reads: it changes neither your code nor your Rules. With it, the agent:
 
-1. Lists the Rules that the files it will change already cite, with [`rulelink context`](../cli/context.md).
-2. Searches for other Rules about the same topic, with [`rulelink rules search`](../cli/rules-search.md), and reads them with [`rulelink explain`](../cli/explain.md).
-3. Respects the `validated` Rules while it writes the code.
-4. Writes an Annotation above the code that implements or tests each Rule, and checks with [`rulelink where`](../cli/where.md) that Rulelink sees it.
-5. Runs [`rulelink check`](../cli/check.md) and fixes every error.
+- lists the Rules that the code it works on cites, with [`rulelink context`](../cli/context.md);
+- finds other Rules about the same topic, with [`rulelink rules search`](../cli/rules-search.md), and reads them with [`rulelink explain`](../cli/explain.md);
+- sees where a Rule is implemented, with [`rulelink where`](../cli/where.md), and what is broken, with [`rulelink check`](../cli/check.md).
 
-You do not need to name the Skill. Ask for the change as usual:
+You do not need to name the Skill. Ask as usual:
 
 ```text
 Cap the discount of B2B orders in src/billing/discount.rs.
 ```
 
-At the end, the agent lists the Rules it applied and the warnings that remain.
+The agent reads the Rules about discounts first, and keeps the `validated` ones true.
 
-## Propose Rules with `rulelink-retrodoc`
+## Build the Rules of an existing codebase with `rulelink-bootstrap`
 
-Use `rulelink-retrodoc` on code that has no Rules yet. Ask your agent, for example:
+Use `rulelink-bootstrap` once on code that has no Rules yet, a module at a time. Your agent never starts it on its own: you start it. In Claude Code, type:
 
 ```text
-Document the business rules of src/billing.
+/rulelink-bootstrap src/billing
 ```
 
 The agent then:
 
 1. Lists the Rules you already have, so it does not propose them again.
-2. Reads the code and writes the Rules it finds into `rulelink-proposals.json`, a [proposals file](../concepts/proposals-file.md) at the root of your project.
+2. Reads the code and writes one Rule per functional requirement it finds into `rulelink-proposals.json`, a [proposals file](../concepts/proposals-file.md) at the root of your project.
 3. Shows you the file and waits. Correct it, or ask the agent to.
 4. Runs [`rulelink import file`](../cli/import-file.md), first with `--dry-run`, then for real. Every Rule it creates is `proposed`. It then deletes the file.
 5. Gives you the commands to approve or reject each Rule, and waits.
@@ -77,7 +75,7 @@ Approve the Rules you agree with yourself:
 rulelink rules approve RULE-004
 ```
 
-Then tell the agent you are done. It writes the Annotations for the approved Rules and runs `rulelink check`.
+Then tell the agent you are done. It writes an Annotation, `@rule RULE-004`, in the documentation comment of each function that implements an approved Rule, or above the line that applies it, and runs `rulelink check`.
 
 ## Do and do not
 
