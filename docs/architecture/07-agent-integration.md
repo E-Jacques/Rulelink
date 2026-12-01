@@ -63,10 +63,10 @@ rulelink-consult/
 └── reference/
     ├── annotation.md     # @rule grammar, comment detection, proof with `where` (shared)
     ├── statuses.md       # what to do with each status, and its Finding (shared)
-    └── check-report.md   # `check --format json`, what to do per Finding, exit codes
+    └── check-report.md   # `check --format json`, what to do per Finding, exit codes (shared)
 ```
 
-`rulelink-retrodoc` has the same two shared files and `proposals-file.md` instead of `check-report.md`. The shared files are copied, not linked: each skill is installed on its own.
+`rulelink-retrodoc` has the same three files, plus `proposals-file.md`. The shared files are copied, not linked: each skill is installed on its own.
 
 `SKILL.md` of `rulelink-consult`, in short (the file is [`skills/rulelink-consult/SKILL.md`](../../skills/rulelink-consult/SKILL.md)):
 
@@ -197,7 +197,7 @@ Later (not in the MVP): `--query`, `--rules`, `--budget`, related Rules, Markdow
 
 | Channel      | Command for the team                                                                                                             |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `npx skills` | `npx skills add E-Jacques/rulelink` (the tool discovers the `skills/` folder; add `--skill rulelink-consult` for a single skill) |
+| `npx skills` | `npx skills add E-Jacques/rulelink --skill <name>`, one per skill: the tool may also discover the maintainer skills of `.agents/skills/` |
 | APM          | `apm install E-Jacques/rulelink/skills/<name>`, which adds it to `apm.yml`                                                       |
 | Rulelink     | `rulelink skills install` (picks one of the two automatically, or copies)                                                        |
 

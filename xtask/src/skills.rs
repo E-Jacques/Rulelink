@@ -140,25 +140,33 @@ fn relative(base: &Path, path: &Path) -> String {
         .join("/")
 }
 
-/// `SKILL.md` starts with a front matter naming the skill after its folder, with a description.
+/// `SKILL.md` starts with a front matter block naming the skill after its folder, with a
+/// non-empty description. Only the block between the first two `---` lines counts.
 fn check_front_matter(name: &str, skill: &Path, problems: &mut Vec<String>) {
     let Ok(text) = fs::read_to_string(skill) else {
         problems.push(format!("{name}: missing SKILL.md"));
         return;
     };
-    if !text.starts_with("---\n") {
+    let text = text.replace("\r\n", "\n");
+    let Some(block) = text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---").map(|(block, _)| block))
+    else {
         problems.push(format!("{name}: missing front matter"));
-    }
-    if !text.contains(&format!("name: {name}\n")) {
+        return;
+    };
+    let field = |key: &str| {
+        block
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+            .map(str::trim)
+    };
+    if field("name") != Some(name) {
         problems.push(format!(
             "{name}: front matter `name` must equal the folder name"
         ));
     }
-    let description = text
-        .lines()
-        .find_map(|line| line.strip_prefix("description:"))
-        .map(str::trim);
-    if description.is_none_or(str::is_empty) {
+    if field("description").is_none_or(str::is_empty) {
         problems.push(format!(
             "{name}: front matter `description` is missing or empty"
         ));
@@ -461,6 +469,14 @@ mod tests {
         let found = problems_of("chain", body);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("--changed"), "{found:?}");
+    }
+
+    #[test]
+    fn the_name_must_be_in_the_front_matter() {
+        let text = "---\nname: wrong\ndescription: Use it.\n---\n\nname: demo\n";
+        let root = tree("fmname", &[("demo/SKILL.md", text)]);
+        let found = check(&root, &commands(), &codes());
+        assert!(found.iter().any(|m| m.contains("`name`")), "{found:?}");
     }
 
     #[test]

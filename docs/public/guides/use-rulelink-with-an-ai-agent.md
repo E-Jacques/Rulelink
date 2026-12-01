@@ -20,10 +20,11 @@ Run one of these commands at the root of your project. Each one copies the Skill
 With `npx skills`:
 
 ```bash
-npx skills add E-Jacques/rulelink
+npx skills add E-Jacques/rulelink --skill rulelink-consult
+npx skills add E-Jacques/rulelink --skill rulelink-retrodoc
 ```
 
-To install one Skill only, add `--skill rulelink-consult` or `--skill rulelink-retrodoc`.
+Name each Skill as shown. The Rulelink repository also holds instructions for the people who build Rulelink, which you do not want in your project.
 
 With APM, one Skill at a time:
 

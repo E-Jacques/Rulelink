@@ -32,7 +32,7 @@
 | `scope`        |    no    | `covered` and `excluded`: lists of the cases the Rule covers and excludes.                             |
 | `origin`       |    no    | `kind` (required), `ref`, `url`: where the Rule comes from. Left out: `{"kind": "import"}`.            |
 
-These are the only keys. Any other key, at any level, makes the whole file invalid: keep evidence (file and line of the code you read) in the conversation, not in the file. Leave out a key you do not use; `null` is refused. Text must not be empty once trimmed, and a list must not hold the same value twice.
+A top-level `$schema`, and `id` or `status` in a proposal, are accepted and ignored. Any other key, at any level, makes the whole file invalid: keep evidence (file and line of the code you read) in the conversation, not in the file. Leave out a key you do not use; `null` is refused. Text must not be empty once trimmed, and a list must not hold the same value twice.
 
 What the import does with the file:
 

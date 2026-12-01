@@ -76,7 +76,7 @@ A malformed Annotation is ignored without any message. Done when every location 
 ## 7. Check
 
 ```bash
-rulelink check
+rulelink check --format json
 ```
 
-Fix every error you caused. Done when it exits with `0`, or every remaining error predates your work and you report it. Summarise the Rules imported, approved and annotated.
+Fix every error you caused. Meaning of each Finding and of each exit code: [reference/check-report.md](reference/check-report.md). The `RL005` warnings for Rules that stay `proposed` are expected. Done when it exits with `0`, or every remaining error predates your work and you report it. Summarise the Rules imported, approved and annotated.
