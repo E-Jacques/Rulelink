@@ -30,6 +30,18 @@ pub enum DraftError {
         /// Maximum length.
         max: usize,
     },
+    /// A text value holds a control character other than a line feed or a tab. Shown as a
+    /// code point, so the message never carries the character itself.
+    #[error(
+        "{field} holds the control character U+{:04X}: only line breaks and tabs are allowed",
+        u32::from(*found)
+    )]
+    ControlCharacter {
+        /// Name of the offending value.
+        field: &'static str,
+        /// The first control character found.
+        found: char,
+    },
     /// A list value appears twice.
     #[error("{field} lists `{value}` more than once")]
     Duplicate {

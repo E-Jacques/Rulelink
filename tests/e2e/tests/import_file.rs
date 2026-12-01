@@ -122,7 +122,11 @@ fn the_guide_previews_imports_and_reimports_without_duplicates() {
     let after_first = source(&repo);
     let again = import(&repo, &[]);
     assert_eq!(again.code, 0, "stderr: {}", again.stderr);
-    assert!(again.stdout.ends_with("0 created, 2 skipped\n"), "{}", again.stdout);
+    assert!(
+        again.stdout.ends_with("0 created, 2 skipped\n"),
+        "{}",
+        again.stdout
+    );
     assert_eq!(source(&repo), after_first);
     let list = repo.run(&["rules", "list", "--status", "proposed"]);
     assert_eq!(
@@ -201,9 +205,15 @@ fn identifiers_skip_retired_ones_and_follow_the_configured_prefix() {
         SOURCE,
         "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"retired\": [\n    \"BR-007\"\n  ],\n  \"rules\": []\n}\n",
     );
-    repo.write("proposals.json", &proposals(&[r#"{"title": "T", "statement": "S"}"#]));
+    repo.write(
+        "proposals.json",
+        &proposals(&[r#"{"title": "T", "statement": "S"}"#]),
+    );
     let run = import(&repo, &[]);
-    assert_eq!(run.stdout, "Created BR-008 (proposed): T\n1 created, 0 skipped\n");
+    assert_eq!(
+        run.stdout,
+        "Created BR-008 (proposed): T\n1 created, 0 skipped\n"
+    );
 }
 
 #[test]
@@ -256,7 +266,11 @@ fn a_windows_line_break_is_stored_as_a_line_feed() {
 fn refused(repo: &Repo, code: i32) -> String {
     let before = repo.read(SOURCE);
     let run = import(repo, &[]);
-    assert_eq!(run.code, code, "stdout: {}, stderr: {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.code, code,
+        "stdout: {}, stderr: {}",
+        run.stdout, run.stderr
+    );
     assert_eq!(run.stdout, "");
     assert_eq!(repo.read(SOURCE), before);
     run.stderr
@@ -357,7 +371,10 @@ fn a_file_over_2_mib_is_refused() {
 fn a_missing_file_and_a_directory_are_named() {
     let repo = initialised();
     let stderr = refused(&repo, 2);
-    assert!(stderr.contains("proposals.json") && stderr.contains("not found"), "{stderr}");
+    assert!(
+        stderr.contains("proposals.json") && stderr.contains("not found"),
+        "{stderr}"
+    );
     std::fs::create_dir(repo.path().join("proposals.json")).expect("mkdir");
     let stderr = refused(&repo, 2);
     assert!(stderr.contains("proposals.json"), "{stderr}");
@@ -367,7 +384,10 @@ fn a_missing_file_and_a_directory_are_named() {
 fn a_broken_rules_file_is_reported_with_exit_code_3_and_kept() {
     let repo = initialised();
     repo.write(SOURCE, "{ not json");
-    repo.write("proposals.json", &proposals(&[r#"{"title": "T", "statement": "S"}"#]));
+    repo.write(
+        "proposals.json",
+        &proposals(&[r#"{"title": "T", "statement": "S"}"#]),
+    );
     refused(&repo, 3);
     assert_eq!(repo.read(SOURCE).as_deref(), Some("{ not json"));
 }
@@ -378,7 +398,11 @@ fn without_init_the_command_explains_what_to_do() {
     repo.write("proposals.json", &proposals(&[]));
     let run = import(&repo, &[]);
     assert_eq!(run.code, 2);
-    assert!(run.stderr.contains("rulelink init"), "stderr: {}", run.stderr);
+    assert!(
+        run.stderr.contains("rulelink init"),
+        "stderr: {}",
+        run.stderr
+    );
 }
 
 #[test]
@@ -389,7 +413,14 @@ fn rules_add_refuses_control_characters_and_stores_windows_line_breaks_as_line_f
     assert_eq!(run.code, 2, "stderr: {}", run.stderr);
     assert!(run.stderr.contains("U+001B"), "{}", run.stderr);
     assert_eq!(source(&repo), before);
-    let run = repo.run(&["rules", "add", "--title", "T", "--statement", "One.\r\nTwo.\tThree."]);
+    let run = repo.run(&[
+        "rules",
+        "add",
+        "--title",
+        "T",
+        "--statement",
+        "One.\r\nTwo.\tThree.",
+    ]);
     assert_eq!(run.code, 0, "stderr: {}", run.stderr);
     assert!(source(&repo).contains("\"One.\\nTwo.\\tThree.\""));
 }

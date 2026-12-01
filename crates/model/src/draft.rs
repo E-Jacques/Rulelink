@@ -1,4 +1,4 @@
-use crate::{DraftError, Rule, RuleId, RuleStatus, Scope};
+use crate::{DraftError, Origin, Rule, RuleId, RuleStatus, Scope};
 
 /// Longest accepted title, in characters.
 pub const TITLE_MAX_CHARS: usize = 120;
@@ -23,6 +23,8 @@ pub struct RuleDraft {
     /// Related Rules, without duplicates. Whether they exist is for the
     /// [`RuleSet`](crate::RuleSet) to say.
     related: Vec<RuleId>,
+    /// Where the Rule comes from; `None` unless [`RuleDraft::with_origin`] gave one.
+    origin: Option<Origin>,
 }
 
 impl RuleDraft {
@@ -32,6 +34,7 @@ impl RuleDraft {
     ///
     /// # Errors
     /// [`DraftError::Empty`] for an empty title, statement, module or list item,
+    /// [`DraftError::ControlCharacter`] for a control character other than a line break or a tab,
     /// [`DraftError::TitleTooLong`] past [`TITLE_MAX_CHARS`], [`DraftError::Duplicate`] for a repeated
     /// list item or related Rule.
     pub fn new(
@@ -43,7 +46,7 @@ impl RuleDraft {
         excluded: &[String],
         related: &[RuleId],
     ) -> Result<Self, DraftError> {
-        let title = non_empty("title", title)?;
+        let title = stored_text("title", title)?;
         let len = title.chars().count();
         if len > TITLE_MAX_CHARS {
             return Err(DraftError::TitleTooLong {
@@ -53,13 +56,35 @@ impl RuleDraft {
         }
         Ok(Self {
             title,
-            statement: non_empty("statement", statement)?,
+            statement: stored_text("statement", statement)?,
             applications: unique_items("application", applications)?,
-            module: module.map(|m| non_empty("module", m)).transpose()?,
+            module: module.map(|m| stored_text("module", m)).transpose()?,
             covered: unique_items("covered case", covered)?,
             excluded: unique_items("excluded case", excluded)?,
             related: unique_ids("related Rule", related)?,
+            origin: None,
         })
+    }
+
+    /// Records where the Rule comes from. [`Origin::new`] has already checked it.
+    #[must_use]
+    pub fn with_origin(self, origin: Origin) -> Self {
+        Self {
+            origin: Some(origin),
+            ..self
+        }
+    }
+
+    /// The title, as it will be stored.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The statement, as it will be stored.
+    #[must_use]
+    pub fn statement(&self) -> &str {
+        &self.statement
     }
 
     /// The Rules this draft points at, to be checked against the Source before it is added.
@@ -81,15 +106,28 @@ impl RuleDraft {
             applications: self.applications,
             module: self.module,
             scope,
-            origin: None,
+            origin: self.origin,
             related: self.related,
             superseded_by: None,
         }
     }
 }
 
-fn non_empty(field: &'static str, raw: &str) -> Result<String, DraftError> {
-    let trimmed = raw.trim();
+/// The text a Rule stores for `raw`: Windows line breaks become line feeds, then it is
+/// trimmed. Every text value of a Rule goes through here, whatever command supplies it.
+///
+/// # Errors
+/// [`DraftError::ControlCharacter`] for a control character other than `\n` and `\t` (a
+/// lone `\r` included), [`DraftError::Empty`] if nothing is left after trimming.
+pub(crate) fn stored_text(field: &'static str, raw: &str) -> Result<String, DraftError> {
+    let text = raw.replace("\r\n", "\n");
+    if let Some(found) = text
+        .chars()
+        .find(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(DraftError::ControlCharacter { field, found });
+    }
+    let trimmed = text.trim();
     if trimmed.is_empty() {
         Err(DraftError::Empty { field })
     } else {
@@ -100,7 +138,7 @@ fn non_empty(field: &'static str, raw: &str) -> Result<String, DraftError> {
 fn unique_items(field: &'static str, raw: &[String]) -> Result<Vec<String>, DraftError> {
     let mut items: Vec<String> = Vec::with_capacity(raw.len());
     for item in raw {
-        let item = non_empty(field, item)?;
+        let item = stored_text(field, item)?;
         if items.contains(&item) {
             return Err(DraftError::Duplicate { field, value: item });
         }
@@ -195,6 +233,60 @@ mod tests {
         let rule = some.into_proposed(RuleId("RULE-001".into()));
         assert_eq!(rule.scope.map(|s| s.covered), Some(cases));
         assert_eq!(rule.status, RuleStatus::Proposed);
+    }
+
+    #[test]
+    fn control_characters_other_than_line_feed_and_tab_are_refused_naming_the_field() {
+        for (title, statement, field, found) in [
+            ("T\u{1b}[2J", "S", "title", '\u{1b}'),
+            ("T", "Bell \u{7}", "statement", '\u{7}'),
+            ("T", "Lone \r return", "statement", '\r'),
+            ("T", "C1 \u{85}", "statement", '\u{85}'),
+            ("T", "Delete \u{7f}", "statement", '\u{7f}'),
+        ] {
+            assert_eq!(
+                draft(title, statement),
+                Err(DraftError::ControlCharacter { field, found }),
+                "{statement:?}"
+            );
+        }
+        let in_list = vec!["a\u{0}".to_owned()];
+        assert_eq!(
+            RuleDraft::new("T", "S", &[], None, &in_list, &[], &[]),
+            Err(DraftError::ControlCharacter {
+                field: "covered case",
+                found: '\u{0}'
+            })
+        );
+        assert!(RuleDraft::new("T", "S", &[], Some("M\u{1}"), &[], &[], &[]).is_err());
+    }
+
+    #[test]
+    fn a_control_character_is_shown_as_its_code_point() {
+        let err = DraftError::ControlCharacter {
+            field: "title",
+            found: '\u{1b}',
+        };
+        assert_eq!(
+            err.to_string(),
+            "title holds the control character U+001B: only line breaks and tabs are allowed"
+        );
+    }
+
+    #[test]
+    fn line_feeds_and_tabs_are_kept_and_windows_line_breaks_become_line_feeds() {
+        let d = draft("T", "One\r\nTwo\tThree\nFour").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(d.statement, "One\nTwo\tThree\nFour");
+    }
+
+    #[test]
+    fn a_draft_has_no_origin_until_one_is_given() {
+        let plain = draft("T", "S").unwrap_or_else(|e| panic!("{e}"));
+        let id = RuleId("RULE-001".into());
+        assert_eq!(plain.clone().into_proposed(id.clone()).origin, None);
+        let origin = Origin::new("jira", Some("FAC-1"), None).unwrap_or_else(|e| panic!("{e}"));
+        let rule = plain.with_origin(origin.clone()).into_proposed(id);
+        assert_eq!(rule.origin, Some(origin));
     }
 
     #[test]

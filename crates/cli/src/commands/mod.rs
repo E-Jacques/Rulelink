@@ -13,6 +13,7 @@ mod citations;
 mod context;
 mod explain;
 mod format;
+mod import_file;
 mod init;
 mod rules_add;
 mod rules_format;
@@ -24,6 +25,7 @@ use crate::presenter::Presenter;
 use check::CheckArgs;
 use context::ContextArgs;
 use explain::ExplainArgs;
+use import_file::ImportFileArgs;
 use init::InitArgs;
 use rulelink_app::runtime::{
     AppContext, CancellationToken, Entrypoint, Outcome, ShutdownReason, TelemetryConfig, UsageError,
@@ -63,6 +65,19 @@ pub enum Command {
         #[command(subcommand)]
         action: RulesAction,
     },
+    /// Bring candidate Rules in from another place, as `proposed` Rules.
+    Import {
+        /// Where to read the candidate Rules from.
+        #[command(subcommand)]
+        action: ImportAction,
+    },
+}
+
+/// Subcommands of `import`.
+#[derive(Debug, Subcommand)]
+pub enum ImportAction {
+    /// Create a `proposed` Rule for each proposal of a JSON file whose statement is new.
+    File(ImportFileArgs),
 }
 
 /// Subcommands of `rules`.
@@ -177,6 +192,9 @@ async fn dispatch(
             context::run(&args, cancel, out).await.map(succeeded)
         }
         CliArgs::Run(Command::Rules { action }) => rules(action, cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Import {
+            action: ImportAction::File(args),
+        }) => import_file::run(&args, cancel, out).await.map(succeeded),
     }
 }
 

@@ -32,6 +32,31 @@ impl SearchText {
     }
 }
 
+/// What two statements share when they say the same thing: the same words, whatever their
+/// case, accents and spacing. `Every invoice has a number.` and `every  INVOICE has a
+/// number.` have the same key; punctuation still counts.
+///
+/// ```
+/// use rulelink_model::StatementKey;
+///
+/// assert_eq!(StatementKey::of("Énoncé  du devis"), StatementKey::of(" enonce du DEVIS"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StatementKey(String);
+
+impl StatementKey {
+    /// The key of `statement`.
+    #[must_use]
+    pub fn of(statement: &str) -> Self {
+        Self(
+            fold(statement)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    }
+}
+
 /// Lower case, with accents removed: `Énoncé` → `enonce`.
 fn fold(text: &str) -> String {
     // Lower-casing first: `İ` becomes `i` plus a combining dot, which stripping then removes.
@@ -89,6 +114,18 @@ mod tests {
     fn finds_a_substring_and_misses_other_text() {
         assert!(found("round", "VAT rounding"));
         assert!(!found("vat rounding", "VAT is rounded"));
+    }
+
+    #[test]
+    fn statements_differing_by_case_accents_and_spacing_have_one_key() {
+        assert_eq!(
+            StatementKey::of("Every invoice has a number."),
+            StatementKey::of("  every\tINVOICE  has\na númber. ")
+        );
+        assert_ne!(
+            StatementKey::of("Every invoice has a number."),
+            StatementKey::of("Every invoice has a number")
+        );
     }
 
     #[test]
