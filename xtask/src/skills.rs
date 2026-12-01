@@ -30,7 +30,11 @@ pub fn check(root: &Path, commands: &[Command], codes: &[String]) -> Vec<String>
     let mut problems = Vec::new();
     // Reference files by their path inside a skill, with the skill folder they come from.
     let mut shared: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
-    for skill in skill_folders(root) {
+    let folders = match skill_folders(root) {
+        Ok(folders) => folders,
+        Err(problem) => return vec![problem],
+    };
+    for skill in folders {
         let name = skill
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -39,18 +43,32 @@ pub fn check(root: &Path, commands: &[Command], codes: &[String]) -> Vec<String>
         let mut files = Vec::new();
         collect_markdown(&skill, &mut files);
         for file in files {
-            let Ok(text) = fs::read_to_string(&file) else {
-                continue;
-            };
             let shown = relative(root, &file);
+            let text = match fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(e) => {
+                    problems.push(format!("{shown}: cannot read it as UTF-8 text: {e}"));
+                    continue;
+                }
+            };
             check_text(&shown, &text, commands, codes, &mut problems);
             docs::check_links(root, &file, &mut problems);
+            check_links_stay_inside(&shown, &skill, &file, &text, &mut problems);
             let inside = relative(&skill, &file);
             if inside != "SKILL.md" {
                 shared.entry(inside).or_default().push((name.clone(), text));
             }
         }
     }
+    check_shared_copies(shared, &mut problems);
+    problems
+}
+
+/// A reference file at the same path in several skills must be the same text in each.
+fn check_shared_copies(
+    shared: BTreeMap<String, Vec<(String, String)>>,
+    problems: &mut Vec<String>,
+) {
     for (path, copies) in shared {
         if copies.windows(2).any(|pair| pair[0].1 != pair[1].1) {
             let skills: Vec<&str> = copies.iter().map(|(skill, _)| skill.as_str()).collect();
@@ -60,7 +78,6 @@ pub fn check(root: &Path, commands: &[Command], codes: &[String]) -> Vec<String>
             ));
         }
     }
-    problems
 }
 
 /// The Finding codes (`RL001`) a page lists, in order, each once.
@@ -84,17 +101,18 @@ fn code_tokens(text: &str) -> impl Iterator<Item = &str> {
         })
 }
 
-fn skill_folders(root: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(root) else {
-        return Vec::new();
-    };
+/// The skill folders under `root`. A missing or unreadable `root` is a problem: a lint that
+/// finds no skill must not pass.
+fn skill_folders(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = fs::read_dir(root)
+        .map_err(|e| format!("cannot read the skills folder {}: {e}", root.display()))?;
     let mut folders: Vec<PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
         .collect();
     folders.sort();
-    folders
+    Ok(folders)
 }
 
 fn collect_markdown(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -136,8 +154,14 @@ fn check_front_matter(name: &str, skill: &Path, problems: &mut Vec<String>) {
             "{name}: front matter `name` must equal the folder name"
         ));
     }
-    if !text.contains("\ndescription:") {
-        problems.push(format!("{name}: front matter `description` missing"));
+    let description = text
+        .lines()
+        .find_map(|line| line.strip_prefix("description:"))
+        .map(str::trim);
+    if description.is_none_or(str::is_empty) {
+        problems.push(format!(
+            "{name}: front matter `description` is missing or empty"
+        ));
     }
 }
 
@@ -180,8 +204,9 @@ fn invocations(text: &str) -> Vec<Vec<String>> {
         } else {
             line.split('`').skip(1).step_by(2).collect()
         };
-        for span in spans {
-            let mut words = span.split_whitespace();
+        // A shell line may chain commands: each one is checked on its own.
+        for command in spans.iter().flat_map(|span| span.split(['&', '|', ';'])) {
+            let mut words = command.split_whitespace();
             if words.next() == Some("rulelink") {
                 found.push(words.map(str::to_string).collect());
             }
@@ -220,6 +245,40 @@ fn check_invocation(words: &[String], commands: &[Command]) -> Option<String> {
         }
     }
     None
+}
+
+/// A skill is installed on its own, so a relative link must stay inside its folder.
+fn check_links_stay_inside(
+    shown: &str,
+    skill: &Path,
+    file: &Path,
+    text: &str,
+    problems: &mut Vec<String>,
+) {
+    let base = relative(skill, file.parent().unwrap_or(skill));
+    for target in text.lines().flat_map(docs::link_targets) {
+        if target.contains("://") || target.starts_with("mailto:") || target.starts_with('#') {
+            continue;
+        }
+        let path = target.split('#').next().unwrap_or(target);
+        let mut depth: usize = base.split('/').filter(|part| !part.is_empty()).count();
+        let mut leaves = path.starts_with('/');
+        for part in path.split('/') {
+            match part {
+                ".." => match depth.checked_sub(1) {
+                    Some(up) => depth = up,
+                    None => leaves = true,
+                },
+                "" | "." => {}
+                _ => depth += 1,
+            }
+        }
+        if leaves {
+            problems.push(format!(
+                "{shown}: link to `{target}` leaves the skill folder, which is installed on its own"
+            ));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -358,6 +417,60 @@ mod tests {
             found.iter().any(|m| m.contains("front matter")),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn a_missing_skills_folder_fails() {
+        let root = std::env::temp_dir().join(format!("xtask-skills-{}-none", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let found = check(&root, &commands(), &codes());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("cannot read"), "{found:?}");
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_fails() {
+        let root = tree("utf8", &[("demo/SKILL.md", SKILL)]);
+        fs::write(root.join("demo/notes.md"), [0xff, 0xfe, b'a']).expect("write the file");
+        let found = check(&root, &commands(), &codes());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("demo/notes.md"), "{found:?}");
+    }
+
+    #[test]
+    fn a_link_leaving_the_skill_fails() {
+        let other = SKILL.replace("demo", "other");
+        let root = tree(
+            "leave",
+            &[
+                (
+                    "demo/SKILL.md",
+                    &format!("{SKILL}See [it](../other/SKILL.md).\n"),
+                ),
+                ("other/SKILL.md", &other),
+            ],
+        );
+        let found = check(&root, &commands(), &codes());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("leaves the skill"), "{found:?}");
+    }
+
+    #[test]
+    fn chained_commands_are_each_checked() {
+        let body = "```bash\nrulelink import file p.json && rulelink check --format json\ncd app && rulelink check --changed\n```\n";
+        let found = problems_of("chain", body);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("--changed"), "{found:?}");
+    }
+
+    #[test]
+    fn an_empty_description_fails() {
+        let root = tree(
+            "emptydesc",
+            &[("demo/SKILL.md", "---\nname: demo\ndescription:\n---\n")],
+        );
+        let found = check(&root, &commands(), &codes());
+        assert!(found.iter().any(|m| m.contains("description")), "{found:?}");
     }
 
     #[test]

@@ -17,9 +17,9 @@ Run every `rulelink` command from the project root (the folder with `rulelink.to
    rulelink context src/billing/discount.rs src/billing/vat.rs --format json
    ```
 
-   Name only paths that exist: for a file you will create, name its folder instead. It returns only the Rules that Annotations cite, so code with no Annotation gives none.
+   Name only paths that exist: one missing path makes the whole command fail. For a file you will create, name the nearest folder that exists, or skip this step if there is none. It returns only the Rules that Annotations cite, so code with no Annotation gives none.
 
-2. Search for the other Rules on the same topic, with two or three keywords of the change, in the language the Rules are written in:
+2. Search for the other Rules on the same topic: run the search once per keyword, for two or three keywords of the change, in the language the Rules are written in. It takes one word or phrase and matches it as written, ignoring case and accents:
 
    ```bash
    rulelink rules search discount

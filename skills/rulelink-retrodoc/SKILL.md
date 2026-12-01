@@ -16,7 +16,7 @@ rulelink rules list
 rulelink rules search discount
 ```
 
-Search with the main nouns of the module. Done when you know which behaviours of the module already have a Rule, in any status: a `rejected` Rule was declined on purpose, so do not propose it again.
+Search once per main noun of the module: the search takes one word or phrase. Done when you know which behaviours of the module already have a Rule, in any status: a `rejected` Rule was declined on purpose, so do not propose it again.
 
 ## 2. Propose Rules
 

@@ -38,7 +38,7 @@ rulelink check --format json
 | `RL005`         | The code cites a `proposed` Rule.              | Report it. Only a person can approve the Rule.                                                        |
 | `RL009`         | The code cites a `rejected` or retired Rule.   | Remove the Annotation.                                                                                |
 | `RL003`, `RL100`, `RL101`, `RL102`, `RL103`, `RL105` | The rules file is broken or inconsistent. | Report it to the person. Do not edit the rules file. |
-| `RL106`         | The rules file is not in Canonical form.       | Run `rulelink rules format`.                                                                          |
+| `RL106`         | The rules file is not in Canonical form.       | Report it, and tell the person to run `rulelink rules format`.                                        |
 
 ## Exit codes
 
@@ -46,6 +46,6 @@ rulelink check --format json
 | ---- | -------------------------------------------------------------------- |
 | `0`  | No error. There may be warnings.                                     |
 | `1`  | At least one error Finding.                                          |
-| `2`  | The configuration is invalid. Report the message to the person.      |
+| `2`  | A value you passed, or the configuration, is invalid. Read the message: fix your command, or report a configuration problem to the person. |
 | `3`  | The rules file is missing or unreadable. Report it to the person.    |
 | `10` | Unexpected internal error. Report it to the person.                  |
