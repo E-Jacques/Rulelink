@@ -1,10 +1,30 @@
 <!-- Generated from docs/public/concepts/findings.md and docs/public/cli/check.md by `cargo xtask skills-lint --write`. Do not edit. -->
 
-# `rulelink check` report
+# `rulelink check --format json`
 
-Run `rulelink check --format json` from the project root. It checks the whole project. An `error` makes it fail; a `warning` does not. A later version may add codes: rely on `severity` and `message` for a code not listed here.
+## Findings about your code
 
-## Fields
+| Code | Name | What it means | Default level |
+| --- | --- | --- | --- |
+| `RL001` | `unknown-reference` | The code cites an Identifier that no Rule has. | `error` |
+| `RL002` | `obsolete-reference` | The code cites an `obsolete` Rule. | `warning` |
+| `RL004` | `orphan-rule` | A `validated` Rule is cited by no code. | `warning` |
+| `RL005` | `unvalidated-reference` | The code cites a Rule that is still `proposed`. | `warning` |
+| `RL009` | `retired-reference` | The code cites a `rejected` Rule, or a Retired identifier. | `error` |
+
+## Findings about the rules file
+
+| Code | Name | What it means | Default level |
+| --- | --- | --- | --- |
+| `RL003` | `duplicate-id` | Two or more Rules share an Identifier. | `error` |
+| `RL100` | `invalid-shape` | The file is valid JSON of the wrong shape. | `error` |
+| `RL101` | `invalid-identifier` | An Identifier does not follow the grammar. | `error` |
+| `RL102` | `reused-retired-id` | A `proposed` or `validated` Rule has an Identifier listed as retired. | `error` |
+| `RL103` | `unknown-related` | `related` names a Rule that is not in the file. | `warning` |
+| `RL105` | `empty-field` | A required field is empty or holds only spaces. | `error` |
+| `RL106` | `not-canonical` | The file is not in Canonical form. | `warning` |
+
+## JSON report
 
 | field | value |
 | --- | --- |
@@ -19,23 +39,6 @@ Run `rulelink check --format json` from the project root. It checks the whole pr
 | `findings[].line` | The line at fault in `file`, from 1. Optional: left out when no line is known. |
 | `totals.errors` | How many Findings are errors. |
 | `totals.warnings` | How many Findings are warnings. |
-
-## Findings
-
-| Code | Name | What it means | Default level |
-| --- | --- | --- | --- |
-| `RL001` | `unknown-reference` | The code cites an Identifier that no Rule has. | `error` |
-| `RL002` | `obsolete-reference` | The code cites an `obsolete` Rule. | `warning` |
-| `RL004` | `orphan-rule` | A `validated` Rule is cited by no code. | `warning` |
-| `RL005` | `unvalidated-reference` | The code cites a Rule that is still `proposed`. | `warning` |
-| `RL009` | `retired-reference` | The code cites a `rejected` Rule, or a Retired identifier. | `error` |
-| `RL003` | `duplicate-id` | Two or more Rules share an Identifier. | `error` |
-| `RL100` | `invalid-shape` | The file is valid JSON of the wrong shape. | `error` |
-| `RL101` | `invalid-identifier` | An Identifier does not follow the grammar. | `error` |
-| `RL102` | `reused-retired-id` | A `proposed` or `validated` Rule has an Identifier listed as retired. | `error` |
-| `RL103` | `unknown-related` | `related` names a Rule that is not in the file. | `warning` |
-| `RL105` | `empty-field` | A required field is empty or holds only spaces. | `error` |
-| `RL106` | `not-canonical` | The file is not in Canonical form. | `warning` |
 
 ## Exit codes
 
