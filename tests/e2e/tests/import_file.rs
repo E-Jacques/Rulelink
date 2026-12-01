@@ -140,7 +140,7 @@ fn the_concept_page_example_stores_every_field_and_defaults_the_origin() {
     let repo = initialised();
     let page = include_str!("../../../docs/public/concepts/proposals-file.md");
     let example = page
-        .split("```json\n")
+        .split("```json")
         .nth(1)
         .and_then(|rest| rest.split("```").next())
         .expect("the page has a JSON example");
