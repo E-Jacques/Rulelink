@@ -1,3 +1,5 @@
+use rulelink_model::DraftError;
+
 /// A text is not a proposals file Rulelink can import. Nothing of it is imported.
 #[derive(Debug, thiserror::Error)]
 pub enum ProposalsError {
@@ -26,5 +28,23 @@ pub struct InvalidProposal {
     /// Position of the proposal in the file, from 1.
     pub number: usize,
     /// What is wrong, naming the key or value at fault.
-    pub problem: String,
+    pub problem: ProposalProblem,
+}
+
+/// What is wrong with one proposal.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProposalProblem {
+    /// The proposal, its `scope` or its `origin` is not a JSON object.
+    #[error("{what} must be a JSON object")]
+    NotAnObject {
+        /// The value at fault: `a proposal`, `` `scope` `` or `` `origin` ``.
+        what: &'static str,
+    },
+    /// A key is unknown, missing, repeated, `null` or of the wrong type. The message is
+    /// serde's, without a position: it would count from the start of the proposal.
+    #[error("{0}")]
+    WrongShape(String),
+    /// A value is refused as `rulelink rules add` refuses it.
+    #[error(transparent)]
+    Draft(#[from] DraftError),
 }

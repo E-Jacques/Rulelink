@@ -8,6 +8,6 @@ mod error;
 mod proposals;
 mod reconcile;
 
-pub use error::{InvalidProposal, ProposalsError};
+pub use error::{InvalidProposal, ProposalProblem, ProposalsError};
 pub use proposals::{MAX_FILE_BYTES, Proposals};
 pub use reconcile::{Imported, Outcome, SameStatement, import};

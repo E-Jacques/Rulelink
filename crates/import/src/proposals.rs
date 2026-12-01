@@ -1,11 +1,11 @@
 //! The proposals file: `{"proposals": [{"title", "statement", ...}]}`.
 
-use rulelink_model::{Origin, RuleDraft};
+use rulelink_model::{DraftError, Origin, RuleDraft};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
-use crate::{InvalidProposal, ProposalsError};
+use crate::{InvalidProposal, ProposalProblem, ProposalsError};
 
 /// Largest proposals file accepted, in bytes (2 MiB).
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -131,36 +131,48 @@ impl Proposals {
 }
 
 /// The draft of one proposal, or what is wrong with it.
-fn draft(raw: &RawValue) -> Result<RuleDraft, String> {
-    let fields: ProposalFields<'_> = object(raw, "a proposal")?;
-    let scope = fields
-        .scope
-        .map(|raw| object::<ScopeFields>(raw, "`scope`"))
-        .transpose()?;
-    let (covered, excluded) = scope.map_or_else(Default::default, |s| (s.covered, s.excluded));
-    let origin = match fields.origin {
-        Some(raw) => {
-            let origin: OriginFields = object(raw, "`origin`")?;
-            Origin::new(
-                &origin.kind,
-                origin.reference.as_deref(),
-                origin.url.as_deref(),
-            )
-            .map_err(|e| e.to_string())?
-        }
-        None => Origin::new(DEFAULT_ORIGIN_KIND, None, None).map_err(|e| e.to_string())?,
-    };
-    let draft = RuleDraft::new(
-        &fields.title,
-        &fields.statement,
-        &fields.applications,
-        fields.module.as_deref(),
-        &covered,
-        &excluded,
-        &[],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(draft.with_origin(origin))
+fn draft(raw: &RawValue) -> Result<RuleDraft, ProposalProblem> {
+    object::<ProposalFields<'_>>(raw, "a proposal")?.try_into()
+}
+
+/// A proposal as written becomes a draft as `rulelink rules add` builds one; without
+/// `origin`, it comes from `{"kind": "import"}`.
+impl TryFrom<ProposalFields<'_>> for RuleDraft {
+    type Error = ProposalProblem;
+
+    fn try_from(fields: ProposalFields<'_>) -> Result<Self, Self::Error> {
+        let scope = fields
+            .scope
+            .map(|raw| object::<ScopeFields>(raw, "`scope`"))
+            .transpose()?;
+        let (covered, excluded) = scope.map_or_else(Default::default, |s| (s.covered, s.excluded));
+        let origin = match fields.origin {
+            Some(raw) => object::<OriginFields>(raw, "`origin`")?.try_into()?,
+            None => Origin::new(DEFAULT_ORIGIN_KIND, None, None)?,
+        };
+        let draft = Self::new(
+            &fields.title,
+            &fields.statement,
+            &fields.applications,
+            fields.module.as_deref(),
+            &covered,
+            &excluded,
+            &[],
+        )?;
+        Ok(draft.with_origin(origin))
+    }
+}
+
+impl TryFrom<OriginFields> for Origin {
+    type Error = DraftError;
+
+    fn try_from(fields: OriginFields) -> Result<Self, Self::Error> {
+        Self::new(
+            &fields.kind,
+            fields.reference.as_deref(),
+            fields.url.as_deref(),
+        )
+    }
 }
 
 /// An optional value that, when written, must not be `null`: a key is either left out or
@@ -174,11 +186,14 @@ where
 }
 
 /// Reads `raw`, which must be a JSON object: serde would read a struct from an array too.
-fn object<'a, T: Deserialize<'a>>(raw: &'a RawValue, what: &str) -> Result<T, String> {
+fn object<'a, T: Deserialize<'a>>(
+    raw: &'a RawValue,
+    what: &'static str,
+) -> Result<T, ProposalProblem> {
     if !is_object(raw.get()) {
-        return Err(format!("{what} must be a JSON object"));
+        return Err(ProposalProblem::NotAnObject { what });
     }
-    serde_json::from_str(raw.get()).map_err(|e| without_position(&e))
+    serde_json::from_str(raw.get()).map_err(|e| ProposalProblem::WrongShape(without_position(&e)))
 }
 
 fn is_object(json: &str) -> bool {
@@ -284,6 +299,27 @@ mod tests {
         );
         assert!(!found[1].contains("line"), "{found:?}");
         assert_eq!(found[2], "proposal 4: a proposal must be a JSON object");
+    }
+
+    #[test]
+    fn each_problem_keeps_its_cause() {
+        let Err(ProposalsError::Invalid(items)) = Proposals::parse(&file(
+            r#"{"title": "T", "statement": " "}, ["T", "S"], {"title": "T"}"#,
+        )) else {
+            panic!("expected invalid proposals");
+        };
+        let found: Vec<_> = items.into_iter().map(|i| (i.number, i.problem)).collect();
+        assert!(matches!(
+            found.as_slice(),
+            [
+                (
+                    1,
+                    ProposalProblem::Draft(DraftError::Empty { field: "statement" })
+                ),
+                (2, ProposalProblem::NotAnObject { what: "a proposal" }),
+                (3, ProposalProblem::WrongShape(_)),
+            ]
+        ));
     }
 
     #[test]
