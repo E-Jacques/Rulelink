@@ -279,7 +279,7 @@ fn check_links(docs_root: &Path, page: &Path, problems: &mut Vec<String>) {
 }
 
 /// The targets of the Markdown links `[text](target)` on one line.
-fn link_targets(line: &str) -> Vec<&str> {
+pub fn link_targets(line: &str) -> Vec<&str> {
     let mut targets = Vec::new();
     let mut rest = line;
     while let Some(start) = rest.find("](") {
@@ -305,7 +305,7 @@ pub fn run() -> Result<(), String> {
 }
 
 /// Walks `rulelink --help` down to the leaf commands.
-fn discover_commands() -> Result<Vec<Command>, String> {
+pub fn discover_commands() -> Result<Vec<Command>, String> {
     let mut leaves = Vec::new();
     let mut pending = vec![Vec::<String>::new()];
     while let Some(path) = pending.pop() {
