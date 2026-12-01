@@ -27,14 +27,220 @@ pub fn run() -> Result<(), String> {
 
 /// Returns one message per problem found in the skills under `root`.
 pub fn check(root: &Path, commands: &[Command], codes: &[String]) -> Vec<String> {
-    let _ = (root, commands, codes);
-    Vec::new()
+    let mut problems = Vec::new();
+    // Reference files by their path inside a skill, with the skill folder they come from.
+    let mut shared: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for skill in skill_folders(root) {
+        let name = skill
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        check_front_matter(&name, &skill.join("SKILL.md"), &mut problems);
+        let mut files = Vec::new();
+        collect_markdown(&skill, &mut files);
+        for file in files {
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let shown = relative(root, &file);
+            check_text(&shown, &text, commands, codes, &mut problems);
+            check_links(&shown, &file, &text, &mut problems);
+            let inside = relative(&skill, &file);
+            if inside != "SKILL.md" {
+                shared.entry(inside).or_default().push((name.clone(), text));
+            }
+        }
+    }
+    for (path, copies) in shared {
+        if copies.windows(2).any(|pair| pair[0].1 != pair[1].1) {
+            let skills: Vec<&str> = copies.iter().map(|(skill, _)| skill.as_str()).collect();
+            problems.push(format!(
+                "{path} differs between skills {}: keep every copy identical",
+                skills.join(", ")
+            ));
+        }
+    }
+    problems
 }
 
-/// The Finding codes (`RL001`) a page lists.
+/// The Finding codes (`RL001`) a page lists, in order, each once.
 fn finding_codes(text: &str) -> Vec<String> {
-    let _ = text;
-    Vec::new()
+    let mut codes: Vec<String> = Vec::new();
+    for code in code_tokens(text) {
+        if !codes.iter().any(|known| known == code) {
+            codes.push(code.to_string());
+        }
+    }
+    codes
+}
+
+/// The words of `text` that are a Finding code: `RL` then exactly three digits.
+fn code_tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| {
+        word.len() == 5
+            && word.starts_with("RL")
+            && word[2..].chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+fn skill_folders(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    folders.sort();
+    folders
+}
+
+fn collect_markdown(dir: &Path, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            collect_markdown(&path, files);
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            files.push(path);
+        }
+    }
+}
+
+/// `path` relative to `base`, `/`-separated, for messages and for matching shared copies.
+fn relative(base: &Path, path: &Path) -> String {
+    path.strip_prefix(base)
+        .unwrap_or(path)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// `SKILL.md` starts with a front matter naming the skill after its folder, with a description.
+fn check_front_matter(name: &str, skill: &Path, problems: &mut Vec<String>) {
+    let Ok(text) = fs::read_to_string(skill) else {
+        problems.push(format!("{name}: missing SKILL.md"));
+        return;
+    };
+    if !text.starts_with("---\n") {
+        problems.push(format!("{name}: missing front matter"));
+    }
+    if !text.contains(&format!("name: {name}\n")) {
+        problems.push(format!(
+            "{name}: front matter `name` must equal the folder name"
+        ));
+    }
+    if !text.contains("\ndescription:") {
+        problems.push(format!("{name}: front matter `description` missing"));
+    }
+}
+
+/// Checks the `rulelink` invocations and the Finding codes of one file.
+fn check_text(
+    shown: &str,
+    text: &str,
+    commands: &[Command],
+    codes: &[String],
+    problems: &mut Vec<String>,
+) {
+    for invocation in invocations(text) {
+        if let Some(problem) = check_invocation(&invocation, commands) {
+            problems.push(format!("{shown}: {problem}"));
+        }
+    }
+    let mut reported: Vec<&str> = Vec::new();
+    for code in code_tokens(text) {
+        if !codes.iter().any(|known| known == code) && !reported.contains(&code) {
+            reported.push(code);
+            problems.push(format!(
+                "{shown}: `{code}` is not a Finding of the public Findings page"
+            ));
+        }
+    }
+}
+
+/// The `rulelink …` command lines of a Markdown text: inline code spans outside fenced blocks,
+/// and the lines of fenced blocks. Each is returned as the words after `rulelink`.
+fn invocations(text: &str) -> Vec<Vec<String>> {
+    let mut found = Vec::new();
+    let mut in_fence = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        let spans: Vec<&str> = if in_fence {
+            vec![line.trim().trim_start_matches("$ ")]
+        } else {
+            line.split('`').skip(1).step_by(2).collect()
+        };
+        for span in spans {
+            let mut words = span.split_whitespace();
+            if words.next() == Some("rulelink") {
+                found.push(words.map(str::to_string).collect());
+            }
+        }
+    }
+    found
+}
+
+/// Why `rulelink <words>` is not something the binary accepts, if it is not.
+fn check_invocation(words: &[String], commands: &[Command]) -> Option<String> {
+    let typed = format!("rulelink {}", words.join(" "));
+    if matches!(
+        words.first().map(String::as_str),
+        Some("--version" | "-V" | "--help" | "-h")
+    ) {
+        return None;
+    }
+    let Some(command) = commands
+        .iter()
+        .filter(|command| words.starts_with(&command.path))
+        .max_by_key(|command| command.path.len())
+    else {
+        return Some(format!("`{typed}` is not a command of the CLI"));
+    };
+    for word in &words[command.path.len()..] {
+        let option = word.split('=').next().unwrap_or(word);
+        if option.starts_with("--")
+            && option != "--help"
+            && !command.options.iter().any(|known| known == option)
+        {
+            return Some(format!(
+                "`{typed}`: `rulelink {}` has no option `{option}`",
+                command.path.join(" ")
+            ));
+        }
+    }
+    None
+}
+
+/// Every relative link of a skill file points to a file that exists.
+fn check_links(shown: &str, file: &Path, text: &str, problems: &mut Vec<String>) {
+    let mut in_fence = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+        }
+        if in_fence {
+            continue;
+        }
+        for target in docs::link_targets(line) {
+            let path = target.split('#').next().unwrap_or(target);
+            if path.is_empty() || target.contains("://") || target.starts_with("mailto:") {
+                continue;
+            }
+            let base = file.parent().unwrap_or(Path::new("."));
+            if !base.join(path).exists() {
+                problems.push(format!("{shown}: broken link to `{target}`"));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
