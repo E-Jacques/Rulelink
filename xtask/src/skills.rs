@@ -12,12 +12,20 @@ use std::path::{Path, PathBuf};
 use crate::docs::{self, Command};
 
 /// Runs the lint on `skills/` against the commands of the real binary and the Finding codes of
-/// `docs/public/concepts/findings.md`.
-pub fn run() -> Result<(), String> {
+/// `docs/public/concepts/findings.md`. With `write`, first regenerates every
+/// `reference/check-report.md` from the public pages.
+pub fn run(write: bool) -> Result<(), String> {
+    let read =
+        |path: &str| fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"));
+    let findings = read("docs/public/concepts/findings.md")?;
+    let report = check_report(&findings, &read("docs/public/cli/check.md")?)?;
+    let root = Path::new("skills");
+    if write {
+        write_reports(root, &report)?;
+    }
     let commands = docs::discover_commands()?;
-    let findings = fs::read_to_string("docs/public/concepts/findings.md")
-        .map_err(|e| format!("cannot read the Findings page: {e}"))?;
-    let problems = check(Path::new("skills"), &commands, &finding_codes(&findings));
+    let mut problems = check(root, &commands, &finding_codes(&findings));
+    problems.extend(check_reports(root, &report));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -78,6 +86,124 @@ fn check_shared_copies(
             ));
         }
     }
+}
+
+/// Where `reference/check-report.md` comes from, said at its top and in problem messages.
+const REPORT_SOURCES: &str = "docs/public/concepts/findings.md and docs/public/cli/check.md";
+
+/// The text of every `reference/check-report.md`, built from the public pages that own each
+/// fact: the Findings page (codes, names, meanings, levels) and the `check` page (JSON fields,
+/// exit codes). A table that cannot be found is an error, never an empty section.
+fn check_report(findings_page: &str, check_page: &str) -> Result<String, String> {
+    let findings = table_rows(findings_page, 4);
+    if findings.is_empty() {
+        return Err(
+            "no Finding row found on the Findings page (docs/public/concepts/findings.md)".into(),
+        );
+    }
+    let fields = table_rows(&section(check_page, "JSON report")?, 2);
+    let exit_codes = table_rows(&section(check_page, "Exit codes")?, 2);
+    let mut report = format!(
+        "<!-- Generated from {REPORT_SOURCES} by `cargo xtask skills-lint --write`. Do not edit. -->\n\n\
+         # `rulelink check` report\n\n\
+         Run `rulelink check --format json` from the project root. It checks the whole project. \
+         An `error` makes it fail; a `warning` does not. A later version may add codes: rely on \
+         `severity` and `message` for a code not listed here.\n\n\
+         ## Fields\n\n| field | value |\n| --- | --- |\n"
+    );
+    for row in fields {
+        report.push_str(&row);
+    }
+    report.push_str(
+        "\n## Findings\n\n| Code | Name | What it means | Default level |\n| --- | --- | --- | --- |\n",
+    );
+    for row in findings {
+        report.push_str(&row);
+    }
+    report.push_str("\n## Exit codes\n\n| code | meaning |\n| --- | --- |\n");
+    for row in exit_codes {
+        report.push_str(&row);
+    }
+    Ok(report)
+}
+
+/// The text under the `## <heading>` of a page, up to the next `## ` heading.
+fn section(page: &str, heading: &str) -> Result<String, String> {
+    let start = page
+        .find(&format!("\n## {heading}\n"))
+        .ok_or_else(|| format!("no `## {heading}` section on docs/public/cli/check.md"))?;
+    let body = &page[start + heading.len() + 5..];
+    Ok(body[..body.find("\n## ").unwrap_or(body.len())].to_string())
+}
+
+/// The body rows of the Markdown tables of `text` whose first cell is code, such as
+/// `` | `RL001` | ``, cut to their first `cells` cells and ended by a line break.
+fn table_rows(text: &str, cells: usize) -> Vec<String> {
+    text.lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(|line| {
+            let kept: Vec<&str> = line
+                .trim_matches('|')
+                .split(" | ")
+                .map(str::trim)
+                .take(cells)
+                .collect();
+            format!("| {} |\n", without_link_targets(&kept.join(" | ")))
+        })
+        .collect()
+}
+
+/// `text` with each Markdown link `[label](target)` replaced by its label: a link of a public
+/// page does not resolve once copied into a skill.
+fn without_link_targets(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    // Find `](` first, then the `[` nearest before it: a `[` earlier on the line, as in
+    // `findings[]`, is not the start of the label.
+    while let Some(close) = rest.find("](") {
+        let Some(open) = rest[..close].rfind('[') else {
+            break;
+        };
+        let Some(end) = rest[close..].find(')').map(|i| close + i) else {
+            break;
+        };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..close]);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// One problem per skill whose `reference/check-report.md` is not `expected`.
+fn check_reports(root: &Path, expected: &str) -> Vec<String> {
+    let Ok(folders) = skill_folders(root) else {
+        return Vec::new(); // `check` already reports an unreadable root.
+    };
+    folders
+        .iter()
+        .map(|skill| skill.join("reference/check-report.md"))
+        .filter(|report| report.exists())
+        .filter(|report| fs::read_to_string(report).ok().as_deref() != Some(expected))
+        .map(|report| {
+            format!(
+                "{} is out of date with {REPORT_SOURCES}: run `cargo xtask skills-lint --write`",
+                relative(root, &report)
+            )
+        })
+        .collect()
+}
+
+/// Rewrites the `reference/check-report.md` of every skill that has one.
+fn write_reports(root: &Path, expected: &str) -> Result<(), String> {
+    for skill in skill_folders(root)? {
+        let report = skill.join("reference/check-report.md");
+        if report.exists() {
+            fs::write(&report, expected)
+                .map_err(|e| format!("cannot write {}: {e}", report.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// The Finding codes (`RL001`) a page lists, in order, each once.
@@ -487,6 +613,78 @@ mod tests {
         );
         let found = check(&root, &commands(), &codes());
         assert!(found.iter().any(|m| m.contains("description")), "{found:?}");
+    }
+
+    const FINDINGS: &str = "# Findings\n\n| Code | Name | What it means | Default level |\n| --- | --- | --- | --- |\n| `RL001` | `unknown-reference` | The code cites an unknown Identifier. | `error` |\n\nText.\n\n| Code | Name | What it means | Default level | How to fix it |\n| --- | --- | --- | --- | --- |\n| `RL106` | `not-canonical` | Not canonical. | `warning` | Run format. |\n";
+    const CHECK: &str = "# check\n\n## JSON report\n\n| field | value |\n| --- | --- |\n| `schema` | The version. |\n\n## Exit codes\n\n| code | meaning |\n| --- | --- |\n| `0` | No error. |\n| `1` | Errors. |\n\n## See also\n";
+
+    #[test]
+    fn the_report_lists_every_finding_field_and_exit_code() {
+        let report = check_report(FINDINGS, CHECK).expect("both pages have their tables");
+        for row in [
+            "| `RL001` | `unknown-reference` | The code cites an unknown Identifier. | `error` |",
+            "| `RL106` | `not-canonical` | Not canonical. | `warning` |",
+            "| `schema` | The version. |",
+            "| `1` | Errors. |",
+        ] {
+            assert!(report.contains(row), "missing {row} in:\n{report}");
+        }
+        assert!(
+            report.contains("cargo xtask skills-lint --write"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn the_report_keeps_link_text_without_its_target() {
+        let findings = FINDINGS.replace(
+            "The code cites an unknown Identifier.",
+            "See [the grammar](rule-format.md#identifier).",
+        );
+        let report = check_report(&findings, CHECK).expect("both pages have their tables");
+        assert!(report.contains("See the grammar."), "{report}");
+        assert!(!report.contains("rule-format.md"), "{report}");
+    }
+
+    #[test]
+    fn a_bracket_in_code_is_not_a_link() {
+        let text = "`findings[].name` | Its name, as used to [change its level](../x.md#a).";
+        assert_eq!(
+            without_link_targets(text),
+            "`findings[].name` | Its name, as used to change its level."
+        );
+    }
+
+    #[test]
+    fn the_report_needs_the_exit_codes_table() {
+        let check_page = CHECK.replace("## Exit codes", "## Codes");
+        let error = check_report(FINDINGS, &check_page).expect_err("no exit code table");
+        assert!(error.contains("Exit codes"), "{error}");
+    }
+
+    #[test]
+    fn the_report_needs_finding_rows() {
+        let error = check_report("# Findings\n", CHECK).expect_err("no Finding row");
+        assert!(error.contains("Findings"), "{error}");
+    }
+
+    #[test]
+    fn an_out_of_date_report_fails_until_rewritten() {
+        let root = tree(
+            "report",
+            &[
+                ("demo/SKILL.md", SKILL),
+                ("demo/reference/check-report.md", "old\n"),
+            ],
+        );
+        let found = check_reports(&root, "new\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("demo/reference/check-report.md") && found[0].contains("--write")
+        );
+        write_reports(&root, "new\n").expect("write the report");
+        let after = check_reports(&root, "new\n");
+        assert!(after.is_empty(), "{after:?}");
     }
 
     #[test]
