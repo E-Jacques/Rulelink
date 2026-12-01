@@ -56,4 +56,5 @@ Rulelink Cloud is coming soon.
 
 - Read the [Introduction](introduction.md) to see how Rulelink works.
 - Create your project files with [`rulelink init`](cli/init.md).
+- Give your AI agent the Rulelink Skills: see [Use Rulelink with an AI agent](guides/use-rulelink-with-an-ai-agent.md).
 - See what exists today and what is announced on the [Roadmap](roadmap.md).

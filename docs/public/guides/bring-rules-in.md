@@ -94,6 +94,7 @@ Reading other formats directly, for example from Jira or a CSV file, is announce
 ## Next steps
 
 - [Proposals file](../concepts/proposals-file.md)
+- [Use Rulelink with an AI agent](use-rulelink-with-an-ai-agent.md)
 - [Write a good Rule](write-a-good-rule.md)
 - [Manage a Rule's lifecycle](manage-a-rule-lifecycle.md)
 - [`rulelink import file`](../cli/import-file.md)

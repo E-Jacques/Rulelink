@@ -68,6 +68,12 @@ _Avoid_: Tag, link (as a noun for the comment)
 One result of `check`, with a severity, about a Rule, an Annotation or the Source.
 _Avoid_: Error, violation, issue
 
+## Agents
+
+**Skill**:
+A folder of instructions (a `SKILL.md` and its reference files, in the Agent Skills format) that an AI agent loads to work with Rulelink. The MVP ships two: `rulelink-consult` (read the Rules before changing code, then annotate it) and `rulelink-retrodoc` (propose Rules from existing code). A Skill only runs `rulelink` commands, never reads the Source directly, and never approves a Rule. Installed by hand, from the `skills/` folder.
+_Avoid_: Plugin, prompt, agent (for the instructions themselves)
+
 ## Adapters
 
 **Storage adapter**:
