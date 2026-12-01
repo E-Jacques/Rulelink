@@ -44,7 +44,7 @@ pub fn check(root: &Path, commands: &[Command], codes: &[String]) -> Vec<String>
             };
             let shown = relative(root, &file);
             check_text(&shown, &text, commands, codes, &mut problems);
-            check_links(&shown, &file, &text, &mut problems);
+            docs::check_links(root, &file, &mut problems);
             let inside = relative(&skill, &file);
             if inside != "SKILL.md" {
                 shared.entry(inside).or_default().push((name.clone(), text));
@@ -220,29 +220,6 @@ fn check_invocation(words: &[String], commands: &[Command]) -> Option<String> {
         }
     }
     None
-}
-
-/// Every relative link of a skill file points to a file that exists.
-fn check_links(shown: &str, file: &Path, text: &str, problems: &mut Vec<String>) {
-    let mut in_fence = false;
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-        }
-        if in_fence {
-            continue;
-        }
-        for target in docs::link_targets(line) {
-            let path = target.split('#').next().unwrap_or(target);
-            if path.is_empty() || target.contains("://") || target.starts_with("mailto:") {
-                continue;
-            }
-            let base = file.parent().unwrap_or(Path::new("."));
-            if !base.join(path).exists() {
-                problems.push(format!("{shown}: broken link to `{target}`"));
-            }
-        }
-    }
 }
 
 #[cfg(test)]

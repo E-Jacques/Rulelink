@@ -240,8 +240,9 @@ fn heading_slugs(text: &str) -> Vec<String> {
     slugs
 }
 
-/// Every relative link of a page must point to a file that exists.
-fn check_links(docs_root: &Path, page: &Path, problems: &mut Vec<String>) {
+/// Every relative link of a page must point to a file that exists, and an anchor to a heading
+/// of it. Problems name the page relative to `docs_root`.
+pub fn check_links(docs_root: &Path, page: &Path, problems: &mut Vec<String>) {
     let Ok(text) = fs::read_to_string(page) else {
         return;
     };
