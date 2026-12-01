@@ -76,11 +76,12 @@ fn finding_codes(text: &str) -> Vec<String> {
 
 /// The words of `text` that are a Finding code: `RL` then exactly three digits.
 fn code_tokens(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| {
-        word.len() == 5
-            && word.starts_with("RL")
-            && word[2..].chars().all(|c| c.is_ascii_digit())
-    })
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| {
+            word.len() == 5
+                && word.starts_with("RL")
+                && word[2..].chars().all(|c| c.is_ascii_digit())
+        })
 }
 
 fn skill_folders(root: &Path) -> Vec<PathBuf> {
@@ -376,12 +377,18 @@ mod tests {
     fn the_front_matter_is_still_checked() {
         let root = tree("front", &[("demo/SKILL.md", "# demo\n")]);
         let found = check(&root, &commands(), &codes());
-        assert!(found.iter().any(|m| m.contains("front matter")), "{found:?}");
+        assert!(
+            found.iter().any(|m| m.contains("front matter")),
+            "{found:?}"
+        );
     }
 
     #[test]
     fn the_findings_page_gives_its_codes() {
         let page = "| `RL001` | `unknown-reference` |\n| `RL106` | `not-canonical` |\nSee RL1000 nowhere.\n";
-        assert_eq!(finding_codes(page), vec!["RL001".to_string(), "RL106".to_string()]);
+        assert_eq!(
+            finding_codes(page),
+            vec!["RL001".to_string(), "RL106".to_string()]
+        );
     }
 }
