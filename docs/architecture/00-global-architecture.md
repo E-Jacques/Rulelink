@@ -281,11 +281,9 @@ sequenceDiagram
     AG->>SK: loads the skill (trigger: business code)
     SK->>CLI: rulelink context src/billing --format json
     CLI-->>AG: Rules cited in src/billing + their locations
-    AG->>AG: implements according to the rules
     AG->>CLI: rulelink rules search discount, then rulelink explain RULE-042
-    AG->>AG: writes // @rule RULE-042 above the code
-    AG->>CLI: rulelink where RULE-042 (the new location is listed)
-    AG->>CLI: rulelink check --format json
+    AG->>AG: implements, keeping the validated Rules true
+    AG->>CLI: rulelink check --format json (read-only)
     CLI-->>AG: findings (e.g. RULE-051 cited but only proposed)
     AG-->>Dev: summary + rules applied + warnings
 ```
@@ -296,7 +294,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor Dev as Domain expert / developer
-    participant AG as Agent + rulelink-retrodoc skill
+    participant AG as Agent + rulelink-bootstrap skill (started by the human)
     participant CLI as rulelink CLI
     participant SRC as rules.json
 

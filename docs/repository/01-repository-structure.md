@@ -108,7 +108,7 @@ rulelink/
 ├── sdks/
 │   ├── python/                 # V1, external adapter helpers
 │   └── typescript/             # V1, external adapter helpers, pnpm package
-├── skills/                     # Agent Skills: rulelink-consult, rulelink-retrodoc, ...
+├── skills/                     # Agent Skills: rulelink-consult, rulelink-bootstrap, ...
 ├── ci/
 │   ├── github-action/          # action.yml, mirrored to its own repository
 │   └── gitlab-component/       # templates/, mirrored to a GitLab project

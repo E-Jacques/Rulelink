@@ -89,7 +89,7 @@ The technical format and its JSON keys are specified in [architecture/01](../arc
 | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Initialise | `rulelink init` creates the configuration and installs the skills                                                         |
 | Bootstrap  | The retro-documentation skill proposes rules with their locations; a human validates, then the skill adds the annotations |
-| Develop    | The consultation skill gives the agent the relevant rules and asks it to annotate its code                                |
+| Develop    | The consultation skill gives the agent the relevant rules, read-only, before it changes code                              |
 | Check      | `rulelink check` runs on every pull request                                                                               |
 | Understand | `rulelink explain RULE-042` shows a rule and its locations; `rulelink where RULE-042` lists only the locations            |
 
