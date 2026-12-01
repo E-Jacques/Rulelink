@@ -192,9 +192,10 @@ fn invocations(text: &str) -> Vec<Vec<String>> {
 /// Why `rulelink <words>` is not something the binary accepts, if it is not.
 fn check_invocation(words: &[String], commands: &[Command]) -> Option<String> {
     let typed = format!("rulelink {}", words.join(" "));
+    // `rulelink` alone names the tool in prose; it is not an invocation.
     if matches!(
         words.first().map(String::as_str),
-        Some("--version" | "-V" | "--help" | "-h")
+        None | Some("--version" | "-V" | "--help" | "-h")
     ) {
         return None;
     }
@@ -290,6 +291,12 @@ mod tests {
     fn real_commands_and_options_pass() {
         let body = "Run `rulelink context src/a.rs --format json`, then `rulelink where RULE-1`.\n\n```bash\nrulelink import file rulelink-proposals.json --dry-run\nrulelink --version\n```\n\nCite `RL005` if needed.\n";
         let found = problems_of("ok", body);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn the_tool_name_alone_passes() {
+        let found = problems_of("name", "Read Rules only through `rulelink`.\n");
         assert!(found.is_empty(), "{found:?}");
     }
 
