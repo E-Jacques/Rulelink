@@ -3,9 +3,13 @@
 //! Lexical and language-agnostic: an Annotation is `@rule` followed by Identifiers, on a line
 //! that has a comment opener before it. No syntax tree, no enclosing symbol.
 
+mod context;
+
 use std::collections::HashMap;
 
 use rulelink_model::RuleId;
+
+pub use context::{Cited, ContextReportV1, cited_rules};
 
 /// The tag that introduces an Annotation.
 const TAG: &str = "@rule";

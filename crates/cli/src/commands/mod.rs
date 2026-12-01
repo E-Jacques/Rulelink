@@ -10,7 +10,9 @@ use clap::{Parser, Subcommand};
 
 mod check;
 mod citations;
+mod context;
 mod explain;
+mod format;
 mod init;
 mod rules_add;
 mod rules_format;
@@ -20,6 +22,7 @@ mod where_cmd;
 
 use crate::presenter::Presenter;
 use check::CheckArgs;
+use context::ContextArgs;
 use explain::ExplainArgs;
 use init::InitArgs;
 use rulelink_app::runtime::{
@@ -52,6 +55,8 @@ pub enum Command {
     Where(WhereArgs),
     /// Show a Rule with every field it stores and the code locations that cite it.
     Explain(ExplainArgs),
+    /// List the Rules that the code in some files or directories cites, with their text.
+    Context(ContextArgs),
     /// Create, inspect and change Rules.
     Rules {
         /// What to do with Rules.
@@ -167,6 +172,9 @@ async fn dispatch(
         }
         CliArgs::Run(Command::Explain(args)) => {
             explain::run(&args, cancel, out).await.map(succeeded)
+        }
+        CliArgs::Run(Command::Context(args)) => {
+            context::run(&args, cancel, out).await.map(succeeded)
         }
         CliArgs::Run(Command::Rules { action }) => rules(action, cancel, out).await.map(succeeded),
     }

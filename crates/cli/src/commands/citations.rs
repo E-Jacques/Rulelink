@@ -1,16 +1,20 @@
-//! What `where` and `explain` both say about the code citing an Identifier.
+//! What `where`, `explain` and `context` say about the code citing an Identifier.
 
-use rulelink_app::{Location, RuleId, Standing};
+use rulelink_app::{Location, Rule, RuleId, Standing};
 
 /// Why the Identifier is not in use any more, if it is retired.
 pub(super) fn retirement(id: &RuleId, standing: &Standing) -> Option<String> {
-    if !standing.is_retired() {
-        return None;
+    match standing {
+        Standing::Stored(rule) => retired_rule(rule),
+        Standing::RetiredWithoutRule => Some(format!("{id} is retired")),
     }
-    Some(match standing {
-        Standing::Stored(rule) => format!("{id} is {}: its Identifier is retired", rule.status),
-        Standing::RetiredWithoutRule => format!("{id} is retired"),
-    })
+}
+
+/// Why the Identifier of `rule` is not in use any more, if its status retires it.
+pub(super) fn retired_rule(rule: &Rule) -> Option<String> {
+    rule.status
+        .retires_identifier()
+        .then(|| format!("{} is {}: its Identifier is retired", rule.id, rule.status))
 }
 
 /// Said in place of the locations of a Rule no Annotation cites.

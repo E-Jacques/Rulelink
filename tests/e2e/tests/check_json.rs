@@ -59,24 +59,9 @@ fn every_code() -> Repo {
     repo
 }
 
-/// The published schema, refusing in addition every field it does not declare: the contract
-/// lets a later version add fields, this one must not print any by accident.
+/// The published schema, refusing every field it does not declare.
 fn closed_schema() -> Value {
-    fn close(node: &mut Value) {
-        match node {
-            Value::Object(map) => {
-                if map.contains_key("properties") {
-                    map.insert("additionalProperties".into(), Value::Bool(false));
-                }
-                map.values_mut().for_each(close);
-            }
-            Value::Array(items) => items.iter_mut().for_each(close),
-            _ => {}
-        }
-    }
-    let mut schema = published_schema();
-    close(&mut schema);
-    schema
+    rulelink_e2e::closed(published_schema())
 }
 
 fn published_schema() -> Value {

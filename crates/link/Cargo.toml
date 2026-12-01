@@ -8,9 +8,18 @@ license.workspace = true
 repository.workspace = true
 readme = "README.md"
 
+[features]
+default = []
+schema = ["dep:schemars", "rulelink-model/schema"]
+
 [lints]
 workspace = true
 
 [dependencies]
 thiserror.workspace = true
 rulelink-model.workspace = true
+serde.workspace = true
+schemars = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -898,6 +898,9 @@ name = "rulelink-link"
 version = "0.1.0"
 dependencies = [
  "rulelink-model",
+ "schemars",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -1365,6 +1368,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "rulelink-check",
+ "rulelink-link",
  "rulelink-model",
  "schemars",
  "serde",
