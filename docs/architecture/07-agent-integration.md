@@ -201,7 +201,7 @@ Later (not in the MVP): `--query`, `--rules`, `--budget`, related Rules, Markdow
 | APM          | `apm install E-Jacques/rulelink/skills/<name>`, which adds it to `apm.yml`                                                       |
 | Rulelink     | `rulelink skills install` (picks one of the two automatically, or copies)                                                        |
 
-Skills are versioned with the monorepo tags aligned on the CLI (`v0.3.0`), so package managers can pin a version. Exact path syntax for both tools is to be verified at implementation time; a dedicated mirror repository remains the fallback ([repository/01](../repository/01-repository-structure.md), section 10).
+Skills are versioned with the monorepo tags aligned on the CLI (`v0.3.0`), so package managers can pin a version. Checked for #22 (2026-12-01) with `npx skills add <rulelink checkout> --skill rulelink-consult -a claude-code -y`: the tool finds the two Rulelink skills and the nine maintainer skills of `.agents/skills/`, and with `--skill` copies only the named one, unchanged, into `.claude/skills/rulelink-consult/`, writing nothing else. The GitHub form and APM were not run. A dedicated mirror repository remains the fallback if the maintainer skills ever get in the way ([repository/01](../repository/01-repository-structure.md), section 10).
 
 ## 7. Interactions
 
