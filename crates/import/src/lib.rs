@@ -9,5 +9,5 @@ mod proposals;
 mod reconcile;
 
 pub use error::{InvalidProposal, ProposalsError};
-pub use proposals::{DEFAULT_ORIGIN_KIND, MAX_FILE_BYTES, Proposals};
+pub use proposals::{MAX_FILE_BYTES, Proposals};
 pub use reconcile::{Imported, Outcome, SameStatement, import};

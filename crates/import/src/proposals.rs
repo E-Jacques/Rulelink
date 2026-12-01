@@ -11,7 +11,7 @@ use crate::{InvalidProposal, ProposalsError};
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// `origin.kind` of a proposal that names no origin.
-pub const DEFAULT_ORIGIN_KIND: &str = "import";
+const DEFAULT_ORIGIN_KIND: &str = "import";
 
 /// The proposals of a file, every one valid and with an origin, in file order.
 ///
