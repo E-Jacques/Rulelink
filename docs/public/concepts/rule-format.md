@@ -9,7 +9,7 @@ What a Rule is, and how it is named. For the commands that create and change Rul
 
 ## Identifier
 
-Every Rule has an Identifier, allocated by `rulelink rules add` (`RULE-001`, `RULE-002`, …). It is permanent: it is never changed, reassigned or reused, even after the Rule is rejected or obsolete.
+Every Rule has an Identifier, allocated by `rulelink rules add` or `rulelink import file` (`RULE-001`, `RULE-002`, …). It is permanent: it is never changed, reassigned or reused, even after the Rule is rejected or obsolete.
 
 An Identifier is:
 

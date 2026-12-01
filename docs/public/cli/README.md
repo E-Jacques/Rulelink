@@ -16,6 +16,7 @@ One page per `rulelink` command.
 - [`rulelink rules reject`](rules-reject.md)
 - [`rulelink rules obsolete`](rules-obsolete.md)
 - [`rulelink rules format`](rules-format.md)
+- [`rulelink import file`](import-file.md)
 - [`rulelink where`](where.md)
 - [`rulelink explain`](explain.md)
 - [`rulelink context`](context.md)

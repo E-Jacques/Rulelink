@@ -10,33 +10,60 @@ You may already have business rules in a spreadsheet, a document or another tool
 ## Before you start
 
 - Run `rulelink init` at the root of your project. See [`rulelink init`](../cli/init.md).
-- Export your existing rules to a text file with one rule per line. Put a tab between the title and the statement.
+- Have your existing rules at hand, each with a title and a statement.
 
-Here is an example, saved as `rules-to-import.tsv`:
+## Write a proposals file
 
-```text
-Invoice has a number	Every invoice has a number.
-Discount is capped	A discount must not be above 30 percent.
+Rulelink reads one format: a [proposals file](../concepts/proposals-file.md). Convert your rules into it, by hand, with a script, or by asking your AI agent. Save it as `proposals.json`:
+
+```json
+{
+  "proposals": [
+    {
+      "title": "Invoice has a number",
+      "statement": "Every invoice has a number.",
+      "origin": { "kind": "jira", "ref": "FAC-12" }
+    },
+    {
+      "title": "Discount is capped",
+      "statement": "A discount must not be above 30 percent."
+    }
+  ]
+}
 ```
 
-## Add each line as a Rule
+Treat the text you bring in as untrusted. It is a list of candidates, not a list of Rules. Do not copy the numbers of the other tool as Identifiers: Rulelink allocates them. Keep the other tool's reference in `origin` instead.
 
-Treat the text you bring in as untrusted. It is a list of candidates, not a list of Rules. Rulelink does not read the file for you today, so you add each line with `rulelink rules add`. This shell loop does it for a Unix shell:
+## Preview the import
+
+See what would happen, without changing anything:
 
 ```bash
-while IFS=$'\t' read -r title statement; do
-  rulelink rules add --title "$title" --statement "$statement"
-done < rules-to-import.tsv
+rulelink import file proposals.json --dry-run
 ```
-
-Each line becomes one Rule with a new Identifier:
 
 ```text
-Created RULE-001 (proposed)
-Created RULE-002 (proposed)
+Would create RULE-001 (proposed): Invoice has a number
+Would create RULE-002 (proposed): Discount is capped
+2 to create, 0 to skip
+Nothing was changed (dry run).
 ```
 
-The Identifiers come from Rulelink. Do not reuse the numbers of the other tool.
+If the file is invalid, the command lists every proposal at fault and changes nothing. Fix them and run it again.
+
+## Import the proposals
+
+```bash
+rulelink import file proposals.json
+```
+
+```text
+Created RULE-001 (proposed): Invoice has a number
+Created RULE-002 (proposed): Discount is capped
+2 created, 0 skipped
+```
+
+Running the same import again creates nothing: a proposal whose statement is already in the Source is skipped. Rejected Rules count too, so a rule a person declined is not proposed again.
 
 ## Review the proposed Rules
 
@@ -51,7 +78,7 @@ RULE-001  proposed   Invoice has a number
 RULE-002  proposed   Discount is capped
 ```
 
-Read each one. A good Rule states one criterion. If a line holds two criteria, reject it and add two new Rules. See [Write a good Rule](write-a-good-rule.md).
+Read each one. A good Rule states one criterion. If a proposal holds two criteria, reject it and add two new Rules. See [Write a good Rule](write-a-good-rule.md).
 
 Then approve or reject each Rule. See [Manage a Rule's lifecycle](manage-a-rule-lifecycle.md).
 
@@ -62,11 +89,12 @@ rulelink rules reject RULE-001
 
 ## What is not available yet
 
-Other imports, for example from Jira, are announced. They are not available in this version. The [Roadmap](../roadmap.md) lists what comes next.
+Reading other formats directly, for example from Jira or a CSV file, is announced. It is not available in this version. The [Roadmap](../roadmap.md) lists what comes next.
 
 ## Next steps
 
+- [Proposals file](../concepts/proposals-file.md)
 - [Write a good Rule](write-a-good-rule.md)
 - [Manage a Rule's lifecycle](manage-a-rule-lifecycle.md)
-- [`rulelink rules add`](../cli/rules-add.md)
+- [`rulelink import file`](../cli/import-file.md)
 - [`rulelink rules list`](../cli/rules-list.md)

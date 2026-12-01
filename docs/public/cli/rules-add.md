@@ -26,7 +26,7 @@ rulelink rules add --title "Line-level VAT rounding" --statement "VAT is rounded
 | `--excluded`  | Adds a case the Rule explicitly excludes. Repeat it for several.                                | `--excluded "Non-EU export invoices"`    |
 | `--related`   | Records the Identifier of a related Rule. It must exist. Repeat it for several.                 | `--related RULE-001`                     |
 
-Values can be written in any language. The command stops without changing anything if a value is empty, repeated, or the title is too long, or if a `--related` Identifier does not exist.
+Values can be written in any language. They may hold line breaks and tabs, but no other control character; a Windows line break (`\r\n`) is stored as `\n`. The command stops without changing anything if a value is empty, repeated or holds a control character, if the title is too long, or if a `--related` Identifier does not exist.
 
 ## Exit codes
 
@@ -41,3 +41,4 @@ Values can be written in any language. The command stops without changing anythi
 
 - [`rulelink rules approve`](rules-approve.md)
 - [`rulelink rules list`](rules-list.md)
+- [`rulelink import file`](import-file.md), to create several Rules from a file
