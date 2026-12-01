@@ -62,7 +62,7 @@ Public contracts are versioned independently of the binary, because they evolve 
 | Rule file format                                                                                              | Integer (`"format": 1`)                      | Bumped only on breaking change                                                         | JSON Schema in `schemas/`                                                                          |
 | External adapter protocol                                                                                     | `major.minor` (`1.0`)                        | Negotiated at `initialize` ([architecture/02](../architecture/02-sources-of-truth.md)) | JSON Schema                                                                                        |
 | JSON output schemas                                                                                           | `name/vN`                                    | One version per breaking change                                                        | JSON Schema                                                                                        |
-| Skills                                                                                                        | Tag aligned on the binary's minor (`v0.3.0`) | Declare a minimum binary version                                                       | Monorepo tag, optional mirror                                                                      |
+| Skills                                                                                                        | Tag aligned on the binary's minor (`v0.3.0`) | Use only commands the binary of the same tag ships (`skills-lint`)                     | Monorepo tag, optional mirror                                                                      |
 | VS Code extension                                                                                             | SemVer, own version                          | Bundles a pinned binary version                                                        | VS Code Marketplace, Open VSX                                                                      |
 | GitHub Action (V2)                                                                                            | Major tag `v1`, plus `v1.x.y`                | Independent                                                                            | Mirror repository                                                                                  |
 
@@ -121,7 +121,7 @@ sequenceDiagram
 | JSON outputs              | Stable within a schema version; a new version is opt-in (`--format json --schema-version 2`) for one minor release before becoming the default |
 | MSRV                      | Latest stable Rust minus two minor versions; raising it is a minor change, noted in the changelog                                              |
 | Support                   | Fixes on the latest minor; security fixes back-ported to the previous minor                                                                    |
-| Skills                    | A skill refuses to run below its declared minimum binary version ([architecture/07](../architecture/07-agent-integration.md))                  |
+| Skills                    | A skill uses only commands of the binary with the same tag; it runs no version check ([architecture/07](../architecture/07-agent-integration.md))  |
 
 ### 4.6 Supply-chain security
 
@@ -159,7 +159,7 @@ Example `rulelink version --json`:
 | ------------------------------------- | --------------------------------------------------------------------------------------------- | ------- |
 | `cargo xtask schemas`                 | Regenerates `schemas/` from the Rust types                                                    | MVP     |
 | `cargo xtask arch`                    | Checks the dependency rules ([Repository structure](01-repository-structure.md), section 6.2) | MVP     |
-| `cargo xtask skills-lint`             | Validates skill front matter, links and minimum versions                                      | MVP     |
+| `cargo xtask skills-lint`             | Validates skill front matter and links, and that skills use only shipped commands and Findings | MVP     |
 | `cargo xtask release-check`           | Verifies that format, protocol and schema versions in `version --json` match `schemas/`       | MVP     |
 | `cargo xtask mirror <action\|gitlab>` | Prepares the mirror repository content (used by CI)                                           | V2      |
 
