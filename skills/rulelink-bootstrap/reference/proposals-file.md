@@ -40,8 +40,4 @@ What the import does with the file:
 - A proposal whose statement is already a Rule's, in any status, `rejected` included, is skipped. So is one that repeats an earlier proposal. Statements are compared ignoring case, accents and extra spaces.
 - If one proposal is invalid, nothing is created, and the error lists every invalid proposal by its number (from 1). Fix them and run again.
 
-## A good proposal
-
-- One criterion per Rule. Two criteria are two proposals.
-- The statement says what the business expects, not how the code does it: "A discount must not be above 30 percent of the order total", not "`apply_discount` calls `min(rate, 0.3)`".
-- Use `scope` for the cases the code treats differently.
+What to put in each field, and how fine a Rule is: [rule-structure.md](rule-structure.md).

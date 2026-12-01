@@ -1,60 +1,74 @@
-# Annotation grammar
+# Annotations
 
-An Annotation links code to a Rule. You write it yourself, as a comment, directly above the code that implements or tests the Rule: a function, a block, a test.
+An Annotation links code to a Rule. It is a comment that holds `@rule` and the Identifier, and nothing else: the Rule text lives in the Source, never in the code.
 
 ```rust
 // @rule RULE-042
-// @rule RULE-042, RULE-043
-// @rule RULE-042 -- rounding applied before the sum
 ```
 
-```python
-# @rule RULE-017
-```
+Several Rules in one comment are separated by commas: `@rule RULE-042, RULE-043`.
 
-```sql
--- @rule RULE-101
-```
+## Where to write it
 
-```html
-<!-- @rule RULE-205 -->
-```
+Follow this order for each approved Rule, at every place the evidence of its proposal points to:
+
+1. **In the documentation comment of a function** whose body defines and implements the Rule, or a set of Rules.
+2. **Otherwise, directly above the line** that applies the Rule.
 
 ```java
 /**
- * @rule RULE-042
+ * Computes the discount of an order.
+ * @rule RULE-042, RULE-043
  */
+Money discount(Order order) {
+    // @rule RULE-044
+    if (order.isStaff()) return Money.ZERO;
+    ...
+}
 ```
 
-## Grammar
+```rust
+/// Computes the discount of an order.
+/// @rule RULE-042, RULE-043
+fn discount(order: &Order) -> Money {
+    // @rule RULE-044
+    if order.is_staff() { return Money::ZERO; }
+    ...
+}
+```
 
-- `@rule`, inside a comment, then one space. `@rules` is not an Annotation.
-- Then one or more Identifiers, separated by spaces or commas. An Identifier is an upper-case prefix (`RULE` unless the project chose another), one hyphen, then upper-case letters, digits or `_`: `RULE-042`, `BR-7`.
-- The list stops at the first token that is not an Identifier, so a note after `--`, or a closing `*/` or `-->`, is fine. A trailing `.`, `:`, `;`, `)`, `]`, `"` or `'` on an Identifier is ignored.
+A Python docstring (`"""…"""`) is a string, not a comment: Rulelink does not see an Annotation inside it. In Python, write the function's Annotation as a `#` comment on the line above `def`:
+
+```python
+# @rule RULE-042, RULE-043
+def discount(order):
+    # @rule RULE-044
+    if order.is_staff:
+        return 0
+```
+
+Tests that check a Rule cite it the same way.
 
 ## What counts as a comment
 
-The scan reads one line at a time. `@rule` is in a comment when the text before it on the same line has:
+The scan reads one line at a time. `@rule`, followed by a space, is in a comment when the text before it on the same line has:
 
 - `//`, `#`, `--`, `/*` or `<!--` anywhere before it;
-- `;` or `%` as the first non-blank character of the line (Lisp, ini, assembly, TeX, Matlab);
+- `;` or `%` as the first non-blank character of the line;
 - or the line starts with `*`, as inside a block comment.
 
-So in a multi-line block comment, put the Annotation on a line that starts with `*`, or on the opening line.
+In a multi-line block comment, put the Annotation on a line that starts with `*`.
 
-## Check each Annotation
+## Prove each one
 
-A malformed Annotation is ignored silently: no command reports it. After writing one, run:
+A malformed Annotation is ignored silently. After writing one, run:
 
 ```bash
 rulelink where RULE-042
 ```
 
-The file and line you just annotated must be in the output. If they are not, fix the comment and run it again.
+The file and line you annotated must be listed. If not, fix the comment and run it again.
 
 ## Which Identifiers to cite
 
-- Cite only Identifiers that `rulelink explain <ID>` shows as a Rule. Every other one is an error in `rulelink check`.
-- Cite `validated` Rules. Citing a `proposed` one gives a warning, an `obsolete` one a warning, a `rejected` one an error. See `statuses.md`.
-- One Rule can be cited in many places, tests included, and one comment can cite several Rules.
-- An Identifier is permanent. Copy it exactly as `rulelink` prints it.
+Only `validated` Rules, copied exactly as `rulelink` prints them. A `proposed` Rule waits for its review; see `statuses.md`.
