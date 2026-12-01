@@ -26,6 +26,14 @@ pub enum Imported {
     Skipped(SameStatement),
 }
 
+impl Outcome {
+    /// Whether the proposal became a new Rule.
+    #[must_use]
+    pub fn is_created(&self) -> bool {
+        matches!(self.result, Imported::Created(_))
+    }
+}
+
 /// Where a skipped proposal's statement is already found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SameStatement {

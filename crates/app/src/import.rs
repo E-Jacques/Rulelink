@@ -26,10 +26,7 @@ pub async fn file(project: &Workspace, path: &Path, dry_run: bool) -> Result<Vec
     let prefix = project.id_prefix()?;
     let mut rule_set = read_source(project).await?;
     let outcomes = rulelink_import::import(&mut rule_set, prefix, proposals)?;
-    let created = outcomes
-        .iter()
-        .any(|o| matches!(o.result, Imported::Created(_)));
-    if created && !dry_run {
+    if !dry_run && outcomes.iter().any(Outcome::is_created) {
         project.source().write_ruleset(&rule_set).await?;
     }
     Ok(outcomes)

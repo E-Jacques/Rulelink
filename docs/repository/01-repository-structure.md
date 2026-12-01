@@ -169,7 +169,7 @@ flowchart BT
     registry --> model
     link --> model
     check --> registry & link
-    import --> registry & sdk
+    import --> model
     publish --> registry & link & sdk
     sdk --> model
     ajson & ascan & ajira & aext --> sdk

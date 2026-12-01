@@ -30,10 +30,7 @@ pub(super) async fn run(
     for outcome in &outcomes {
         out.log(line(outcome, args.dry_run))?;
     }
-    let created = outcomes
-        .iter()
-        .filter(|o| matches!(o.result, Imported::Created(_)))
-        .count();
+    let created = outcomes.iter().filter(|o| o.is_created()).count();
     let skipped = outcomes.len() - created;
     if args.dry_run {
         out.log(format_args!("{created} to create, {skipped} to skip"))?;

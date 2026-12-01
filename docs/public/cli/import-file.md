@@ -66,12 +66,12 @@ A file is refused when it is larger than 2 MiB, is not UTF-8 JSON, or does not f
 
 ## Exit codes
 
-| code | meaning                                                                                                                |
-| ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The import ran. Some proposals may have been skipped.                                                                  |
-| `2`  | The proposals file is missing, unreadable, too large or invalid, or the configuration is invalid. Nothing was changed. |
-| `3`  | The rules file is missing, unreadable or invalid, or cannot be written. Nothing was changed.                           |
-| `10` | Unexpected internal error.                                                                                             |
+| code | meaning                                                                                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The import ran. Some proposals may have been skipped.                                                                           |
+| `2`  | The proposals file is missing, not readable by you, too large or invalid, or the configuration is invalid. Nothing was changed. |
+| `3`  | The rules file is missing, unreadable or invalid, cannot be written, or has no Identifier left. Nothing was changed.            |
+| `10` | Unexpected internal error.                                                                                                      |
 
 ## See also
 
