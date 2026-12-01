@@ -60,7 +60,7 @@ Values follow the same checks as [`rulelink rules add`](../cli/rules-add.md):
 - A list must not hold the same value twice.
 - Text may hold line breaks and tabs, but no other control character. A Windows line break (`\r\n`) is stored as `\n`.
 
-Any other key, at any level, makes the file invalid, and so does a value of the wrong type, such as a number for `title` or a list for `scope`.
+Leave out a key you do not use: `null` is not accepted in its place. Any other key, at any level, makes the file invalid, and so does a value of the wrong type, such as a number for `title` or a list for `scope`.
 
 ## Statements already known
 

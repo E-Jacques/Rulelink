@@ -54,7 +54,7 @@ With `--dry-run`, the lines start with `Would create` and `Would skip`, and the 
 
 ## When the file is refused
 
-The file is the whole unit: if one proposal is invalid, nothing is created and the rules file is not changed. The error lists every invalid proposal by its number in the file (from 1) and says why, for example:
+The file is the whole unit: if one proposal is invalid, nothing is created and the rules file is not changed. The error lists every invalid proposal by its number in the file (from 1) and says why, up to 50 of them, then counts the rest. For example:
 
 ```text
 rulelink: invalid input: proposals.json was not imported, nothing was changed:

@@ -16,27 +16,27 @@
 
 **Invariants**
 
-- An import only creates `proposed` rules. It never modifies a `validated` or `obsolete` rule, except with `--update-validated`, which reverts them to `proposed`.
+- An import only creates `proposed` rules. In the MVP it never modifies an existing rule. From V1, it never modifies a `validated` or `obsolete` rule, except with `--update-validated`, which reverts them to `proposed`.
 - An import never writes back to the originating tool.
-- The origin is always filled in (`origin.kind`, `origin.ref`, `origin.url`).
+- The origin is always filled in (`origin.kind`, `origin.ref`, `origin.url`). A proposals file item without one gets `{"kind": "import"}`.
 
 ## 2. Release frame
 
-| Feature                                                                                                                           | MVP | V1  | V2  |
-| --------------------------------------------------------------------------------------------------------------------------------- | :-: | :-: | :-: |
-| Import of a JSON proposals file (format from 01, or a list of drafts)                                                             |  ●  |     |     |
-| Preview (`--dry-run`) and interactive confirmation                                                                                |  ●  |     |     |
-| Reconciliation by identifier and by title similarity                                                                              |  ●  |     |     |
-| Candidates matching a `rejected` rule: skipped, listed in the preview as "previously rejected", overridable with an explicit flag |  ●  |     |     |
-| Jira Cloud (REST v3, ADF) and Data Center (REST v2, wiki markup) import                                                           |     |  ●  |     |
-| Configurable regex extraction, several rules per issue                                                                            |     |  ●  |     |
-| Mapping of Jira fields to application, module, labels                                                                             |     |  ●  |     |
-| CSV import with column mapping                                                                                                    |     |  ●  |     |
-| GitHub Issues and GitLab Issues import                                                                                            |     |  ●  |     |
-| Incremental cursor                                                                                                                |     |  ●  |     |
-| Import through an external adapter                                                                                                |     |  ●  |     |
-| Scheduled CI import that opens a PR                                                                                               |     |     |  ●  |
-| Import from a specification through the generation skill (07)                                                                     |     |     |  ●  |
+| Feature                                                                                                       | MVP | V1  | V2  |
+| ------------------------------------------------------------------------------------------------------------- | :-: | :-: | :-: |
+| Import of a JSON proposals file (format in section 4.8)                                                       |  ●  |     |     |
+| Preview (`--dry-run`); no confirmation prompt                                                                 |  ●  |     |     |
+| Duplicates skipped by statement (case, accents and spaces ignored)                                            |  ●  |     |     |
+| Candidates whose statement is that of a `rejected` rule: skipped like any duplicate, with no flag to override |  ●  |     |     |
+| Jira Cloud (REST v3, ADF) and Data Center (REST v2, wiki markup) import                                       |     |  ●  |     |
+| Configurable regex extraction, several rules per issue                                                        |     |  ●  |     |
+| Mapping of Jira fields to application, module, labels                                                         |     |  ●  |     |
+| CSV import with column mapping                                                                                |     |  ●  |     |
+| GitHub Issues and GitLab Issues import                                                                        |     |  ●  |     |
+| Incremental cursor                                                                                            |     |  ●  |     |
+| Import through an external adapter                                                                            |     |  ●  |     |
+| Scheduled CI import that opens a PR                                                                           |     |     |  ●  |
+| Import from a specification through the generation skill (07)                                                 |     |     |  ●  |
 
 ## 3. Technical constraints
 
@@ -209,6 +209,8 @@ scope.covered  = "customfield_10231"         # custom field, if the team has one
 
 ### 4.6 Reconciliation — merge **Strategy**
 
+> **MVP.** Reconciliation is by statement only: a candidate whose statement is that of any rule of the Source (`rejected` included) or of an earlier candidate is skipped and reported. Statements compare ignoring case, accents and whitespace runs (`StatementKey` in `rulelink-model`). There is no identifier match, no title similarity, no `--merge` policy and no confirmation. The design below is V1.
+
 ```mermaid
 flowchart TD
     D["Draft"] --> Q1{"identifier already present?"}
@@ -247,28 +249,30 @@ The command goes through the bus (09), and therefore through its middleware: sou
 
 ### 4.8 Proposals file format (MVP)
 
-This is the format produced by the retro-documentation skill and accepted by `import file`.
+This is the format produced by the retro-documentation skill and accepted by `import file`. The public description is `docs/public/concepts/proposals-file.md`.
 
 ```json
 {
-  "$schema": "https://rulelink.dev/schemas/proposals/v1.json",
+  "$schema": "https://example.com/any-schema.json",
   "proposals": [
     {
-      "id": null,
       "title": "Discount capped at 30% of the pre-tax total",
       "statement": "The cumulative discount on an order cannot exceed 30% of the total excluding tax.",
       "module": "Discounts",
-      "origin": { "kind": "retrodoc", "ref": "src/orders/discount.py:58" },
-      "evidence": [ { "path": "src/orders/discount.py", "line": 58 } ],
-      "confidence": "high"
+      "applications": ["shop"],
+      "scope": { "covered": ["B2B orders"], "excluded": ["Staff orders"] },
+      "origin": { "kind": "retrodoc", "ref": "src/orders/discount.py:58" }
     }
   ]
 }
 ```
 
-- `id: null`: the identifier is allocated by the registry (01).
-- `evidence`: the locations from which the rule was inferred. The skill annotates them once the rule is validated.
-- `confidence` is kept in `extensions.x-retrodoc` to measure the brief's criterion (at least 50% accepted without rewriting).
+- `title` and `statement` are required; values are checked as by `rules add` (trimmed, not blank, no duplicates in a list, title at most 120 characters, no control character but `\n` and `\t`, `\r\n` stored as `\n`).
+- `id` and `status` are accepted with any value and ignored: the registry allocates the identifier (01) and the rule is `proposed`.
+- A top-level `$schema` is accepted and ignored. Any other key, at any level, is refused, `evidence` and `confidence` included: the evidence of a retro-documented rule stays in the conversation or the agent's notes (#22).
+- One invalid item refuses the whole file; every invalid item is reported. The file is at most 2 MiB, UTF-8 without a byte order mark.
+- Each item, `scope` and `origin` is parsed from its own raw JSON text after checking that it is an object: serde would read a struct from an array by position, and `serde_json::Value` keeps only the last of two duplicate keys.
+- The MVP has no adapter for it: `rulelink-app` reads the file, `rulelink-import` parses it (`Proposals::parse`) and reconciles it (`import`). The `RuleImporter` role trait (02) is designed with the first configurable importer (V1).
 
 ## 5. API and entry points
 
@@ -276,14 +280,14 @@ This is the format produced by the retro-documentation skill and accepted by `im
 
 | Command                       | Specific options                                                                                                     | Release |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------- |
-| `rulelink import file <FILE>` | `--origin <KIND>`                                                                                                    | MVP     |
+| `rulelink import file <FILE>` | `--dry-run` only in the MVP                                                                                          | MVP     |
 | `rulelink import jira`        | `--jql <JQL>`, `--project <KEY>`, `--since <DATE\|cursor>`, `--edition auto\|cloud\|datacenter`, `--pattern <REGEX>` | V1      |
 | `rulelink import csv <FILE>`  | `--map <COLUMN>=<FIELD>...`, `--delimiter`, `--encoding`                                                             | V1      |
 | `rulelink import github`      | `--repo <OWNER/NAME>`, `--label <L>`, `--state open\|closed\|all`                                                    | V1      |
 | `rulelink import gitlab`      | `--project <ID\|PATH>`, `--label <L>`, `--state`                                                                     | V1      |
 | `rulelink import <external>`  | `--query <JSON>`                                                                                                     | V1      |
 
-Common options: `--dry-run`, `--yes`, `--merge skip|update|replace`, `--allow-similar`, `--update-validated`, `--limit <N>`, `--format human|json`.
+Common options from V1: `--dry-run`, `--yes`, `--merge skip|update|replace`, `--allow-similar`, `--update-validated`, `--limit <N>`, `--format human|json`.
 
 Example preview:
 

@@ -35,21 +35,52 @@ pub async fn file(project: &Workspace, path: &Path, dry_run: bool) -> Result<Vec
     Ok(outcomes)
 }
 
+/// Most invalid proposals listed in one error; the rest are counted. A 2 MiB file can hold
+/// hundreds of thousands of them.
+const LISTED_INVALID: usize = 50;
+
 /// Reads and checks the proposals file. Every failure names it.
 fn read_proposals(path: &Path) -> Result<Proposals, Error> {
-    let refused = |reason: &dyn Display| Error::Input(format!("{}: {reason}", not_imported(path)));
+    let text = read_bounded(path)?;
+    Proposals::parse(&text).map_err(|err| match err {
+        ProposalsError::Invalid(items) => {
+            let mut lines: Vec<String> = items
+                .iter()
+                .take(LISTED_INVALID)
+                .map(|item| format!("\n  {item}"))
+                .collect();
+            if let Some(more) = items.len().checked_sub(LISTED_INVALID).filter(|n| *n > 0) {
+                lines.push(format!("\n  and {more} more invalid proposal(s)"));
+            }
+            Error::Input(format!("{}:{}", not_imported(path), lines.concat()))
+        }
+        ProposalsError::ByteOrderMark
+        | ProposalsError::NotAnObject
+        | ProposalsError::Malformed(_)
+        | ProposalsError::WrongShape(_) => refused(path, &err),
+    })
+}
+
+/// The text of the file, at most [`MAX_FILE_BYTES`] long.
+fn read_bounded(path: &Path) -> Result<String, Error> {
     let too_large = || {
-        refused(&format_args!(
-            "the file is larger than 2 MiB ({MAX_FILE_BYTES} bytes)"
-        ))
+        let mib = MAX_FILE_BYTES / (1024 * 1024);
+        refused(
+            path,
+            &format_args!("the file is larger than {mib} MiB ({MAX_FILE_BYTES} bytes)"),
+        )
     };
+    // A file the user named but cannot open is their input; any other failure is not.
     let unreadable = |err: std::io::Error| match err.kind() {
-        std::io::ErrorKind::NotFound => refused(&"the file was not found"),
-        _ => refused(&format_args!("the file cannot be read: {err}")),
+        std::io::ErrorKind::NotFound => refused(path, &"the file was not found"),
+        std::io::ErrorKind::PermissionDenied => {
+            refused(path, &"the file cannot be read: permission denied")
+        }
+        _ => Error::Internal(format!("cannot read {}: {err}", path.display())),
     };
     let metadata = std::fs::metadata(path).map_err(unreadable)?;
     if metadata.is_dir() {
-        return Err(refused(&"it is a directory, not a file"));
+        return Err(refused(path, &"it is a directory, not a file"));
     }
     if metadata.len() > MAX_FILE_BYTES {
         return Err(too_large());
@@ -62,16 +93,11 @@ fn read_proposals(path: &Path) -> Result<Proposals, Error> {
     if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_FILE_BYTES) {
         return Err(too_large());
     }
-    let text = String::from_utf8(bytes).map_err(|_| refused(&"the file is not UTF-8 text"))?;
-    Proposals::parse(&text).map_err(|err| match err {
-        ProposalsError::Invalid(items) => {
-            let lines: Vec<String> = items.iter().map(|item| format!("\n  {item}")).collect();
-            Error::Input(format!("{}:{}", not_imported(path), lines.concat()))
-        }
-        ProposalsError::ByteOrderMark | ProposalsError::NotAnObject | ProposalsError::Json(_) => {
-            refused(&err)
-        }
-    })
+    String::from_utf8(bytes).map_err(|_| refused(path, &"the file is not UTF-8 text"))
+}
+
+fn refused(path: &Path, reason: &dyn Display) -> Error {
+    Error::Input(format!("{}: {reason}", not_imported(path)))
 }
 
 fn not_imported(path: &Path) -> String {

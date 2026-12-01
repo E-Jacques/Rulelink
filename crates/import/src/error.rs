@@ -7,10 +7,13 @@ pub enum ProposalsError {
     /// The text is not a JSON object.
     #[error("the file must be a JSON object with a `proposals` list")]
     NotAnObject,
-    /// The JSON is malformed, or its top level is not `{"proposals": [...]}` (with an
-    /// optional `$schema`). The message gives the line and column.
+    /// The text is not JSON. The message gives the line and column.
     #[error("{0}")]
-    Json(serde_json::Error),
+    Malformed(serde_json::Error),
+    /// The JSON is not `{"proposals": [...]}` (with an optional `$schema`). The message gives
+    /// the line and column.
+    #[error("{0}")]
+    WrongShape(serde_json::Error),
     /// At least one proposal is invalid: each one is listed, in file order.
     #[error("{} invalid proposal(s)", .0.len())]
     Invalid(Vec<InvalidProposal>),

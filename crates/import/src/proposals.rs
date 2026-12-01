@@ -36,13 +36,13 @@ struct FileFields<'a> {
 struct ProposalFields<'a> {
     title: String,
     statement: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present")]
     module: Option<String>,
     #[serde(default)]
     applications: Vec<String>,
-    #[serde(default, borrow)]
+    #[serde(default, borrow, deserialize_with = "present")]
     scope: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[serde(default, borrow, deserialize_with = "present")]
     origin: Option<&'a RawValue>,
     #[serde(rename = "id", default)]
     _id: IgnoredAny,
@@ -63,9 +63,9 @@ struct ScopeFields {
 #[serde(deny_unknown_fields)]
 struct OriginFields {
     kind: String,
-    #[serde(rename = "ref", default)]
+    #[serde(rename = "ref", default, deserialize_with = "present")]
     reference: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present")]
     url: Option<String>,
 }
 
@@ -92,7 +92,13 @@ impl Proposals {
         if !is_object(text) {
             return Err(ProposalsError::NotAnObject);
         }
-        let file: FileFields<'_> = serde_json::from_str(text).map_err(ProposalsError::Json)?;
+        let file: FileFields<'_> = serde_json::from_str(text).map_err(|err| {
+            if err.is_data() {
+                ProposalsError::WrongShape(err)
+            } else {
+                ProposalsError::Malformed(err)
+            }
+        })?;
         let mut drafts = Vec::with_capacity(file.proposals.len());
         let mut invalid = Vec::new();
         for (index, raw) in file.proposals.into_iter().enumerate() {
@@ -142,11 +148,7 @@ fn draft(raw: &RawValue) -> Result<RuleDraft, String> {
             )
             .map_err(|e| e.to_string())?
         }
-        None => Origin {
-            kind: DEFAULT_ORIGIN_KIND.to_owned(),
-            reference: None,
-            url: None,
-        },
+        None => Origin::new(DEFAULT_ORIGIN_KIND, None, None).map_err(|e| e.to_string())?,
     };
     let draft = RuleDraft::new(
         &fields.title,
@@ -159,6 +161,16 @@ fn draft(raw: &RawValue) -> Result<RuleDraft, String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(draft.with_origin(origin))
+}
+
+/// An optional value that, when written, must not be `null`: a key is either left out or
+/// holds a value, so `null` never stands for a default.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Reads `raw`, which must be a JSON object: serde would read a struct from an array too.
@@ -302,6 +314,25 @@ mod tests {
     }
 
     #[test]
+    fn null_is_refused_where_a_value_is_optional() {
+        for (item, needle) in [
+            (r#""module": null"#, "invalid type: null"),
+            (r#""applications": null"#, "invalid type: null"),
+            (r#""scope": null"#, "`scope` must be a JSON object"),
+            (r#""origin": null"#, "`origin` must be a JSON object"),
+            (
+                r#""origin": {"kind": "k", "ref": null}"#,
+                "invalid type: null",
+            ),
+        ] {
+            let found = problems(&file(&format!(
+                r#"{{"title": "T", "statement": "S", {item}}}"#
+            )));
+            assert!(found[0].contains(needle), "{item}: {found:?}");
+        }
+    }
+
+    #[test]
     fn control_characters_are_refused_in_any_text() {
         let found = problems(&file(
             r#"{"title": "T", "statement": "S", "origin": {"kind": "a\u0007"}}"#,
@@ -321,7 +352,10 @@ mod tests {
             r#"{"proposals": [], "rules": []}"#,
         ] {
             assert!(
-                matches!(Proposals::parse(text), Err(ProposalsError::Json(_))),
+                matches!(
+                    Proposals::parse(text),
+                    Err(ProposalsError::WrongShape(_) | ProposalsError::Malformed(_))
+                ),
                 "{text}"
             );
         }
