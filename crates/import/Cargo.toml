@@ -13,5 +13,8 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
-rulelink-registry.workspace = true
-rulelink-adapter-sdk.workspace = true
+serde.workspace = true
+# `raw_value`: each proposal is parsed from its own text, so duplicate keys and arrays in
+# place of objects are refused (a `serde_json::Value` would hide both).
+serde_json = { workspace = true, features = ["raw_value"] }
+rulelink-model.workspace = true

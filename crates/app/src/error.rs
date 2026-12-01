@@ -4,6 +4,9 @@ pub enum Error {
     /// Invalid input: a value the user supplied is refused.
     #[error("invalid input: {0}")]
     Input(String),
+    /// The proposals file named for `import file` is refused; the cause stays typed.
+    #[error("invalid input: {0}")]
+    Import(#[from] crate::import::ImportError),
     /// Invalid configuration.
     #[error("configuration error: {0}")]
     Config(String),
@@ -20,7 +23,7 @@ impl Error {
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Input(_) | Self::Config(_) => 2,
+            Self::Input(_) | Self::Import(_) | Self::Config(_) => 2,
             Self::Source(_) => 3,
             Self::Internal(_) => 10,
         }

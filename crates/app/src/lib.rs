@@ -2,6 +2,7 @@
 
 pub mod checks;
 mod error;
+pub mod import;
 pub mod init;
 pub mod links;
 pub mod rules;

@@ -163,6 +163,36 @@ pub struct Origin {
     pub url: Option<String>,
 }
 
+impl Origin {
+    /// Validates where a new Rule comes from, as for every text value of a Rule: trimmed,
+    /// no control character but line breaks and tabs, and not blank when given.
+    ///
+    /// ```
+    /// use rulelink_model::Origin;
+    ///
+    /// let origin = Origin::new("jira", Some(" FAC-1402 "), None).unwrap();
+    /// assert_eq!(origin.reference.as_deref(), Some("FAC-1402"));
+    /// assert!(Origin::new("", None, None).is_err());
+    /// ```
+    ///
+    /// # Errors
+    /// [`DraftError`](crate::DraftError) naming `origin kind`, `origin ref` or `origin url`.
+    pub fn new(
+        kind: &str,
+        reference: Option<&str>,
+        url: Option<&str>,
+    ) -> Result<Self, crate::DraftError> {
+        use crate::draft::stored_text;
+        Ok(Self {
+            kind: stored_text("origin kind", kind)?,
+            reference: reference
+                .map(|r| stored_text("origin ref", r))
+                .transpose()?,
+            url: url.map(|u| stored_text("origin url", u)).transpose()?,
+        })
+    }
+}
+
 /// A business rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -247,6 +277,29 @@ mod tests {
         ] {
             assert!(!well_formed(raw), "{raw:?}");
         }
+    }
+
+    #[test]
+    fn an_origin_is_trimmed_and_its_given_values_must_not_be_blank() {
+        let origin = Origin::new(" jira ", Some(" FAC-1 "), Some("https://x/FAC-1"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            (origin.kind.as_str(), origin.reference.as_deref()),
+            ("jira", Some("FAC-1"))
+        );
+        assert_eq!(
+            Origin::new(" ", None, None),
+            Err(crate::DraftError::Empty {
+                field: "origin kind"
+            })
+        );
+        assert_eq!(
+            Origin::new("jira", Some(""), None),
+            Err(crate::DraftError::Empty {
+                field: "origin ref"
+            })
+        );
+        assert!(Origin::new("jira", None, Some("\u{7}")).is_err());
     }
 
     #[test]

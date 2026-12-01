@@ -888,8 +888,9 @@ dependencies = [
 name = "rulelink-import"
 version = "0.1.0"
 dependencies = [
- "rulelink-adapter-sdk",
- "rulelink-registry",
+ "rulelink-model",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 

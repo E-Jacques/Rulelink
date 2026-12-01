@@ -9,7 +9,7 @@ An atomic, testable statement of business behaviour with a stable identifier (e.
 _Avoid_: Requirement, user story, ticket, business rule (when ambiguous)
 
 **Imported item**:
-External data (a Jira issue, a CSV row, a GitHub issue) from which candidate Rules are extracted. Never a Rule itself, and treated as untrusted text.
+External data (a proposal in a Proposals file; later a Jira issue, a CSV row, a GitHub issue) from which candidate Rules are extracted. Never a Rule itself, and treated as untrusted text.
 _Avoid_: Ticket, issue (as a synonym for Rule)
 
 **Rule set**:
@@ -23,8 +23,12 @@ The one Rules storage the project treats as authoritative: the single place wher
 _Avoid_: Source of truth (in prose), database, rules.json (as a concept)
 
 **Import**:
-A one-shot pull of Imported items into the Source as `proposed` Rules. Never produces a `validated` Rule.
+A one-shot pull of Imported items into the Source as `proposed` Rules. Never produces a `validated` Rule. An Imported item whose statement is already that of a Rule (any status) or of an earlier item is skipped, comparing statements without case, accents or extra spaces.
 _Avoid_: Sync, synchronisation
+
+**Proposals file**:
+The JSON file of Rulelink's own format that `rulelink import file` reads: a `proposals` list of Imported items, each with a title and a statement. Other exports (Jira, CSV) are converted into it first.
+_Avoid_: Import file, drafts file
 
 **Publication**:
 A generated, read-only copy of the Rules for people or tools to use (e.g. a Confluence page, or a CSV, Markdown or JSON export). Never read back as a Source. To **export** is to create a Publication as a file.

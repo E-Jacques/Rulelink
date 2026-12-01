@@ -20,4 +20,4 @@ pub use id_prefix::{DEFAULT_ID_PREFIX, IdPrefix};
 pub use identifier::Standing;
 pub use rule::{Origin, Rule, RuleId, RuleStatus, Scope};
 pub use ruleset::{FORMAT_VERSION, RuleSet};
-pub use search::SearchText;
+pub use search::{SearchText, StatementKey};

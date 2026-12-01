@@ -21,6 +21,12 @@ The terms used across this documentation, defined once.
 **Canonical form**
 : The one line-oriented, sorted layout in which the Source file is always written, so that independent edits touch different lines. `rulelink rules format` restores it.
 
+**Import**
+: Bringing a list of candidate Rules into the Source as `proposed` Rules, with `rulelink import file`. It never creates a `validated` Rule.
+
+**Proposals file**
+: The JSON file an Import reads: a list of candidate Rules, each with a title and a statement. See [Proposals file](../concepts/proposals-file.md).
+
 ## Rule lifecycle
 
 **proposed**
