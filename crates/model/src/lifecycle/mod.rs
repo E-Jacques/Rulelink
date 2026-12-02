@@ -25,9 +25,6 @@ pub enum Action {
 }
 
 impl Action {
-    /// Every action.
-    pub const ALL: [Self; 4] = [Self::Approve, Self::Reject, Self::Obsolete, Self::Edit];
-
     /// The only status [`RuleStatus::after`] accepts this action from.
     ///
     /// ```
@@ -137,9 +134,16 @@ impl RuleSet {
 mod table {
     use super::*;
 
+    const ACTIONS: [Action; 4] = [
+        Action::Approve,
+        Action::Reject,
+        Action::Obsolete,
+        Action::Edit,
+    ];
+
     #[test]
     fn each_action_starts_from_exactly_one_status() {
-        for action in Action::ALL {
+        for action in ACTIONS {
             let from: Vec<RuleStatus> = RuleStatus::ALL
                 .into_iter()
                 .filter(|status| status.after(action).is_some())
@@ -151,7 +155,7 @@ mod table {
     #[test]
     fn rejected_and_obsolete_are_final_and_retire_the_identifier() {
         for status in RuleStatus::ALL {
-            let is_final = Action::ALL.iter().all(|a| status.after(*a).is_none());
+            let is_final = ACTIONS.iter().all(|a| status.after(*a).is_none());
             assert_eq!(is_final, status.retires_identifier(), "{status}");
         }
     }
