@@ -131,18 +131,21 @@ pub async fn obsolete(
 }
 
 /// Replaces the fields `edit` gives on the `proposed` Rule `id`; the others and the
-/// Identifier stay. Returns whether the Rule changed.
+/// Identifier stay. Returns whether the Rule changed; the Source is written only then.
 ///
 /// # Errors
 /// [`Error::Input`] if the Rule does not exist or is not `proposed`, or a related Rule is
 /// unknown or the Rule itself, [`Error::Source`] if several Rules have the Identifier;
 /// otherwise as [`add`].
 pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bool, Error> {
-    update_source(project, |set| {
-        set.edit(id, edit).map_err(|e| match e {
-            EditError::Refused(refusal) => refused(project, refusal),
-            EditError::UnknownRelated(_) | EditError::SelfRelated(_) => Error::Input(e.to_string()),
-        })
-    })
-    .await
+    let mut rule_set = read_source(project).await?;
+    let changed = rule_set.edit(id, edit).map_err(|e| match e {
+        EditError::Refused(refusal) => refused(project, refusal),
+        EditError::UnknownRelated(_) | EditError::SelfRelated(_) => Error::Input(e.to_string()),
+    })?;
+    // Nothing to save: a hand-formatted Source keeps its layout.
+    if changed {
+        project.source().write_ruleset(&rule_set).await?;
+    }
+    Ok(changed)
 }

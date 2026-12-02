@@ -198,3 +198,15 @@ fn an_edit_to_the_stored_values_says_nothing_changed() {
     );
     assert_eq!(repo.read(SOURCE), before);
 }
+
+#[test]
+fn an_edit_that_changes_nothing_does_not_rewrite_a_hand_formatted_source() {
+    let repo = with_rules();
+    let canonical = repo.read(SOURCE).expect("source");
+    let compact: Value = serde_json::from_str(&canonical).expect("json");
+    let hand_formatted = compact.to_string();
+    repo.write(SOURCE, &hand_formatted);
+    let run = edit(&repo, &["RULE-002", "--title", "Two"]);
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    assert_eq!(repo.read(SOURCE).as_deref(), Some(hand_formatted.as_str()));
+}
