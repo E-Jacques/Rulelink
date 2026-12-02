@@ -94,7 +94,7 @@ Only a `validated` Rule can become obsolete. Only a `proposed` Rule can be appro
 
 ## Retired identifiers
 
-The Identifier of a rejected or obsolete Rule is retired. It is never given to another Rule. The Rule stays in the Source, so the Identifier keeps one meaning for ever.
+The Identifier of a rejected or obsolete Rule is retired. It is never given to another Rule. The Rule stays in the Source, so the Identifier keeps one meaning for ever. Do not delete such a Rule by hand: Rulelink would no longer know the Identifier, and code that still cites it would be reported as citing an unknown Identifier.
 
 ```bash
 rulelink rules add --title "Discount is shown" --statement "The discount is shown on the invoice."

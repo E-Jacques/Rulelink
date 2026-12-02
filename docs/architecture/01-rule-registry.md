@@ -28,7 +28,7 @@
 | Generated and published JSON Schema                                               |     ●     |          |     |
 | Lifecycle (State) and `approve`, `obsolete`, `reject` commands                    |     ●     |          |     |
 | `rules format`: rewrite the source in canonical form (repairs a hand-merged file) |     ●     |          |     |
-| Sequence-based ID allocation, list of retired IDs                                 |     ●     |          |     |
+| Sequence-based ID allocation, retirement by status                                |     ●     |          |     |
 | ID policies: extracted from the source, ticket key                                |           |    ●     |     |
 | Basic search (substring, accent- and case-insensitive)                            |     ●     |          |     |
 | Filter language (`status:validated module:vat "rounding"`)                        |           |    ●     |     |
@@ -72,7 +72,6 @@ All keys are English (ADR-003, accepted). The tool does not localise anything. V
   "$schema": "https://rulelink.dev/schemas/rules/v1.json",
   "format": 1,
   "sequences": { "RULE": 43 },
-  "retired": ["RULE-007"],
   "rules": [
     {
       "id": "RULE-042",
@@ -93,7 +92,7 @@ All keys are English (ADR-003, accepted). The tool does not localise anything. V
 }
 ```
 
-The schema URL is indicative (domain to be registered). `sequences` holds the highest number allocated per prefix and `retired` the identifiers that were removed. Together, these two fields guarantee offline that an identifier is never reused (ADR-007).
+The schema URL is indicative (domain to be registered). `sequences` holds the highest number allocated per prefix, so an identifier is never allocated twice, even after its rule is deleted by hand (ADR-007). An identifier is retired when its rule is `rejected` or `obsolete`: the rule stays in the source, and no separate list repeats its status. A file with a `retired` key, from before this rule, is refused as of the wrong shape.
 
 ### 4.3 Model class diagram
 
@@ -102,9 +101,9 @@ classDiagram
     class RuleSet {
         +format: u32
         +sequences: BTreeMap~String, u64~
-        +retired: BTreeSet~RuleId~
         +rules: Vec~Rule~
-        +get(id) Option~Rule~
+        +find(id) Result~Option~Rule~~
+        +find_mut(id) Result~Option~mut Rule~~
         +iter() Iterator
     }
     class Rule {
@@ -154,74 +153,52 @@ classDiagram
 
 ## 5. Detailed design
 
-### 5.1 Lifecycle — **State** pattern
+### 5.1 Lifecycle — state machine as a transition table
 
 **Problem.** Allowed transitions depend on the current status, and each transition has side effects (`superseded_by`, reverting to `proposed` after an edit). A `match` scattered across commands would quickly become inconsistent.
 
-**Solution.** Each status is a state object that knows which transitions it accepts. `RuleStatus` stays a serialisable enum; behaviour lives in a state object obtained from it.
+**Solution.** The lifecycle is a finite state machine written as one transition table: `RuleStatus::after(action)` is a single `match` over `(status, Action)` that returns the next status, or nothing when the action is not allowed from that status. `Action` is an enum (`Approve`, `Reject`, `Obsolete`, `Edit`), so a refusal carries a typed action, not a string. A Source holds rules of every status in one list, so a GoF State object per status or typestate generics would only add conversions; the table keeps every allowed transition in one place.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Proposed : add / import / retrodoc
+    [*] --> Proposed : add / import
     Proposed --> Validated : approve
-    Proposed --> Rejected : reject (ID retired)
-    Rejected --> [*]
-    Validated --> Obsolete : obsolete [superseded_by?]
-    Validated --> Proposed : edit(statement) if revalidate_on_change
-    Validated --> Validated : edit(title, labels, scope...)
+    Proposed --> Rejected : reject
     Proposed --> Proposed : edit
+    Validated --> Obsolete : obsolete [superseded_by?]
+    Rejected --> [*]
     Obsolete --> [*]
 ```
 
-```mermaid
-classDiagram
-    class LifecycleState {
-        <<interface>>
-        +status() RuleStatus
-        +approve(rule) Result~Transition~
-        +obsolete(rule, superseded_by) Result~Transition~
-        +reject(rule) Result~Transition~
-        +edit(rule, patch, policy) Result~Transition~
-    }
-    class ProposedState
-    class ValidatedState
-    class ObsoleteState
-    class Lifecycle {
-        +state_of(status) LifecycleState
-        +apply(rule, action, policy) Result~RuleChange~
-    }
-    class Transition {
-        +from: RuleStatus
-        +to: RuleStatus
-        +effects: Vec~Effect~
-    }
-    LifecycleState <|.. ProposedState
-    LifecycleState <|.. ValidatedState
-    LifecycleState <|.. ObsoleteState
-    Lifecycle --> LifecycleState
-    LifecycleState ..> Transition
-```
-
-Interface sketch (signatures only):
+`Rejected` and `Obsolete` are final, and their identifier is retired. Editing a validated rule (with a revalidation policy) is a V1 entry of the same table.
 
 ```rust
-pub trait LifecycleState: Send + Sync {
-    fn status(&self) -> RuleStatus;
-    fn approve(&self, rule: &Rule) -> Result<Transition, LifecycleError>;
-    fn obsolete(&self, rule: &Rule, superseded_by: Option<&RuleId>) -> Result<Transition, LifecycleError>;
-    fn reject(&self, rule: &Rule) -> Result<Transition, LifecycleError>;
-    fn edit(&self, rule: &Rule, patch: &RulePatch, policy: &LifecyclePolicy) -> Result<Transition, LifecycleError>;
+pub enum Action { Approve, Reject, Obsolete, Edit }
+
+impl RuleStatus {
+    /// The status after `action`, or `None` if the lifecycle does not allow it.
+    pub fn after(self, action: Action) -> Option<RuleStatus>;
+}
+
+impl RuleSet {
+    pub fn find(&self, id: &RuleId) -> Result<Option<&Rule>, SharedIdentifier>;
+    pub fn find_mut(&mut self, id: &RuleId) -> Result<Option<&mut Rule>, SharedIdentifier>;
+    pub fn approve(&mut self, id: &RuleId) -> Result<(), LifecycleError>;
+    pub fn reject(&mut self, id: &RuleId) -> Result<(), LifecycleError>;
+    pub fn obsolete(&mut self, id: &RuleId, superseded_by: Option<&RuleId>) -> Result<(), LifecycleError>;
+    pub fn edit(&mut self, id: &RuleId, edit: RuleEdit) -> Result<bool, EditError>;
 }
 
 pub enum LifecycleError {
-    Forbidden { id: RuleId, from: RuleStatus, action: Action },
-    SupersededByUnknown(RuleId),
-    SupersededBySelf(RuleId),
-    SupersededByNotValidated(RuleId),
+    RuleNotFound(RuleId),
+    TransitionRefused { id: RuleId, status: RuleStatus, required: RuleStatus, action: Action },
+    ReplacementNotFound(RuleId),
+    SelfReplacement(RuleId),
+    SharedIdentifier { id: RuleId, action: Action },
 }
 ```
 
-The states hold no data: three shared static instances are enough.
+Each operation runs the checks that need the whole rule set first (the replacement or the related rules exist), then finds the rule with `find_mut` and moves it through the table. A refusal changes nothing.
 
 ### 5.2 Identifier allocation — **Strategy** pattern
 
@@ -266,7 +243,7 @@ classDiagram
 Invariants, whatever the strategy:
 
 1. The identifier follows the grammar in `GLOSSARY.md`, whatever the prefix. There is no `id_pattern` setting.
-2. It belongs neither to `rules[*].id` nor to `retired`.
+2. It does not belong to `rules[*].id`.
 3. For a sequential prefix, `sequences[prefix]` never decreases.
 
 ### 5.3 Rule set validation — **Composite** pattern
@@ -287,7 +264,6 @@ classDiagram
     class SchemaValidator
     class DuplicateIdValidator
     class IdPatternValidator
-    class RetiredReuseValidator
     class UnknownRelatedValidator
     class SupersessionValidator
     class RequiredFieldsValidator
@@ -295,7 +271,6 @@ classDiagram
     RuleSetValidator <|.. SchemaValidator
     RuleSetValidator <|.. DuplicateIdValidator
     RuleSetValidator <|.. IdPatternValidator
-    RuleSetValidator <|.. RetiredReuseValidator
     RuleSetValidator <|.. UnknownRelatedValidator
     RuleSetValidator <|.. SupersessionValidator
     RuleSetValidator <|.. RequiredFieldsValidator
@@ -307,7 +282,6 @@ classDiagram
 | `SchemaValidator`          | `RL100` invalid schema                                                       | Error         | MVP     |
 | `DuplicateIdValidator`     | `RL003` duplicate identifier (brief)                                         | Error         | MVP     |
 | `IdPatternValidator`       | `RL101` identifier outside the grammar                                       | Error         | MVP     |
-| `RetiredReuseValidator`    | `RL102` retired identifier reused                                            | Error         | MVP     |
 | `UnknownRelatedValidator`  | `RL103` unknown related rule                                                 | Warning       | MVP     |
 | `SupersessionValidator`    | `RL104` supersession to an unknown or obsolete rule, or in a cycle           | Warning       | V1      |
 | `RequiredFieldsValidator`  | `RL105` empty required field                                                 | Error         | MVP     |

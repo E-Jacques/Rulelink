@@ -58,18 +58,18 @@ This sentence appears in the command help, at the end of every text report and i
 | `RL006`         | `malformed-annotation`  | `@rule` without a valid identifier                                                                                                  | Warning       | V1       |
 | `RL007`         | `untested-rule`         | `validated` rule cited in the implementation but in no test                                                                         | Off           | V1       |
 | `RL008`         | `wrong-application`     | Rule cited in a path mapped to an application not listed in the rule's `applications`                                               | Off           | V1       |
-| `RL009`         | `retired-reference`     | The code cites a `rejected` rule, or an identifier retired without a rule in the source (an `obsolete` rule is reported by `RL002`) | Error         | MVP      |
+| `RL009`         | `retired-reference`     | The code cites a `rejected` rule (an `obsolete` rule is reported by `RL002`)                                                        | Error         | MVP      |
 | `RL100`         | `invalid-shape`         | The Source is JSON of the wrong shape (unknown key, missing field, wrong type, unknown status)                                      | Error         | MVP      |
-| `RL101`         | `invalid-identifier`    | An `id`, `retired`, `related` or `superseded_by` entry does not follow the Identifier grammar, whatever the configured prefix       | Error         | MVP      |
-| `RL102`         | `reused-retired-id`     | A `proposed` or `validated` rule has an identifier listed in `retired`                                                              | Error         | MVP      |
+| `RL101`         | `invalid-identifier`    | An `id`, `related` or `superseded_by` entry does not follow the Identifier grammar, whatever the configured prefix                  | Error         | MVP      |
+| `RL102`         |                         | Retired: a `retired` list could contradict a status; the list is gone, and the code is never reused                                | —             | —        |
 | `RL103`         | `unknown-related`       | `related` names an unknown rule                                                                                                     | Warning       | MVP      |
 | `RL104`         |                         | Supersession to an unknown or obsolete rule, or in a cycle                                                                          | Warning       | V1       |
 | `RL105`         | `empty-field`           | A required field (`id`, `title`, `statement`, `origin.kind`) is empty                                                               | Error         | MVP      |
 | `RL106`         | `not-canonical`         | The Source is not in Canonical form                                                                                                 | Warning       | MVP      |
 
-Known limits: `RL100` reports one problem only, and has no line when an array or a map stands where an object or a status belongs. A rule deleted and added again by hand under the same identifier, not listed in `retired`, is not detected.
+Known limits: `RL100` reports one problem only, and has no line when an array or a map stands where an object or a status belongs. A rule deleted and added again by hand under the same identifier is not detected, and an identifier whose rule was deleted by hand is reported as unknown (`RL001`).
 
-`RL003`, `RL100`, `RL101`, `RL102` and `RL105` are errors in the Source: their level cannot be lowered or turned off, and while one stands `check` does not compare the Rules with the code. `RL103` and `RL106` can be raised or turned off, and never stop the code checks.
+`RL003`, `RL100`, `RL101` and `RL105` are errors in the Source: their level cannot be lowered or turned off, and while one stands `check` does not compare the Rules with the code. `RL103` and `RL106` can be raised or turned off, and never stop the code checks.
 
 While the Source has no Rules (as right after `init`), `check` says so and still scans the code. `RL001` is then a warning by default; a level set in `[check.levels]` applies as set. A Source that is missing, unreadable, not JSON or of an unsupported `format` is not a Finding: `check` fails with exit code 3.
 
@@ -259,7 +259,7 @@ pub struct Finding { pub severity: Severity, pub rule: Option<RuleId>, pub probl
 pub enum Place { Code(Location), RulesFile { line: Option<u32> } }
 pub enum Code { UnknownReference, ObsoleteReference, DuplicateId, OrphanRule,
                 UnvalidatedReference, RetiredReference, InvalidShape, InvalidIdentifier,
-                ReusedRetiredId, UnknownRelated, EmptyField, NotCanonical }
+                UnknownRelated, EmptyField, NotCanonical }
 pub enum Level { Error, Warning, Off }
 impl Levels { pub fn set(&mut self, code: Code, level: Level) -> Result<(), FixedLevel>; }
 ```

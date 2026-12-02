@@ -6,7 +6,7 @@ since: 0.1.0
 
 # rulelink rules add
 
-Creates a new Rule in the Source with the status `proposed` and prints its Identifier. The Identifier is allocated for you (`RULE-001`, `RULE-002`, …) and is never reused, even if a Rule was retired or deleted by hand. Run it from the project root, after `rulelink init`.
+Creates a new Rule in the Source with the status `proposed` and prints its Identifier. The Identifier is allocated for you (`RULE-001`, `RULE-002`, …) and is never reused, even if a Rule was rejected, made obsolete or deleted by hand. Run it from the project root, after `rulelink init`.
 
 ## Example
 
