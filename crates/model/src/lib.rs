@@ -11,10 +11,10 @@ mod ruleset;
 mod search;
 mod sequences;
 
-pub use draft::{RuleDraft, TITLE_MAX_CHARS};
+pub use draft::{RuleDraft, RuleEdit, TITLE_MAX_CHARS};
 pub use error::{
-    AddError, BlankRuleId, BlankSearchText, DraftError, Error, InvalidIdPrefix, LifecycleError,
-    PutError, SharedIdentifier, UnknownStatus,
+    AddError, BlankRuleId, BlankSearchText, DraftError, EditError, Error, InvalidIdPrefix,
+    LifecycleError, PutError, SharedIdentifier, UnknownStatus,
 };
 pub use id_prefix::{DEFAULT_ID_PREFIX, IdPrefix};
 pub use identifier::Standing;

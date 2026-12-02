@@ -1,0 +1,199 @@
+//! Changing the fields of a `proposed` Rule. Not a transition: the status stays, but the
+//! same check gates it.
+
+use crate::{EditError, RuleEdit, RuleId, RuleSet, RuleStatus};
+
+impl RuleSet {
+    /// Replaces the fields `edit` gives on the `proposed` Rule `id`; the others and the
+    /// Identifier stay. A list replaces the whole list.
+    ///
+    /// # Errors
+    /// [`EditError::Refused`] if the Rule does not exist or is not `proposed`, or if several
+    /// Rules have the Identifier; [`EditError::UnknownRelated`] for a related Rule that is
+    /// not in the Source; [`EditError::SelfRelated`] if the Rule is given as related to
+    /// itself. Nothing changes.
+    pub fn edit(&mut self, id: &RuleId, edit: RuleEdit) -> Result<(), EditError> {
+        let at = self
+            .position(id, "edit", RuleStatus::Proposed)
+            .map_err(EditError::Refused)?;
+        if let Some(related) = edit.related() {
+            if related.contains(id) {
+                return Err(EditError::SelfRelated(id.clone()));
+            }
+            if let Some(unknown) = related.iter().find(|r| self.find(r).is_none()) {
+                return Err(EditError::UnknownRelated(unknown.clone()));
+            }
+        }
+        edit.apply_to(&mut self.rules[at]);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::support::{
+        assert_refused_unless, assert_shared_identifier_refused, assert_unknown_rule_refused, id,
+        set_with,
+    };
+    use super::*;
+    use crate::{LifecycleError, Scope};
+
+    /// The lifecycle refusal inside `err`; any other cause fails the test.
+    fn refusal(err: EditError) -> LifecycleError {
+        match err {
+            EditError::Refused(e) => e,
+            other => panic!("expected a refusal, got {other}"),
+        }
+    }
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn edit(
+        title: Option<&str>,
+        covered: Option<&[String]>,
+        related: Option<&[RuleId]>,
+    ) -> RuleEdit {
+        RuleEdit::new(title, None, None, None, covered, None, related)
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// RULE-001 proposed, with every field set; RULE-002 proposed.
+    fn full() -> RuleSet {
+        let mut set = set_with(RuleStatus::Proposed);
+        let rule = &mut set.rules[0];
+        rule.applications = strings(&["billing"]);
+        rule.module = Some("VAT".into());
+        rule.scope = Some(Scope {
+            covered: strings(&["B2B"]),
+            excluded: strings(&["Export"]),
+        });
+        rule.related = vec![id(2)];
+        set
+    }
+
+    #[test]
+    fn each_field_given_is_replaced_and_the_others_stay() {
+        let mut set = full();
+        let all = RuleEdit::new(
+            Some("New"),
+            Some("New statement"),
+            Some(&strings(&["web", "api"])),
+            Some("Tax"),
+            Some(&strings(&["B2C"])),
+            Some(&strings(&["Refunds"])),
+            Some(&[]),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        set.edit(&id(1), all).unwrap_or_else(|e| panic!("{e}"));
+        let rule = &set.rules[0];
+        assert_eq!(rule.id, id(1));
+        assert_eq!(rule.status, RuleStatus::Proposed);
+        assert_eq!(
+            (rule.title.as_str(), rule.statement.as_str()),
+            ("New", "New statement")
+        );
+        assert_eq!(rule.applications, strings(&["web", "api"]));
+        assert_eq!(rule.module.as_deref(), Some("Tax"));
+        assert_eq!(
+            rule.scope,
+            Some(Scope {
+                covered: strings(&["B2C"]),
+                excluded: strings(&["Refunds"])
+            })
+        );
+        assert_eq!(rule.related, Vec::<RuleId>::new());
+    }
+
+    #[test]
+    fn an_empty_edit_changes_nothing() {
+        let mut set = full();
+        let before = set.clone();
+        set.edit(&id(1), RuleEdit::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn one_list_of_the_scope_is_replaced_and_the_other_kept() {
+        let mut set = full();
+        set.edit(&id(1), edit(None, Some(&strings(&["B2C", "B2G"])), None))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            set.rules[0].scope,
+            Some(Scope {
+                covered: strings(&["B2C", "B2G"]),
+                excluded: strings(&["Export"])
+            })
+        );
+    }
+
+    #[test]
+    fn a_scope_is_created_when_the_rule_had_none() {
+        let mut set = set_with(RuleStatus::Proposed);
+        set.edit(&id(1), edit(None, Some(&strings(&["B2B"])), None))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            set.rules[0].scope,
+            Some(Scope {
+                covered: strings(&["B2B"]),
+                excluded: vec![]
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_named_rule_changes() {
+        let mut set = full();
+        let other = set.rules[1].clone();
+        set.edit(&id(1), edit(Some("New"), None, None))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(set.rules[1], other);
+    }
+
+    #[test]
+    fn is_refused_unless_proposed() {
+        assert_refused_unless(RuleStatus::Proposed, "edit", |s| {
+            s.edit(&id(1), edit(Some("T"), None, None)).map_err(refusal)
+        });
+    }
+
+    #[test]
+    fn is_refused_for_a_shared_identifier() {
+        assert_shared_identifier_refused(RuleStatus::Proposed, "edit", |s| {
+            s.edit(&id(1), edit(Some("T"), None, None)).map_err(refusal)
+        });
+    }
+
+    #[test]
+    fn is_refused_for_an_unknown_rule() {
+        assert_unknown_rule_refused(|s, unknown| {
+            s.edit(unknown, edit(Some("T"), None, None))
+                .map_err(refusal)
+        });
+    }
+
+    #[test]
+    fn an_unknown_or_self_related_rule_is_refused_and_changes_nothing() {
+        let mut set = full();
+        let before = set.clone();
+        assert_eq!(
+            set.edit(&id(1), edit(Some("T"), None, Some(&[id(2), id(9)]))),
+            Err(EditError::UnknownRelated(id(9)))
+        );
+        assert_eq!(
+            set.edit(&id(1), edit(Some("T"), None, Some(&[id(1)]))),
+            Err(EditError::SelfRelated(id(1)))
+        );
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn a_rule_listed_as_retired_can_still_be_edited_while_proposed() {
+        let mut set = set_with(RuleStatus::Proposed);
+        set.retired.push(id(1));
+        assert_eq!(set.edit(&id(1), edit(Some("New"), None, None)), Ok(()));
+        assert_eq!(set.rules[0].title, "New");
+    }
+}

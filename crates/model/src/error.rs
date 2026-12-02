@@ -69,7 +69,7 @@ pub enum LifecycleError {
         status: RuleStatus,
         /// The only status the transition accepts.
         required: RuleStatus,
-        /// The refused action (`approve`, `reject`, `obsolete`).
+        /// The refused action (`approve`, `reject`, `obsolete`, `edit`).
         action: &'static str,
     },
     /// The replacement Rule does not exist.
@@ -88,7 +88,7 @@ pub enum LifecycleError {
     SharedIdentifier {
         /// The Identifier.
         id: RuleId,
-        /// The refused action (`approve`, `reject`, `obsolete`).
+        /// The refused action (`approve`, `reject`, `obsolete`, `edit`).
         action: &'static str,
     },
     /// The Rule to approve has an Identifier listed as retired. The rules file is at fault.
@@ -96,6 +96,22 @@ pub enum LifecycleError {
         "cannot approve {0}: the rules file lists it as retired, and a Retired identifier is never used again; reject the Rule, or give it an Identifier never used before"
     )]
     ListedAsRetired(RuleId),
+}
+
+/// [`RuleSet::edit`](crate::RuleSet::edit) refuses to change a Rule.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    /// The Rule does not exist, is not `proposed`, or several Rules have its Identifier.
+    #[error(transparent)]
+    Refused(LifecycleError),
+    /// A `--related` Identifier names no Rule of the Source.
+    #[error(
+        "cannot record `{0}` as a related Rule (--related): no Rule has this Identifier; run `rulelink rules list` to see the Identifiers"
+    )]
+    UnknownRelated(RuleId),
+    /// The Rule is given as related to itself.
+    #[error("{0} cannot be related to itself (--related)")]
+    SelfRelated(RuleId),
 }
 
 /// Several Rules have the Identifier, so none of them is the Rule it names. The rules file is

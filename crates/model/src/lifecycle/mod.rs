@@ -5,6 +5,7 @@
 //! last, so a refusal leaves the [`RuleSet`] untouched.
 
 mod approve;
+mod edit;
 mod obsolete;
 mod reject;
 

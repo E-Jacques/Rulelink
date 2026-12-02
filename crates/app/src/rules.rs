@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use rulelink_model::{LifecycleError, Rule, RuleDraft, RuleId, RuleSet, RuleStatus, SearchText};
+use rulelink_model::{
+    EditError, LifecycleError, Rule, RuleDraft, RuleEdit, RuleId, RuleSet, RuleStatus, SearchText,
+};
 
 use crate::{Error, Workspace, WriteOutcome};
 
@@ -124,6 +126,23 @@ pub async fn obsolete(
     update_source(project, |set| {
         set.obsolete(id, superseded_by)
             .map_err(|e| refused(project, e))
+    })
+    .await
+}
+
+/// Replaces the fields `edit` gives on the `proposed` Rule `id`; the others and the
+/// Identifier stay.
+///
+/// # Errors
+/// [`Error::Input`] if the Rule does not exist or is not `proposed`, or a related Rule is
+/// unknown or the Rule itself, [`Error::Source`] if several Rules have the Identifier;
+/// otherwise as [`add`].
+pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<(), Error> {
+    update_source(project, |set| {
+        set.edit(id, edit).map_err(|e| match e {
+            EditError::Refused(refusal) => refused(project, refusal),
+            EditError::UnknownRelated(_) | EditError::SelfRelated(_) => Error::Input(e.to_string()),
+        })
     })
     .await
 }
