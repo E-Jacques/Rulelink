@@ -10,6 +10,7 @@ One page per `rulelink` command.
 
 - [`rulelink init`](init.md)
 - [`rulelink rules add`](rules-add.md)
+- [`rulelink rules edit`](rules-edit.md)
 - [`rulelink rules list`](rules-list.md)
 - [`rulelink rules search`](rules-search.md)
 - [`rulelink rules approve`](rules-approve.md)
