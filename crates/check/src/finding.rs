@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use rulelink_link::Location;
-use rulelink_model::{RuleId, RuleStatus};
+use rulelink_model::RuleId;
 
 use crate::{Severity, UnknownFinding};
 
@@ -18,14 +18,12 @@ pub enum Code {
     OrphanRule,
     /// `RL005`: the code cites a `proposed` Rule.
     UnvalidatedReference,
-    /// `RL009`: the code cites a `rejected` Rule or a Retired identifier that has no Rule.
+    /// `RL009`: the code cites a `rejected` Rule.
     RetiredReference,
     /// `RL100`: the Source is JSON of the wrong shape.
     InvalidShape,
     /// `RL101`: an Identifier in the Source does not follow the grammar.
     InvalidIdentifier,
-    /// `RL102`: a `proposed` or `validated` Rule has a Retired identifier.
-    ReusedRetiredId,
     /// `RL103`: `related` names a Rule that is not in the Source.
     UnknownRelated,
     /// `RL105`: a required field of a Rule is empty.
@@ -36,7 +34,7 @@ pub enum Code {
 
 impl Code {
     /// Every kind, in code order.
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::UnknownReference,
         Self::ObsoleteReference,
         Self::DuplicateId,
@@ -45,7 +43,6 @@ impl Code {
         Self::RetiredReference,
         Self::InvalidShape,
         Self::InvalidIdentifier,
-        Self::ReusedRetiredId,
         Self::UnknownRelated,
         Self::EmptyField,
         Self::NotCanonical,
@@ -63,7 +60,6 @@ impl Code {
             Self::RetiredReference => "RL009",
             Self::InvalidShape => "RL100",
             Self::InvalidIdentifier => "RL101",
-            Self::ReusedRetiredId => "RL102",
             Self::UnknownRelated => "RL103",
             Self::EmptyField => "RL105",
             Self::NotCanonical => "RL106",
@@ -81,7 +77,6 @@ impl Code {
             Self::RetiredReference => "retired-reference",
             Self::InvalidShape => "invalid-shape",
             Self::InvalidIdentifier => "invalid-identifier",
-            Self::ReusedRetiredId => "reused-retired-id",
             Self::UnknownRelated => "unknown-related",
             Self::EmptyField => "empty-field",
             Self::NotCanonical => "not-canonical",
@@ -92,11 +87,9 @@ impl Code {
     /// checked, and the Finding is always an error, whatever a team sets.
     pub(crate) fn stops_code_check(self) -> bool {
         match self {
-            Self::DuplicateId
-            | Self::InvalidShape
-            | Self::InvalidIdentifier
-            | Self::ReusedRetiredId
-            | Self::EmptyField => true,
+            Self::DuplicateId | Self::InvalidShape | Self::InvalidIdentifier | Self::EmptyField => {
+                true
+            }
             Self::UnknownReference
             | Self::ObsoleteReference
             | Self::OrphanRule
@@ -127,8 +120,6 @@ impl FromStr for Code {
 pub enum IdentifierAt {
     /// The `id` of a Rule.
     Id,
-    /// The `retired` list.
-    Retired,
     /// The `related` list of a Rule.
     Related,
     /// The `superseded_by` of a Rule.
@@ -138,7 +129,7 @@ pub enum IdentifierAt {
 /// What is wrong, with what is needed to say it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
-    /// No Rule has the cited Identifier, and it is not retired.
+    /// No Rule has the cited Identifier.
     Unknown,
     /// The cited Rule is `obsolete`.
     Obsolete {
@@ -151,8 +142,6 @@ pub enum Problem {
     Unvalidated,
     /// The cited Rule is `rejected`.
     Rejected,
-    /// The cited Identifier is retired and its Rule is no longer in the Source.
-    Retired,
     /// Several Rules have the Identifier.
     DuplicateId {
         /// How many.
@@ -169,11 +158,6 @@ pub enum Problem {
         value: String,
         /// Where it is written.
         at: IdentifierAt,
-    },
-    /// The Rule is in use, but its Identifier is retired.
-    ReusedRetiredId {
-        /// The status of the Rule.
-        status: RuleStatus,
     },
     /// `related` names a Rule that is not in the Source.
     UnknownRelated {
@@ -203,11 +187,10 @@ impl Problem {
             Self::Obsolete { .. } => Code::ObsoleteReference,
             Self::Orphan => Code::OrphanRule,
             Self::Unvalidated => Code::UnvalidatedReference,
-            Self::Rejected | Self::Retired => Code::RetiredReference,
+            Self::Rejected => Code::RetiredReference,
             Self::DuplicateId { .. } => Code::DuplicateId,
             Self::WrongShape { .. } => Code::InvalidShape,
             Self::InvalidIdentifier { .. } => Code::InvalidIdentifier,
-            Self::ReusedRetiredId { .. } => Code::ReusedRetiredId,
             Self::UnknownRelated { .. } => Code::UnknownRelated,
             Self::EmptyField { .. } => Code::EmptyField,
             Self::NotCanonical => Code::NotCanonical,
@@ -257,7 +240,6 @@ impl Finding {
             Problem::Orphan => format!("{id} is validated but no code cites it"),
             Problem::Unvalidated => format!("{id} is still proposed"),
             Problem::Rejected => format!("{id} is rejected: its Identifier is retired"),
-            Problem::Retired => format!("{id} is a Retired identifier"),
             Problem::DuplicateId { rules } => {
                 format!("{id} is the Identifier of {rules} Rules")
             }
@@ -265,9 +247,6 @@ impl Finding {
                 format!("the rules file has the wrong shape: {detail}")
             }
             Problem::InvalidIdentifier { value, at } => invalid_identifier(&id, value, *at),
-            Problem::ReusedRetiredId { status } => {
-                format!("{id} is retired but its Rule is {status}")
-            }
             Problem::UnknownRelated { related } => {
                 format!("{id} is related to {related}, which is not a Rule of this project")
             }
@@ -302,7 +281,6 @@ fn empty_field(rule: Option<&RuleId>, field: &str, title: Option<&str>, index: u
 fn invalid_identifier(holder: &str, value: &str, at: IdentifierAt) -> String {
     let place = match at {
         IdentifierAt::Id => "`id`".to_owned(),
-        IdentifierAt::Retired => "`retired`".to_owned(),
         IdentifierAt::Related => format!("`related` of {holder}"),
         IdentifierAt::SupersededBy => format!("`superseded_by` of {holder}"),
     };

@@ -52,7 +52,7 @@ pub enum DraftError {
     },
 }
 
-use crate::{RuleId, RuleStatus};
+use crate::{Action, RuleId, RuleStatus};
 
 /// A lifecycle command is refused. Every variant names the value or Rule at fault.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -67,10 +67,10 @@ pub enum LifecycleError {
         id: RuleId,
         /// Its current status.
         status: RuleStatus,
-        /// The only status the transition accepts.
+        /// The only status the action is allowed from: [`Action::required`].
         required: RuleStatus,
-        /// The refused action (`approve`, `reject`, `obsolete`, `edit`).
-        action: &'static str,
+        /// The refused action.
+        action: Action,
     },
     /// The replacement Rule does not exist.
     #[error(
@@ -88,14 +88,9 @@ pub enum LifecycleError {
     SharedIdentifier {
         /// The Identifier.
         id: RuleId,
-        /// The refused action (`approve`, `reject`, `obsolete`, `edit`).
-        action: &'static str,
+        /// The refused action.
+        action: Action,
     },
-    /// The Rule to approve has an Identifier listed as retired. The rules file is at fault.
-    #[error(
-        "cannot approve {0}: the rules file lists it as retired, and a Retired identifier is never used again; reject the Rule, or give it an Identifier never used before"
-    )]
-    ListedAsRetired(RuleId),
 }
 
 /// [`RuleSet::edit`](crate::RuleSet::edit) refuses to change a Rule.
@@ -159,10 +154,9 @@ pub struct BlankSearchText;
 /// [`RuleSet::put`](crate::RuleSet::put) refuses to save a Rule.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PutError {
-    /// The save would use a Retired identifier again: for a Rule that is no longer stored, or
-    /// to put the retired Rule back into use.
+    /// The save would put a stored `rejected` or `obsolete` Rule back into use.
     #[error(
-        "{0} is a Retired identifier: it cannot name another Rule, and its Rule cannot come back into use; add a new Rule instead"
+        "{0} is a Retired identifier: its Rule cannot come back into use; add a new Rule instead"
     )]
     Retired(RuleId),
     /// Several stored Rules have the Identifier, so the one to replace is unknown.

@@ -47,9 +47,16 @@ fn check_format(path: &Path, value: &Value) -> Result<(), StorageError> {
 }
 
 /// Refuses what serde would accept by position: an array where an object belongs, and
-/// `{"proposed": null}` for a status. Accepted, `rules format` would rewrite them.
+/// `{"proposed": null}` for a status. Accepted, `rules format` would rewrite them. Also names
+/// the fix for the `retired` list of earlier files, which serde would only call unknown.
 fn refuse_positional(source: &Value) -> Result<(), WrongShape> {
     expect(source.is_object(), "the rules file", "an object")?;
+    if source.get("retired").is_some() {
+        return Err(WrongShape {
+            detail: "`retired` is no longer part of the rules file: delete it; a rejected or obsolete Rule keeps its Identifier retired".to_owned(),
+            line: None,
+        });
+    }
     let rules = source.get("rules").and_then(Value::as_array);
     for (index, rule) in rules.into_iter().flatten().enumerate() {
         let at = format!("`rules[{index}]`");

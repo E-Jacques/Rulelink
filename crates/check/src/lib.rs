@@ -163,7 +163,6 @@ fn default_level(code: Code, code_check: CodeCheck) -> Level {
         | Code::DuplicateId
         | Code::InvalidShape
         | Code::InvalidIdentifier
-        | Code::ReusedRetiredId
         | Code::EmptyField => Level::Error,
         // Citations of a replaced Rule are moved step by step.
         Code::ObsoleteReference

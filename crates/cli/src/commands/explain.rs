@@ -2,9 +2,9 @@
 
 use clap::Args;
 use rulelink_app::runtime::CancellationToken;
-use rulelink_app::{Error, Location, Rule, RuleId, Standing};
+use rulelink_app::{Error, Location, Rule, RuleId};
 
-use super::citations::{place, retirement, uncited};
+use super::citations::{place, retired_rule, uncited};
 use super::open;
 use crate::presenter::Presenter;
 
@@ -23,23 +23,13 @@ pub(super) async fn run(
 ) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
     let found = rulelink_app::links::locate(&open(cancel, out)?, &id).await?;
-    let rule = match &found.standing {
-        Standing::Stored(rule) => Some(rule),
-        Standing::RetiredWithoutRule => None,
-    };
-    if let Some(rule) = rule {
-        out.log(format_args!("{}  {}  {}", rule.id, rule.status, rule.title))?;
-    }
-    if let Some(retired) = retirement(&id, &found.standing) {
+    let rule = &found.rule;
+    out.log(format_args!("{}  {}  {}", rule.id, rule.status, rule.title))?;
+    if let Some(retired) = retired_rule(rule) {
         out.log(retired)?;
     }
-    if let Some(rule) = rule {
-        for (label, value) in fields(rule) {
-            out.log(format_args!("{label}: {value}"))?;
-        }
-    } else if found.locations.is_empty() {
-        // No Rule and no citation: the retired line says it all.
-        return Ok(());
+    for (label, value) in fields(rule) {
+        out.log(format_args!("{label}: {value}"))?;
     }
     out.log("")?;
     citations(&id, &found.locations, out)

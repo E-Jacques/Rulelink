@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RuleSet",
-  "description": "The content of a Source: its rules and the bookkeeping that keeps Identifiers unique.",
+  "description": "The content of a Source: its rules and the record that keeps Identifiers unique. A Rule is\nnever removed: a `rejected` or `obsolete` one stays, and its status retires its Identifier.",
   "type": "object",
   "properties": {
     "format": {
@@ -9,14 +9,6 @@
       "type": "integer",
       "format": "uint32",
       "minimum": 0
-    },
-    "retired": {
-      "description": "Retired Identifiers, never allocated again.",
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/RuleId"
-      }
     },
     "rules": {
       "description": "The rules.",

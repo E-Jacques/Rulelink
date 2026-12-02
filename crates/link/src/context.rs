@@ -4,7 +4,7 @@
 //! version, fields may be added; removing, renaming or retyping a field needs a new version
 //! (`docs/adr/0006-json-reports-open-within-a-version.md`).
 
-use rulelink_model::{Rule, RuleId, RuleSet, RuleStatus, SharedIdentifier, Standing};
+use rulelink_model::{Rule, RuleId, RuleSet, RuleStatus, SharedIdentifier};
 use serde::Serialize;
 
 use crate::{LinkIndex, Location};
@@ -44,8 +44,8 @@ impl Cited {
 
 /// The Rules of `rules` that an Annotation of `index` cites, in natural Identifier order.
 ///
-/// An Identifier that no Rule has, unknown or retired without its Rule, is left out: it has
-/// no text to show, and `check` reports it.
+/// An Identifier that no Rule has is left out: it has no text to show, and `check` reports
+/// it.
 ///
 /// ```
 /// use rulelink_link::{LinkIndex, cited_rules};
@@ -83,9 +83,9 @@ pub fn cited_rules(rules: &RuleSet, index: &LinkIndex) -> Result<Vec<Cited>, Sha
     ids.sort_by(|a, b| a.natural_cmp(b).then_with(|| a.0.cmp(&b.0)));
     let mut cited = Vec::new();
     for id in ids {
-        if let Some(Standing::Stored(rule)) = rules.standing(id)? {
+        if let Some(rule) = rules.find(id)? {
             cited.push(Cited {
-                rule: *rule,
+                rule: rule.clone(),
                 locations: index.locations(id),
             });
         }
@@ -236,8 +236,7 @@ mod tests {
 
     #[test]
     fn an_identifier_without_a_rule_is_left_out() {
-        let mut rules = RuleSet::empty();
-        rules.retired.push(RuleId("RULE-1".to_owned()));
+        let rules = RuleSet::empty();
         let cited = cited_rules(&rules, &index("// @rule RULE-1 RULE-2\n"));
         assert_eq!(cited, Ok(Vec::new()));
     }

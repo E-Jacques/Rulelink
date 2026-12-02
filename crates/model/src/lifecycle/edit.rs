@@ -1,7 +1,8 @@
-//! Changing the fields of a `proposed` Rule. Not a transition: the status stays, but the
-//! same check gates it.
+//! Changing the fields of a `proposed` Rule: the [`Action::Edit`] loop of the table, which keeps
+//! the status.
 
-use crate::{EditError, RuleEdit, RuleId, RuleSet, RuleStatus};
+use super::Action;
+use crate::{EditError, RuleEdit, RuleId, RuleSet};
 
 impl RuleSet {
     /// Replaces the fields `edit` gives on the `proposed` Rule `id`; the others and the
@@ -14,9 +15,6 @@ impl RuleSet {
     /// not in the Source; [`EditError::SelfRelated`] if the Rule is given as related to
     /// itself. Nothing changes.
     pub fn edit(&mut self, id: &RuleId, edit: RuleEdit) -> Result<bool, EditError> {
-        let at = self
-            .position(id, "edit", RuleStatus::Proposed)
-            .map_err(EditError::Refused)?;
         if let Some(related) = edit.related() {
             if related.contains(id) {
                 return Err(EditError::SelfRelated(id.clone()));
@@ -25,20 +23,23 @@ impl RuleSet {
                 return Err(EditError::UnknownRelated(unknown.clone()));
             }
         }
-        let before = self.rules[at].clone();
-        edit.apply_to(&mut self.rules[at]);
-        Ok(self.rules[at] != before)
+        let rule = self
+            .transition(id, Action::Edit)
+            .map_err(EditError::Refused)?;
+        let before = rule.clone();
+        edit.apply_to(rule);
+        Ok(*rule != before)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::support::{
-        assert_refused_unless, assert_shared_identifier_refused, assert_unknown_rule_refused, id,
-        set_with,
+        assert_refused_unless_allowed, assert_shared_identifier_refused,
+        assert_unknown_rule_refused, id, set_with,
     };
     use super::*;
-    use crate::{LifecycleError, Scope};
+    use crate::{LifecycleError, RuleStatus, Scope};
 
     /// The lifecycle refusal inside `err`; any other cause fails the test.
     fn refusal(err: EditError) -> LifecycleError {
@@ -164,7 +165,7 @@ mod tests {
 
     #[test]
     fn is_refused_unless_proposed() {
-        assert_refused_unless(RuleStatus::Proposed, "edit", |s| {
+        assert_refused_unless_allowed(Action::Edit, |s| {
             s.edit(&id(1), edit(Some("T"), None, None))
                 .map(drop)
                 .map_err(refusal)
@@ -173,7 +174,7 @@ mod tests {
 
     #[test]
     fn is_refused_for_a_shared_identifier() {
-        assert_shared_identifier_refused(RuleStatus::Proposed, "edit", |s| {
+        assert_shared_identifier_refused(RuleStatus::Proposed, Action::Edit, |s| {
             s.edit(&id(1), edit(Some("T"), None, None))
                 .map(drop)
                 .map_err(refusal)
@@ -202,13 +203,5 @@ mod tests {
             Err(EditError::SelfRelated(id(1)))
         );
         assert_eq!(set, before);
-    }
-
-    #[test]
-    fn a_rule_listed_as_retired_can_still_be_edited_while_proposed() {
-        let mut set = set_with(RuleStatus::Proposed);
-        set.retired.push(id(1));
-        assert_eq!(set.edit(&id(1), edit(Some("New"), None, None)), Ok(true));
-        assert_eq!(set.rules[0].title, "New");
     }
 }

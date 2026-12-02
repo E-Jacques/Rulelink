@@ -1,62 +1,188 @@
-//! Rule lifecycle: one file per transition, the checks they share live here.
+//! Rule lifecycle: a state machine over [`RuleStatus`], written as one transition table,
+//! [`RuleStatus::after`]. One file per [`Action`]; the lookup they share lives here.
 //!
-//! `proposed → validated` ([`approve`]), `proposed → rejected` ([`reject`]) and
-//! `validated → obsolete` ([`obsolete`]). [`edit`] is not a transition: it changes the fields
-//! of a `proposed` Rule, gated by the same status check. Each operation checks everything
-//! first and mutates last, so a refusal leaves the [`RuleSet`] untouched.
+//! Each operation checks what needs the whole [`RuleSet`] first, then finds the Rule and moves
+//! it through the table, so a refusal leaves the set untouched.
 
 mod approve;
 mod edit;
 mod obsolete;
 mod reject;
 
-use crate::{LifecycleError, Rule, RuleId, RuleSet, RuleStatus};
+use crate::{LifecycleError, Rule, RuleId, RuleSet, RuleStatus, SharedIdentifier};
+
+/// What a person asks the lifecycle to do with a Rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// `rules approve`.
+    Approve,
+    /// `rules reject`.
+    Reject,
+    /// `rules obsolete`.
+    Obsolete,
+    /// `rules edit`: changes the fields, not the status.
+    Edit,
+}
+
+impl Action {
+    /// Every action.
+    pub const ALL: [Self; 4] = [Self::Approve, Self::Reject, Self::Obsolete, Self::Edit];
+
+    /// The only status [`RuleStatus::after`] accepts this action from.
+    ///
+    /// ```
+    /// use rulelink_model::{Action, RuleStatus};
+    ///
+    /// assert_eq!(Action::Obsolete.required(), RuleStatus::Validated);
+    /// ```
+    ///
+    /// # Panics
+    /// Never: the table has one starting status for each action, which a test checks.
+    #[must_use]
+    pub fn required(self) -> RuleStatus {
+        RuleStatus::ALL
+            .into_iter()
+            .find(|status| status.after(self).is_some())
+            .expect("the transition table has a starting status for every action")
+    }
+}
+
+impl std::fmt::Display for Action {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Approve => "approve",
+            Self::Reject => "reject",
+            Self::Obsolete => "obsolete",
+            Self::Edit => "edit",
+        })
+    }
+}
+
+impl RuleStatus {
+    /// The status a Rule has after `action`, or `None` if the lifecycle does not allow it.
+    /// The whole lifecycle is this table.
+    ///
+    /// ```
+    /// use rulelink_model::{Action, RuleStatus};
+    ///
+    /// assert_eq!(RuleStatus::Proposed.after(Action::Approve), Some(RuleStatus::Validated));
+    /// assert_eq!(RuleStatus::Validated.after(Action::Edit), None);
+    /// ```
+    #[must_use]
+    pub fn after(self, action: Action) -> Option<Self> {
+        use Action::{Approve, Edit, Obsolete, Reject};
+        match (self, action) {
+            (Self::Proposed, Approve) => Some(Self::Validated),
+            (Self::Proposed, Reject) => Some(Self::Rejected),
+            (Self::Proposed, Edit) => Some(Self::Proposed),
+            (Self::Validated, Obsolete) => Some(Self::Obsolete),
+            _ => None,
+        }
+    }
+}
 
 impl RuleSet {
-    /// The Rule named `id`, if the Source holds it.
-    #[must_use]
-    pub fn find(&self, id: &RuleId) -> Option<&Rule> {
-        self.rules.iter().find(|r| &r.id == id)
+    /// The one Rule that has `id`, or `None` if no Rule has it.
+    ///
+    /// # Errors
+    /// [`SharedIdentifier`] if several Rules have `id`: none of them is the Rule it names.
+    pub fn find(&self, id: &RuleId) -> Result<Option<&Rule>, SharedIdentifier> {
+        let mut held = self.rules.iter().filter(|rule| &rule.id == id);
+        let first = held.next();
+        if held.next().is_some() {
+            Err(SharedIdentifier(id.clone()))
+        } else {
+            Ok(first)
+        }
     }
 
-    /// Index of the one Rule `id` if it is in the status `required`; the check every
-    /// transition shares.
-    fn position(
-        &self,
-        id: &RuleId,
-        action: &'static str,
-        required: RuleStatus,
-    ) -> Result<usize, LifecycleError> {
-        let at = self
-            .only(id)
+    /// [`find`](Self::find), to change the Rule.
+    ///
+    /// # Errors
+    /// [`SharedIdentifier`] if several Rules have `id`.
+    pub fn find_mut(&mut self, id: &RuleId) -> Result<Option<&mut Rule>, SharedIdentifier> {
+        let mut held = self.rules.iter_mut().filter(|rule| &rule.id == id);
+        let first = held.next();
+        if held.next().is_some() {
+            Err(SharedIdentifier(id.clone()))
+        } else {
+            Ok(first)
+        }
+    }
+
+    /// Moves the Rule `id` through the table by `action`, and returns it for the changes that
+    /// come with the action. Every check on the rest of the set must run before.
+    fn transition(&mut self, id: &RuleId, action: Action) -> Result<&mut Rule, LifecycleError> {
+        let rule = self
+            .find_mut(id)
             .map_err(|_| LifecycleError::SharedIdentifier {
                 id: id.clone(),
                 action,
             })?
             .ok_or_else(|| LifecycleError::RuleNotFound(id.clone()))?;
-        let status = self.rules[at].status;
-        if status == required {
-            Ok(at)
-        } else {
-            Err(LifecycleError::TransitionRefused {
+        let status = rule.status;
+        rule.status = status
+            .after(action)
+            .ok_or_else(|| LifecycleError::TransitionRefused {
                 id: id.clone(),
                 status,
-                required,
+                required: action.required(),
                 action,
-            })
+            })?;
+        Ok(rule)
+    }
+}
+
+#[cfg(test)]
+mod table {
+    use super::*;
+
+    #[test]
+    fn each_action_starts_from_exactly_one_status() {
+        for action in Action::ALL {
+            let from: Vec<RuleStatus> = RuleStatus::ALL
+                .into_iter()
+                .filter(|status| status.after(action).is_some())
+                .collect();
+            assert_eq!(from, [action.required()], "{action}");
         }
     }
 
-    pub(crate) fn retire(&mut self, id: &RuleId) {
-        if !self.retired.contains(id) {
-            self.retired.push(id.clone());
+    #[test]
+    fn rejected_and_obsolete_are_final_and_retire_the_identifier() {
+        for status in RuleStatus::ALL {
+            let is_final = Action::ALL.iter().all(|a| status.after(*a).is_none());
+            assert_eq!(is_final, status.retires_identifier(), "{status}");
         }
+    }
+
+    #[test]
+    fn find_singles_out_no_rule_or_one_and_refuses_to_choose_between_several() {
+        let mut set = super::support::set_with(RuleStatus::Proposed);
+        let (one, unknown) = (super::support::id(1), super::support::id(9));
+        assert_eq!(set.find(&unknown), Ok(None));
+        assert_eq!(set.find(&one).ok().flatten().map(|r| &r.id), Some(&one));
+        set.rules[1].id = one.clone();
+        assert_eq!(set.find(&one), Err(SharedIdentifier(one.clone())));
+        assert_eq!(
+            set.find_mut(&one).map(|r| r.is_some()),
+            Err(SharedIdentifier(one))
+        );
+    }
+
+    #[test]
+    fn edit_keeps_the_status() {
+        assert_eq!(
+            RuleStatus::Proposed.after(Action::Edit),
+            Some(RuleStatus::Proposed)
+        );
     }
 }
 
 /// Fixtures shared by the tests of the transitions.
 #[cfg(test)]
 mod support {
+    use super::Action;
     use crate::{IdPrefix, LifecycleError, RuleDraft, RuleId, RuleSet, RuleStatus};
 
     pub(super) fn id(n: u32) -> RuleId {
@@ -77,18 +203,21 @@ mod support {
     }
 
     pub(super) fn status(set: &RuleSet, n: u32) -> RuleStatus {
-        set.find(&id(n)).map(|r| r.status).expect("rule present")
+        set.find(&id(n))
+            .ok()
+            .flatten()
+            .map(|r| r.status)
+            .expect("rule present")
     }
 
-    /// Asserts that `run` on RULE-001 in every status but `allowed` is refused with a
-    /// `TransitionRefused` naming `action`, and changes nothing.
-    pub(super) fn assert_refused_unless(
-        allowed: RuleStatus,
-        action: &'static str,
+    /// Asserts that `run` (doing `action`) on RULE-001 in every status the table refuses is
+    /// refused with a `TransitionRefused` naming `action`, and changes nothing.
+    pub(super) fn assert_refused_unless_allowed(
+        action: Action,
         run: impl Fn(&mut RuleSet) -> Result<(), LifecycleError>,
     ) {
-        use RuleStatus::{Obsolete, Proposed, Rejected, Validated};
-        for from in [Proposed, Validated, Rejected, Obsolete] {
+        let allowed = action.required();
+        for from in RuleStatus::ALL {
             if from == allowed {
                 continue;
             }
@@ -111,7 +240,7 @@ mod support {
     /// Identifier, and changes nothing.
     pub(super) fn assert_shared_identifier_refused(
         from: RuleStatus,
-        action: &'static str,
+        action: Action,
         run: impl Fn(&mut RuleSet) -> Result<(), LifecycleError>,
     ) {
         let mut set = set_with(from);

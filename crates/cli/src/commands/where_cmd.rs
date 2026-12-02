@@ -4,7 +4,7 @@ use clap::Args;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{Error, RuleId};
 
-use super::citations::{place, retirement, uncited};
+use super::citations::{place, retired_rule, uncited};
 use super::open;
 use crate::presenter::Presenter;
 
@@ -23,7 +23,7 @@ pub(super) async fn run(
 ) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
     let found = rulelink_app::links::locate(&open(cancel, out)?, &id).await?;
-    if let Some(retired) = retirement(&id, &found.standing) {
+    if let Some(retired) = retired_rule(&found.rule) {
         out.log(retired)?;
     } else if found.locations.is_empty() {
         out.log(uncited(&id))?;

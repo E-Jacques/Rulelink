@@ -3,7 +3,6 @@
 mod draft;
 mod error;
 mod id_prefix;
-mod identifier;
 mod lifecycle;
 mod put;
 mod rule;
@@ -17,7 +16,7 @@ pub use error::{
     LifecycleError, PutError, SharedIdentifier, UnknownStatus,
 };
 pub use id_prefix::{DEFAULT_ID_PREFIX, IdPrefix};
-pub use identifier::Standing;
+pub use lifecycle::Action;
 pub use rule::{Origin, Rule, RuleId, RuleStatus, Scope};
 pub use ruleset::{FORMAT_VERSION, RuleSet};
 pub use search::{SearchText, StatementKey};

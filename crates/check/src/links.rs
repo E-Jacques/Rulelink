@@ -27,15 +27,11 @@ fn citations<'a>(rules: &'a RuleSet, links: &'a LinkIndex) -> impl Iterator<Item
     })
 }
 
-/// What is wrong with citing `id`, if anything. A Rule in the Source decides by its status;
-/// `retired` only speaks for an Identifier that has no Rule.
+/// What is wrong with citing `id`, if anything: the status of its Rule decides. The code is
+/// not checked while several Rules share an Identifier, so `find` singles out one here.
 fn problem_of_citing(rules: &RuleSet, id: &RuleId) -> Option<Problem> {
-    let Some(rule) = rules.find(id) else {
-        return Some(if rules.retired.contains(id) {
-            Problem::Retired
-        } else {
-            Problem::Unknown
-        });
+    let Ok(Some(rule)) = rules.find(id) else {
+        return Some(Problem::Unknown);
     };
     match rule.status {
         RuleStatus::Validated => None,

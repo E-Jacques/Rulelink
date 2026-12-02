@@ -91,7 +91,7 @@ pub(crate) fn in_rules_file(project: &Workspace, problem: &dyn std::fmt::Display
 ///
 /// # Errors
 /// [`Error::Input`] if the Rule does not exist or is not `proposed`, [`Error::Source`] if
-/// several Rules have the Identifier or it is listed as retired; otherwise as [`add`].
+/// several Rules have the Identifier; otherwise as [`add`].
 pub async fn approve(project: &Workspace, id: &RuleId) -> Result<(), Error> {
     update_source(project, |set| {
         set.approve(id).map_err(|e| refused(project, e))
@@ -99,7 +99,7 @@ pub async fn approve(project: &Workspace, id: &RuleId) -> Result<(), Error> {
     .await
 }
 
-/// Moves a `proposed` Rule to `rejected` and retires its Identifier.
+/// Moves a `proposed` Rule to `rejected`, which retires its Identifier.
 ///
 /// # Errors
 /// [`Error::Input`] if the Rule does not exist or is not `proposed`, [`Error::Source`] if
@@ -111,7 +111,7 @@ pub async fn reject(project: &Workspace, id: &RuleId) -> Result<(), Error> {
     .await
 }
 
-/// Moves a `validated` Rule to `obsolete`, retires its Identifier and records the Rule that
+/// Moves a `validated` Rule to `obsolete`, which retires its Identifier, and records the Rule that
 /// replaces it, if any.
 ///
 /// # Errors
