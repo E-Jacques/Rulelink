@@ -98,7 +98,7 @@ pub enum LifecycleError {
 pub enum EditError {
     /// The Rule does not exist, is not `proposed`, or several Rules have its Identifier.
     #[error(transparent)]
-    Refused(LifecycleError),
+    Refused(#[from] LifecycleError),
     /// A `--related` Identifier names no Rule of the Source.
     #[error(
         "cannot record `{0}` as a related Rule (--related): no Rule has this Identifier; run `rulelink rules list` to see the Identifiers"

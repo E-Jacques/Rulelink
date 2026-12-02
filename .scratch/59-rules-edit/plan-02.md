@@ -10,9 +10,9 @@ Done in PR #79, on top of `rules edit`, as the user asked.
   `Action::required(self) -> RuleStatus` is derived from the table (the single status from which it is allowed), so the refusal message keeps "a proposed Rule is required".
 - **Typed action.** `pub enum Action { Approve, Reject, Obsolete, Edit }` with `Display` (`approve`, …). It replaces `&'static str` in `LifecycleError::{TransitionRefused, SharedIdentifier}`. The messages stay byte for byte.
 - **Lookup.** `RuleSet::find(&id) -> Result<Option<&Rule>, SharedIdentifier>` and `find_mut`. The old `find` (first match) and `standing`/`only` merge into these. `Standing` goes, because `RetiredWithoutRule` was its only reason to exist. `app::Located` holds `rule: Rule`.
-- **Order of checks.** Set-level checks first (replacement exists and is not self, related exist and are not self), then `find_mut`, then the table, then the change. A refusal still changes nothing. Change: for an unknown Rule *and* an unknown replacement, the replacement error now comes first. This is accepted as an edge case and covered by no test today.
+- **Order of checks.** The Rule and its status first (unknown, shared, wrong status), then the set-level checks (replacement exists and is not self, related exist and are not self), then the change. A refusal still changes nothing. This is the order before the change, kept on review.
 - **`retired` removed.** Gone from `RuleSet`, `add` (the numbering takes the max of the sequence and the Rules present), `put` (it refuses only to put a stored rejected/obsolete Rule back as proposed/validated), `check` (RL102, `Problem::Retired`, `IdentifierAt::Retired`), `link::context` test, the JSON adapter tests and the schema (`cargo xtask schemas`).
-- **Old files.** `deny_unknown_fields` already refuses the key. `shape::refuse_positional` adds a dedicated WrongShape: "`retired` is no longer part of the rules file: delete it; a rejected or obsolete Rule keeps its Identifier retired". `check` shows it as RL100, and other commands exit with 3.
+- **Old files.** `deny_unknown_fields` already refuses the key. `shape::refuse_removed_keys` adds a dedicated WrongShape: "`retired` is no longer part of the rules file: delete it; a rejected or obsolete Rule keeps its Identifier retired". `check` shows it as RL100, and other commands exit with 3.
 
 ## input-boundaries
 

@@ -27,11 +27,14 @@ fn citations<'a>(rules: &'a RuleSet, links: &'a LinkIndex) -> impl Iterator<Item
     })
 }
 
-/// What is wrong with citing `id`, if anything: the status of its Rule decides. The code is
-/// not checked while several Rules share an Identifier, so `find` singles out one here.
+/// What is wrong with citing `id`, if anything: the status of its Rule decides. An Identifier
+/// several Rules share is `RL003`, which stops the code check before this runs; should it
+/// still come here, nothing more is said about it.
 fn problem_of_citing(rules: &RuleSet, id: &RuleId) -> Option<Problem> {
-    let Ok(Some(rule)) = rules.find(id) else {
-        return Some(Problem::Unknown);
+    let rule = match rules.find(id) {
+        Ok(Some(rule)) => rule,
+        Ok(None) => return Some(Problem::Unknown),
+        Err(_shared) => return None,
     };
     match rule.status {
         RuleStatus::Validated => None,

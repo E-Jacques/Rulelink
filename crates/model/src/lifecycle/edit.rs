@@ -15,17 +15,18 @@ impl RuleSet {
     /// not in the Source; [`EditError::SelfRelated`] if the Rule is given as related to
     /// itself. Nothing changes.
     pub fn edit(&mut self, id: &RuleId, edit: RuleEdit) -> Result<bool, EditError> {
-        if let Some(related) = edit.related() {
+        let rule = self.transition(id, Action::Edit, |set| {
+            let Some(related) = edit.related() else {
+                return Ok(());
+            };
             if related.contains(id) {
                 return Err(EditError::SelfRelated(id.clone()));
             }
-            if let Some(unknown) = self.first_unknown(related) {
-                return Err(EditError::UnknownRelated(unknown.clone()));
+            match set.first_unknown(related) {
+                Some(unknown) => Err(EditError::UnknownRelated(unknown.clone())),
+                None => Ok(()),
             }
-        }
-        let rule = self
-            .transition(id, Action::Edit)
-            .map_err(EditError::Refused)?;
+        })?;
         let before = rule.clone();
         edit.apply_to(rule);
         Ok(*rule != before)
@@ -203,5 +204,19 @@ mod tests {
             Err(EditError::SelfRelated(id(1)))
         );
         assert_eq!(set, before);
+    }
+
+    #[test]
+    fn the_status_is_checked_before_the_related_rules() {
+        let mut set = set_with(RuleStatus::Validated);
+        assert_eq!(
+            set.edit(&id(1), edit(Some("T"), None, Some(&[id(9)]))),
+            Err(EditError::Refused(LifecycleError::TransitionRefused {
+                id: id(1),
+                status: RuleStatus::Validated,
+                required: RuleStatus::Proposed,
+                action: Action::Edit,
+            }))
+        );
     }
 }

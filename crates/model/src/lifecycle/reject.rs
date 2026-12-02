@@ -10,7 +10,8 @@ impl RuleSet {
     /// [`LifecycleError`] if the Rule does not exist or is not `proposed`, or if several Rules
     /// have the Identifier. Nothing changes.
     pub fn reject(&mut self, id: &RuleId) -> Result<(), LifecycleError> {
-        self.transition(id, Action::Reject).map(drop)
+        self.transition(id, Action::Reject, |_| Ok::<_, LifecycleError>(()))
+            .map(drop)
     }
 }
 

@@ -1,8 +1,8 @@
 //! Rule lifecycle: a state machine over [`RuleStatus`], written as one transition table,
 //! [`RuleStatus::after`]. One file per [`Action`]; the lookup they share lives here.
 //!
-//! Each operation checks what needs the whole [`RuleSet`] first, then finds the Rule and moves
-//! it through the table, so a refusal leaves the set untouched.
+//! Each operation checks the Rule and its status, then what needs the whole [`RuleSet`], and
+//! only then moves the Rule through the table, so a refusal leaves the set untouched.
 
 mod approve;
 mod edit;
@@ -25,7 +25,9 @@ pub enum Action {
 }
 
 impl Action {
-    /// The only status [`RuleStatus::after`] accepts this action from.
+    /// The only status [`RuleStatus::after`] accepts this action from. The MVP table has one
+    /// per action; a second one (such as editing a `validated` Rule) changes this method and
+    /// [`LifecycleError::TransitionRefused`](crate::LifecycleError::TransitionRefused).
     ///
     /// ```
     /// use rulelink_model::{Action, RuleStatus};
@@ -84,13 +86,7 @@ impl RuleSet {
     /// # Errors
     /// [`SharedIdentifier`] if several Rules have `id`: none of them is the Rule it names.
     pub fn find(&self, id: &RuleId) -> Result<Option<&Rule>, SharedIdentifier> {
-        let mut held = self.rules.iter().filter(|rule| &rule.id == id);
-        let first = held.next();
-        if held.next().is_some() {
-            Err(SharedIdentifier(id.clone()))
-        } else {
-            Ok(first)
-        }
+        Ok(self.index_of(id)?.map(|at| &self.rules[at]))
     }
 
     /// [`find`](Self::find), to change the Rule.
@@ -98,8 +94,14 @@ impl RuleSet {
     /// # Errors
     /// [`SharedIdentifier`] if several Rules have `id`.
     pub fn find_mut(&mut self, id: &RuleId) -> Result<Option<&mut Rule>, SharedIdentifier> {
-        let mut held = self.rules.iter_mut().filter(|rule| &rule.id == id);
-        let first = held.next();
+        Ok(self.index_of(id)?.map(|at| &mut self.rules[at]))
+    }
+
+    /// Where the one Rule that has `id` sits in `rules`: the lookup behind [`find`](Self::find)
+    /// and [`find_mut`](Self::find_mut).
+    pub(crate) fn index_of(&self, id: &RuleId) -> Result<Option<usize>, SharedIdentifier> {
+        let mut held = self.rules.iter().enumerate().filter(|(_, r)| &r.id == id);
+        let first = held.next().map(|(at, _)| at);
         if held.next().is_some() {
             Err(SharedIdentifier(id.clone()))
         } else {
@@ -108,17 +110,36 @@ impl RuleSet {
     }
 
     /// Moves the Rule `id` through the table by `action`, and returns it for the changes that
-    /// come with the action. Every check on the rest of the set must run before.
-    fn transition(&mut self, id: &RuleId, action: Action) -> Result<&mut Rule, LifecycleError> {
-        let rule = self
-            .find_mut(id)
+    /// come with the action. The Rule and its status are checked first, then `check` on the
+    /// rest of the set; nothing changes until both pass.
+    fn transition<E: From<LifecycleError>>(
+        &mut self,
+        id: &RuleId,
+        action: Action,
+        check: impl FnOnce(&Self) -> Result<(), E>,
+    ) -> Result<&mut Rule, E> {
+        let (at, to) = self.next_status(id, action)?;
+        check(self)?;
+        let rule = &mut self.rules[at];
+        rule.status = to;
+        Ok(rule)
+    }
+
+    /// Where the one Rule `id` sits, and the status it would have after `action`.
+    fn next_status(
+        &self,
+        id: &RuleId,
+        action: Action,
+    ) -> Result<(usize, RuleStatus), LifecycleError> {
+        let at = self
+            .index_of(id)
             .map_err(|_| LifecycleError::SharedIdentifier {
                 id: id.clone(),
                 action,
             })?
             .ok_or_else(|| LifecycleError::RuleNotFound(id.clone()))?;
-        let status = rule.status;
-        rule.status = status
+        let status = self.rules[at].status;
+        let to = status
             .after(action)
             .ok_or_else(|| LifecycleError::TransitionRefused {
                 id: id.clone(),
@@ -126,7 +147,7 @@ impl RuleSet {
                 required: action.required(),
                 action,
             })?;
-        Ok(rule)
+        Ok((at, to))
     }
 }
 
@@ -140,6 +161,14 @@ mod table {
         Action::Obsolete,
         Action::Edit,
     ];
+
+    /// Fails to compile when an `Action` is added, until it is listed in [`ACTIONS`].
+    #[allow(dead_code)]
+    fn every_action_is_listed(action: Action) {
+        match action {
+            Action::Approve | Action::Reject | Action::Obsolete | Action::Edit => {}
+        }
+    }
 
     #[test]
     fn each_action_starts_from_exactly_one_status() {

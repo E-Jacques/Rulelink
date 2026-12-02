@@ -10,7 +10,8 @@ impl RuleSet {
     /// [`LifecycleError`] if the Rule does not exist or is not `proposed`, or if several Rules
     /// have the Identifier. Nothing changes.
     pub fn approve(&mut self, id: &RuleId) -> Result<(), LifecycleError> {
-        self.transition(id, Action::Approve).map(drop)
+        self.transition(id, Action::Approve, |_| Ok::<_, LifecycleError>(()))
+            .map(drop)
     }
 }
 

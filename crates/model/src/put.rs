@@ -8,7 +8,10 @@ impl RuleSet {
     /// this, so all of them apply the same checks.
     ///
     /// It cannot tell an intended addition from a replacement: allocate the Identifier of a
-    /// new Rule first.
+    /// new Rule first. It saves a Rule as given and does not go through the lifecycle table
+    /// ([`RuleStatus::after`](crate::RuleStatus::after)): only a retired Rule coming back into
+    /// use is refused. An Identifier no Rule has is saved even if its number was allocated
+    /// before, as after a Rule deleted by hand: allocating is the caller's job.
     ///
     /// ```
     /// use rulelink_model::{IdPrefix, RuleDraft, RuleSet};
@@ -28,18 +31,17 @@ impl RuleSet {
     /// [`PutError::Retired`] for a stored `rejected` or `obsolete` Rule that would come back
     /// into use as `proposed` or `validated`. Nothing changes then.
     pub fn put(&mut self, rule: Rule) -> Result<(), PutError> {
-        let id = rule.id.clone();
-        let Ok(stored) = self.find(&id) else {
-            return Err(PutError::Shared(id));
+        let Ok(at) = self.index_of(&rule.id) else {
+            return Err(PutError::Shared(rule.id));
         };
-        let was_retired = stored.is_some_and(|stored| stored.status.retires_identifier());
+        let was_retired = at.is_some_and(|at| self.rules[at].status.retires_identifier());
         if was_retired && !rule.status.retires_identifier() {
-            return Err(PutError::Retired(id));
+            return Err(PutError::Retired(rule.id));
         }
-        self.record_number(&id);
-        match self.find_mut(&id) {
-            Ok(Some(stored)) => *stored = rule,
-            _ => self.rules.push(rule),
+        self.record_number(&rule.id);
+        match at {
+            Some(at) => self.rules[at] = rule,
+            None => self.rules.push(rule),
         }
         Ok(())
     }
@@ -138,6 +140,15 @@ mod tests {
             Err(PutError::Shared(RuleId("RULE-001".into())))
         );
         assert_eq!(set, before);
+    }
+
+    /// Without the Rule, nothing says the number was retired: `add` would skip it, `put` cannot.
+    #[test]
+    fn an_identifier_no_rule_has_is_saved_even_below_the_sequence() {
+        let mut set = RuleSet::empty();
+        set.sequences.insert("RULE".into(), 9);
+        assert_eq!(set.put(rule("RULE-007", RuleStatus::Proposed)), Ok(()));
+        assert_eq!(set.sequences.get("RULE"), Some(&9));
     }
 
     #[test]

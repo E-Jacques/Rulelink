@@ -16,15 +16,19 @@ impl RuleSet {
         id: &RuleId,
         superseded_by: Option<&RuleId>,
     ) -> Result<(), LifecycleError> {
-        if let Some(replacement) = superseded_by {
+        let rule = self.transition(id, Action::Obsolete, |set| {
+            let Some(replacement) = superseded_by else {
+                return Ok(());
+            };
             if replacement == id {
-                return Err(LifecycleError::SelfReplacement(id.clone()));
+                Err(LifecycleError::SelfReplacement(id.clone()))
+            } else if matches!(set.find(replacement), Ok(None)) {
+                Err(LifecycleError::ReplacementNotFound(replacement.clone()))
+            } else {
+                Ok(())
             }
-            if matches!(self.find(replacement), Ok(None)) {
-                return Err(LifecycleError::ReplacementNotFound(replacement.clone()));
-            }
-        }
-        self.transition(id, Action::Obsolete)?.superseded_by = superseded_by.cloned();
+        })?;
+        rule.superseded_by = superseded_by.cloned();
         Ok(())
     }
 }
@@ -90,5 +94,22 @@ mod tests {
     #[test]
     fn is_refused_for_an_unknown_rule() {
         assert_unknown_rule_refused(|s, id| s.obsolete(id, None));
+    }
+
+    #[test]
+    fn the_rule_is_checked_before_its_replacement() {
+        let mut set = set_with(RuleStatus::Validated);
+        set.rules[1].id = id(1);
+        assert_eq!(
+            set.obsolete(&id(1), Some(&id(9))),
+            Err(LifecycleError::SharedIdentifier {
+                id: id(1),
+                action: Action::Obsolete
+            })
+        );
+        assert_eq!(
+            set.obsolete(&id(8), Some(&id(8))),
+            Err(LifecycleError::RuleNotFound(id(8)))
+        );
     }
 }

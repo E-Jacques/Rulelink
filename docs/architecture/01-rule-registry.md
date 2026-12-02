@@ -198,7 +198,7 @@ pub enum LifecycleError {
 }
 ```
 
-Each operation runs the checks that need the whole rule set first (the replacement or the related rules exist), then finds the rule with `find_mut` and moves it through the table. A refusal changes nothing.
+Each operation finds the rule and checks its status against the table first, then runs the checks that need the whole rule set (the replacement or the related rules exist), and only then changes the rule. A refusal changes nothing.
 
 ### 5.2 Identifier allocation — **Strategy** pattern
 

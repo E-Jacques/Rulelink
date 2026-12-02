@@ -56,7 +56,7 @@ A previously validated Rule that no longer applies. Its identifier is retired.
 A proposed Rule a human declined. It stays in the Source so it is not proposed again, and its identifier is retired.
 
 **Retired identifier**:
-The Identifier of a rejected or obsolete Rule. Rulelink never allocates it again. Deleting the Rule from the Source by hand loses that knowledge, so keep rejected and obsolete Rules instead.
+The Identifier of a rejected or obsolete Rule. Rulelink never allocates it again. Deleting the Rule from the Source by hand still keeps its number from being allocated again, but loses its status: code that cites it is then reported as citing an unknown Identifier. Keep rejected and obsolete Rules instead.
 
 ## Linking
 
