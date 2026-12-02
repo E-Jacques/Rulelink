@@ -25,7 +25,7 @@
 | Release pipeline: release-plz + dist, GitHub releases, npm package |  ●  |     |     |
 | Shell and PowerShell installers (amends ADR-0001, see ADR-0004)    |  ●  |     |     |
 | Docker image                                                       |     |  ●  |     |
-| crates.io publication of every library crate                       |  ●  |     |     |
+| crates.io publication of every library crate                       |     |  ●  |     |
 | Signed artefacts, SBOM, build provenance attestations              |  ●  |     |     |
 | Homebrew, Scoop, winget                                            |     |  ●  |     |
 | VS Code extension release (per-platform VSIX)                      |     |  ●  |     |
@@ -54,11 +54,11 @@ Public contracts are versioned independently of the binary, because they evolve 
 
 | Artefact                                                                                                      | Scheme                                       | Strategy                                                                               | Published to                                                                                       |
 | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `rulelink` binary (`rulelink-cli`)                                                                            | SemVer, `0.x` until the format is frozen     | Lockstep with every internal crate (`workspace.package.version`)                       | GitHub releases (archives, shell and PowerShell installers), npm, crates.io (V1: Docker, Homebrew) |
-| Other library crates (`registry`, `link`, `check`, `import`, `publish`, `config`, `app`, `lsp`, `adapters/*`) | Same as the binary                           | Lockstep, published in dependency order by release-plz                                 | crates.io                                                                                          |
+| `rulelink` binary (`rulelink-cli`)                                                                            | SemVer, `0.x` until the format is frozen     | Lockstep with every internal crate (`workspace.package.version`)                       | GitHub releases (archives, shell and PowerShell installers), npm (V1: crates.io, Docker, Homebrew) |
+| Other library crates (`registry`, `link`, `check`, `import`, `publish`, `config`, `app`, `lsp`, `adapters/*`) | Same as the binary                           | Lockstep, published in dependency order by release-plz                                 | crates.io from V1                                                                                  |
 | `xtask`, `rulelink-e2e`                                                                                       | —                                            | `publish = false`                                                                      | —                                                                                                  |
-| `rulelink-model`                                                                                              | SemVer, `1.x` from the first public release  | Independent, checked by `cargo-semver-checks`                                          | crates.io                                                                                          |
-| `rulelink-adapter-sdk`                                                                                        | SemVer                                       | Independent, checked by `cargo-semver-checks`                                          | crates.io                                                                                          |
+| `rulelink-model`                                                                                              | SemVer, `1.x` from the first public release  | Independent, checked by `cargo-semver-checks`                                          | crates.io from V1                                                                                  |
+| `rulelink-adapter-sdk`                                                                                        | SemVer                                       | Independent, checked by `cargo-semver-checks`                                          | crates.io from V1                                                                                  |
 | Rule file format                                                                                              | Integer (`"format": 1`)                      | Bumped only on breaking change                                                         | JSON Schema in `schemas/`                                                                          |
 | External adapter protocol                                                                                     | `major.minor` (`1.0`)                        | Negotiated at `initialize` ([architecture/02](../architecture/02-sources-of-truth.md)) | JSON Schema                                                                                        |
 | JSON output schemas                                                                                           | `name/vN`                                    | One version per breaking change                                                        | JSON Schema                                                                                        |
@@ -83,7 +83,7 @@ sequenceDiagram
     Dev->>GH: merges the release PR
     GH->>RP: push on main
     RP->>GH: creates tags (rulelink-cli v0.4.0, rulelink-model v1.2.0...)
-    RP->>CH: publishes changed library crates to crates.io
+    RP->>CH: V1: publishes changed library crates to crates.io
     GH->>DIST: tag rulelink-cli v0.4.0
     DIST->>DIST: build matrix (Linux musl x86_64 and arm64, macOS universal, Windows)
     DIST->>DIST: checksums, SBOM, signatures, provenance attestations
@@ -93,7 +93,8 @@ sequenceDiagram
 
 | Step                                                                  | Tool                                                                          | Release |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------- |
-| Version bumps, changelogs, tags, crates.io                            | release-plz                                                                   | MVP     |
+| Version bumps, changelogs, tags                                       | release-plz                                                                   | MVP     |
+| crates.io publication                                                 | release-plz                                                                   | V1      |
 | Cross-platform binaries, shell and PowerShell installers, npm wrapper | dist (formerly cargo-dist)                                                    | MVP     |
 | Homebrew                                                              | dist                                                                          | V1      |
 | Release dry run on every PR                                           | `dist plan` ([Repository structure](01-repository-structure.md), section 9.1) | MVP     |
@@ -128,7 +129,7 @@ sequenceDiagram
 - `cargo deny check` (advisories, licences, sources) on every PR and nightly.
 - GitHub Actions pinned by commit SHA; Dependabot or Renovate for updates.
 - Release binaries signed and published with checksums, SBOM and provenance attestations, so `gh attestation verify` can check them.
-- crates.io publication through trusted publishing from CI, with no long-lived token where the registry supports it (to be verified at implementation time).
+- From V1, crates.io publication through trusted publishing from CI, with no long-lived token where the registry supports it (to be verified at implementation time).
 
 ## 5. Entry points
 
@@ -177,7 +178,7 @@ flowchart LR
 
 - `dist plan` succeeds on every PR; a full release dry run (`release-plz release --dry-run`) runs nightly.
 - `cargo xtask release-check` passes on every release PR.
-- The `smoke-test` workflow runs on every tag, between the build and the npm publish: the built archive starts on Linux, macOS (x86_64 and arm64) and Windows, the shell and PowerShell installers are present, parse and point at the release being built, and the npm tarball declares the `rulelink` binary. Once `init` and `check` exist, it also runs `init` then `check` in a clean repository (flip `FULL_FLOW`).
+- The `smoke-test` workflow runs on every tag, between the build and the npm publish. It only runs CLI commands against the built binary: on Linux, macOS (x86_64 and arm64) and Windows, it runs `rulelink --version`, then `rulelink init --id-prefix RULE` and `rulelink check` in a clean Git repository, and `check` must exit 0. It also checks that the shell and PowerShell installers are present, parse and point at the release being built, and that the npm tarball declares the `rulelink` binary. It does not run the installers, nor a full journey across platforms.
 - Installation test from the brief: first `check` in under 15 minutes for 3 external developers, using any of the shell installer, the PowerShell installer or the npm package, and including one `check` run in a CI workflow the developer writes by hand.
 
 ## 8. Open points

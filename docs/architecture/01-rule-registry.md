@@ -38,7 +38,7 @@
 
 ## 3. Technical constraints
 
-- `rulelink-model` depends only on `serde`, `serde_json`, `schemars` and `thiserror`. It is published on crates.io so it can be reused without the rest of the tool.
+- `rulelink-model` depends only on `serde`, `serde_json`, `schemars` and `thiserror`. From V1, it is published on crates.io so it can be reused without the rest of the tool.
 - `rulelink-registry` is synchronous, performs no I/O and knows no adapter.
 - Every collection is ordered: rules sorted by identifier in **natural order** (`RULE-2` before `RULE-10`), JSON keys in a fixed order. The serialised file is **line-oriented** (see 02, canonical writes).
 - The model accepts unknown fields prefixed with `x-` under `extensions`, preserved on round trips. An adapter can therefore carry its own metadata without breaking the format.
