@@ -203,7 +203,7 @@ fn identifiers_skip_retired_ones_and_follow_the_configured_prefix() {
     assert_eq!(repo.run(&["init", "--id-prefix", "BR"]).code, 0);
     repo.write(
         SOURCE,
-        "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"retired\": [\n    \"BR-007\"\n  ],\n  \"rules\": []\n}\n",
+        "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"rules\": [\n    {\n      \"id\": \"BR-007\",\n      \"title\": \"T\",\n      \"statement\": \"Old\",\n      \"status\": \"rejected\"\n    }\n  ]\n}\n",
     );
     repo.write(
         "proposals.json",
@@ -224,7 +224,7 @@ fn the_source_stays_in_canonical_form() {
         &proposals(&[r#"{"statement": " S ", "title": " T ", "module": "M"}"#]),
     );
     assert_eq!(import(&repo, &[]).code, 0);
-    let expected = "{\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"retired\": [],\n  \"rules\": [\n    {\n      \"id\": \"RULE-001\",\n      \"title\": \"T\",\n      \"statement\": \"S\",\n      \"status\": \"proposed\",\n      \"module\": \"M\",\n      \"origin\": {\n        \"kind\": \"import\"\n      }\n    }\n  ]\n}\n";
+    let expected = "{\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"rules\": [\n    {\n      \"id\": \"RULE-001\",\n      \"title\": \"T\",\n      \"statement\": \"S\",\n      \"status\": \"proposed\",\n      \"module\": \"M\",\n      \"origin\": {\n        \"kind\": \"import\"\n      }\n    }\n  ]\n}\n";
     assert_eq!(source(&repo), expected);
     assert_eq!(repo.run(&["check"]).code, 0);
 }

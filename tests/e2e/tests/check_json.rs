@@ -10,11 +10,11 @@ fn rule(id: &str, status: &str) -> Value {
     json!({"id": id, "title": "T", "statement": "S", "status": status})
 }
 
-/// A project whose Source holds `rules`, with `retired` Identifiers.
-fn project(rules: &[Value], retired: &[&str]) -> Repo {
+/// A project whose Source holds `rules`.
+fn project(rules: &[Value]) -> Repo {
     let repo = Repo::new();
     assert_eq!(repo.run(&["init"]).code, 0);
-    let source = json!({"format": 1, "retired": retired, "rules": rules});
+    let source = json!({"format": 1, "rules": rules});
     repo.write("rules/rules.json", &source.to_string());
     // Otherwise every report would also hold RL106.
     assert_eq!(repo.run(&["rules", "format"]).code, 0);
@@ -30,14 +30,11 @@ fn cite_at(repo: &Repo, file: &str, line: usize, id: &str) {
 fn documented() -> Repo {
     let mut replaced = rule("RULE-003", "obsolete");
     replaced["superseded_by"] = json!("RULE-007");
-    let repo = project(
-        &[
-            replaced,
-            rule("RULE-005", "validated"),
-            rule("RULE-007", "validated"),
-        ],
-        &["RULE-003"],
-    );
+    let repo = project(&[
+        replaced,
+        rule("RULE-005", "validated"),
+        rule("RULE-007", "validated"),
+    ]);
     cite_at(&repo, "src/billing.rs", 42, "RULE-099");
     cite_at(&repo, "src/vat.rs", 3, "RULE-003");
     cite_at(&repo, "src/total.rs", 1, "RULE-007");
@@ -46,15 +43,12 @@ fn documented() -> Repo {
 
 /// One Finding of each code.
 fn every_code() -> Repo {
-    let repo = project(
-        &[
-            rule("RULE-001", "obsolete"),
-            rule("RULE-002", "validated"),
-            rule("RULE-003", "proposed"),
-            rule("RULE-004", "rejected"),
-        ],
-        &["RULE-001", "RULE-004"],
-    );
+    let repo = project(&[
+        rule("RULE-001", "obsolete"),
+        rule("RULE-002", "validated"),
+        rule("RULE-003", "proposed"),
+        rule("RULE-004", "rejected"),
+    ]);
     repo.write("src/a.rs", "// @rule RULE-099 RULE-001 RULE-003 RULE-004\n");
     repo
 }
@@ -128,7 +122,7 @@ fn every_code_validates_with_the_exit_code_of_the_human_report() {
 
 #[test]
 fn warnings_alone_succeed_and_hidden_findings_are_not_counted() {
-    let repo = project(&[rule("RULE-001", "validated")], &[]);
+    let repo = project(&[rule("RULE-001", "validated")]);
     let run = check_json(&repo);
     assert_eq!(run.code, 0);
     assert_eq!(report(&run)["totals"], json!({"errors": 0, "warnings": 1}));
@@ -151,7 +145,7 @@ fn warnings_alone_succeed_and_hidden_findings_are_not_counted() {
 
 #[test]
 fn a_source_without_rules_adds_nothing_to_the_report() {
-    let repo = project(&[], &[]);
+    let repo = project(&[]);
     let run = check_json(&repo);
     assert_eq!(run.code, 0);
     assert_eq!(
@@ -166,7 +160,7 @@ fn a_source_without_rules_adds_nothing_to_the_report() {
 
 #[test]
 fn the_rules_file_is_named_like_a_scanned_file() {
-    let repo = project(&[rule("RULE-001", "validated")], &[]);
+    let repo = project(&[rule("RULE-001", "validated")]);
     let config = repo.read("rulelink.toml").expect("config");
     repo.write(
         "rulelink.toml",
@@ -266,7 +260,7 @@ fn the_schema_uses_no_format_a_strict_validator_may_not_know() {
 
 #[test]
 fn control_characters_never_reach_the_terminal_raw() {
-    let repo = project(&[], &[]);
+    let repo = project(&[]);
     let file = "src/a\u{7f}\u{9b}b.rs";
     // Windows and Unix both accept DEL and C1 characters in file names.
     cite_at(&repo, file, 1, "RULE-099");

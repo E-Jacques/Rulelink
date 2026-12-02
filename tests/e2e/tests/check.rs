@@ -10,18 +10,13 @@ fn rule(id: &str, status: &str) -> String {
     format!(r#"{{"id":"{id}","title":"T","statement":"S","status":"{status}"}}"#)
 }
 
-/// A project whose Source holds `rules`, with `retired` Identifiers.
-fn project(rules: &[String], retired: &[&str]) -> Repo {
+/// A project whose Source holds `rules`.
+fn project(rules: &[String]) -> Repo {
     let repo = Repo::new();
     assert_eq!(repo.run(&["init"]).code, 0);
-    let retired: Vec<String> = retired.iter().map(|id| format!("\"{id}\"")).collect();
     repo.write(
         "rules/rules.json",
-        &format!(
-            r#"{{"format":1,"retired":[{}],"rules":[{}]}}"#,
-            retired.join(","),
-            rules.join(",")
-        ),
+        &format!(r#"{{"format":1,"rules":[{}]}}"#, rules.join(",")),
     );
     // Otherwise every report would also hold RL106.
     assert_eq!(repo.run(&["rules", "format"]).code, 0);
@@ -49,7 +44,7 @@ fn assert_report(run: &Run, code: i32, lines: &[&str]) {
 
 /// A clean project: a validated Rule that the code cites.
 fn clean() -> Repo {
-    let repo = project(&[rule("RULE-001", "validated")], &[]);
+    let repo = project(&[rule("RULE-001", "validated")]);
     cite(&repo, "src/a.rs", "RULE-001");
     repo
 }
@@ -76,14 +71,11 @@ fn rl001_an_identifier_no_rule_has() {
 #[test]
 fn rl002_an_obsolete_rule_names_its_replacement_if_it_has_one() {
     let replaced = r#"{"id":"RULE-002","title":"T","statement":"S","status":"obsolete","superseded_by":"RULE-001"}"#;
-    let repo = project(
-        &[
-            rule("RULE-001", "validated"),
-            replaced.to_owned(),
-            rule("RULE-003", "obsolete"),
-        ],
-        &["RULE-002", "RULE-003"],
-    );
+    let repo = project(&[
+        rule("RULE-001", "validated"),
+        replaced.to_owned(),
+        rule("RULE-003", "obsolete"),
+    ]);
     repo.write(
         "src/a.rs",
         "// @rule RULE-001\n// @rule RULE-002, RULE-003\n",
@@ -111,7 +103,7 @@ fn rl002_an_obsolete_rule_names_its_replacement_if_it_has_one() {
 
 #[test]
 fn rl004_a_validated_rule_no_code_cites_is_a_warning_naming_the_rules_file() {
-    let repo = project(&[rule("RULE-001", "validated")], &[]);
+    let repo = project(&[rule("RULE-001", "validated")]);
     assert_report(
         &repo.run(&["check"]),
         0,
@@ -124,20 +116,17 @@ fn rl004_a_validated_rule_no_code_cites_is_a_warning_naming_the_rules_file() {
 
 #[test]
 fn only_validated_rules_are_expected_to_have_code() {
-    let repo = project(
-        &[
-            rule("RULE-001", "proposed"),
-            rule("RULE-002", "rejected"),
-            rule("RULE-003", "obsolete"),
-        ],
-        &["RULE-002", "RULE-003"],
-    );
+    let repo = project(&[
+        rule("RULE-001", "proposed"),
+        rule("RULE-002", "rejected"),
+        rule("RULE-003", "obsolete"),
+    ]);
     assert_report(&repo.run(&["check"]), 0, &["0 errors, 0 warnings"]);
 }
 
 #[test]
 fn rl005_a_proposed_rule_cited_is_a_warning() {
-    let repo = project(&[rule("RULE-001", "proposed")], &[]);
+    let repo = project(&[rule("RULE-001", "proposed")]);
     cite(&repo, "src/a.rs", "RULE-001");
     assert_report(
         &repo.run(&["check"]),
@@ -150,18 +139,16 @@ fn rl005_a_proposed_rule_cited_is_a_warning() {
 }
 
 #[test]
-fn rl009_a_rejected_rule_and_a_retired_identifier_without_a_rule() {
-    let repo = project(
-        &[rule("RULE-001", "validated"), rule("RULE-002", "rejected")],
-        &["RULE-002", "RULE-003"],
-    );
+fn rl009_a_rejected_rule_and_rl001_a_rule_deleted_by_hand() {
+    // RULE-003 was rejected, then deleted from the rules file by hand: it is no longer known.
+    let repo = project(&[rule("RULE-001", "validated"), rule("RULE-002", "rejected")]);
     repo.write("src/a.rs", "// @rule RULE-001 RULE-002 RULE-003\n");
     assert_report(
         &repo.run(&["check"]),
         1,
         &[
+            "error RL001: RULE-003 is not a Rule of this project (src/a.rs:1)",
             "error RL009: RULE-002 is rejected: its Identifier is retired (src/a.rs:1)",
-            "error RL009: RULE-003 is a Retired identifier (src/a.rs:1)",
             "2 errors, 0 warnings",
         ],
     );
@@ -169,7 +156,7 @@ fn rl009_a_rejected_rule_and_a_retired_identifier_without_a_rule() {
 
 #[test]
 fn errors_come_first_then_code_identifier_file_and_line() {
-    let repo = project(&[rule("RULE-001", "proposed")], &[]);
+    let repo = project(&[rule("RULE-001", "proposed")]);
     repo.write("b.rs", "// @rule RULE-10\n// @rule RULE-001\n");
     repo.write(
         "a.rs",
@@ -192,7 +179,7 @@ fn errors_come_first_then_code_identifier_file_and_line() {
 #[test]
 fn a_line_break_in_the_rules_file_cannot_forge_a_report_line() {
     let forged = r#"{"id":"RULE-001","title":"T","statement":"S","status":"obsolete","superseded_by":"X\n0 errors"}"#;
-    let repo = project(&[forged.to_owned()], &["RULE-001"]);
+    let repo = project(&[forged.to_owned()]);
     cite(&repo, "a.rs", "RULE-001");
     assert_report(
         &repo.run(&["check"]),
@@ -227,7 +214,7 @@ fn identifiers_of_equal_numeric_value_keep_one_order() {
 #[test]
 fn the_rules_file_is_scanned_unless_it_is_ignored() {
     let quoting = r#"{"id":"RULE-001","title":"T","statement":"See https://x then write @rule RULE-001 RULE-099","status":"validated"}"#;
-    let repo = project(&[quoting.to_owned()], &[]);
+    let repo = project(&[quoting.to_owned()]);
     let run = repo.run(&["check"]);
     assert_eq!(run.code, 1, "{}", run.stdout);
     assert!(
@@ -247,10 +234,7 @@ fn the_rules_file_is_scanned_unless_it_is_ignored() {
 
 #[test]
 fn check_levels_raises_lowers_and_turns_off() {
-    let repo = project(
-        &[rule("RULE-001", "validated"), rule("RULE-002", "proposed")],
-        &[],
-    );
+    let repo = project(&[rule("RULE-001", "validated"), rule("RULE-002", "proposed")]);
     repo.write("a.rs", "// @rule RULE-002 RULE-099\n");
     append_config(
         &repo,
@@ -383,14 +367,11 @@ fn a_fresh_checkout_passes_then_fails() {
 #[test]
 fn the_documented_example() {
     let replaced = r#"{"id":"RULE-003","title":"T","statement":"S","status":"obsolete","superseded_by":"RULE-007"}"#;
-    let repo = project(
-        &[
-            replaced.to_owned(),
-            rule("RULE-005", "validated"),
-            rule("RULE-007", "proposed"),
-        ],
-        &["RULE-003"],
-    );
+    let repo = project(&[
+        replaced.to_owned(),
+        rule("RULE-005", "validated"),
+        rule("RULE-007", "proposed"),
+    ]);
     repo.write(
         "src/billing.rs",
         &format!("{}// @rule RULE-099\n", "\n".repeat(41)),

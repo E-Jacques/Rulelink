@@ -32,14 +32,13 @@ fn source(repo: &Repo) -> String {
 /// A valid Source, hand-mangled: one line, RULE-10 before RULE-2, odd spacing.
 const MANGLED: &str = r#"{"rules":[{"statement":"S10","title":"Ten","id":"RULE-10","status":"proposed"},
    {"title":"Two","status":"proposed","id":"RULE-2","statement":"S2","applications":["b","a"]}],
- "retired":[],   "sequences":{"RULE":10},"format":1}"#;
+ "sequences":{"RULE":10},"format":1}"#;
 
 const CANONICAL: &str = r#"{
   "format": 1,
   "sequences": {
     "RULE": 10
   },
-  "retired": [],
   "rules": [
     {
       "id": "RULE-2",

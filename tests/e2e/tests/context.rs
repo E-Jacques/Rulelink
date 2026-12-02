@@ -5,11 +5,11 @@ use serde_json::{Value, json};
 
 const PAGE: &str = include_str!("../../../docs/public/cli/context.md");
 
-/// A project whose rules file is `rules` and `retired`, in Canonical form.
-fn with_source(rules: &[Value], retired: &[&str]) -> Repo {
+/// A project whose rules file is `rules`, in Canonical form.
+fn with_source(rules: &[Value]) -> Repo {
     let repo = Repo::new();
     assert_eq!(repo.run(&["init"]).code, 0);
-    let source = json!({"format": 1, "retired": retired, "rules": rules});
+    let source = json!({"format": 1, "rules": rules});
     repo.write("rules/rules.json", &source.to_string());
     let formatted = repo.run(&["rules", "format"]);
     assert_eq!(formatted.code, 0, "{}", formatted.stderr);
@@ -44,25 +44,22 @@ fn documented() -> Repo {
         "VAT is computed and rounded on each invoice line.",
     );
     per_line["scope"] = json!({"covered": ["domestic sales"], "excluded": ["exports"]});
-    let repo = with_source(
-        &[
-            rule(
-                "RULE-003",
-                "obsolete",
-                "VAT is rounded on the total",
-                "VAT is computed on the invoice total, then rounded.",
-            ),
-            per_line,
-            rule(
-                "RULE-008",
-                "proposed",
-                "Discounts apply before VAT",
-                "A discount lowers the price before VAT is computed.",
-            ),
-            rule("RULE-010", "validated", "Elsewhere", "Not in billing."),
-        ],
-        &["RULE-003"],
-    );
+    let repo = with_source(&[
+        rule(
+            "RULE-003",
+            "obsolete",
+            "VAT is rounded on the total",
+            "VAT is computed on the invoice total, then rounded.",
+        ),
+        per_line,
+        rule(
+            "RULE-008",
+            "proposed",
+            "Discounts apply before VAT",
+            "A discount lowers the price before VAT is computed.",
+        ),
+        rule("RULE-010", "validated", "Elsewhere", "Not in billing."),
+    ]);
     cite(
         &repo,
         "src/billing/vat.rs",
@@ -164,7 +161,7 @@ fn the_documented_json_example_prints_the_documented_report() {
 
 #[test]
 fn a_file_without_annotations_gives_an_empty_result() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")]);
     repo.write("src/new.rs", "fn main() {}\n");
     assert_eq!(
         ok(&repo.run(&["context", "src/new.rs"])),
@@ -226,7 +223,7 @@ fn the_project_root_gives_every_cited_rule() {
 
 #[test]
 fn a_named_file_is_read_even_if_the_scan_skips_it() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")]);
     repo.write(".rulelinkignore", "generated.rs\n");
     cite(&repo, "generated.rs", &[(1, "RULE-001")]);
     cite(&repo, ".hidden/tool.rs", &[(1, "RULE-001")]);
@@ -252,7 +249,7 @@ fn a_named_file_is_read_even_if_the_scan_skips_it() {
 
 #[test]
 fn inside_a_named_directory_the_usual_exclusions_apply() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")]);
     let config = repo.read("rulelink.toml").expect("config");
     repo.write(
         "rulelink.toml",
@@ -267,7 +264,7 @@ fn inside_a_named_directory_the_usual_exclusions_apply() {
 
 #[test]
 fn a_binary_file_is_never_read() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")]);
     repo.write("blob.bin", "\0\0// @rule RULE-001\n");
     assert_eq!(
         ok(&repo.run(&["context", "blob.bin"])),
@@ -306,7 +303,7 @@ fn a_path_is_required() {
 
 #[test]
 fn a_rejected_rule_is_flagged_as_retired() {
-    let repo = with_source(&[rule("RULE-001", "rejected", "No", "S")], &["RULE-001"]);
+    let repo = with_source(&[rule("RULE-001", "rejected", "No", "S")]);
     cite(&repo, "a.rs", &[(1, "RULE-001")]);
     assert_eq!(
         ok(&repo.run(&["context", "a.rs"])),
@@ -321,7 +318,7 @@ fn a_rejected_rule_is_flagged_as_retired() {
 
 #[test]
 fn an_identifier_without_a_rule_is_left_out() {
-    let repo = with_source(&[], &["RULE-009"]);
+    let repo = with_source(&[]);
     cite(&repo, "a.rs", &[(1, "RULE-009"), (2, "RULE-099")]);
     assert_eq!(
         ok(&repo.run(&["context", "a.rs"])),
@@ -333,14 +330,11 @@ fn an_identifier_without_a_rule_is_left_out() {
 
 #[test]
 fn a_shared_identifier_cited_in_the_paths_stops_the_command() {
-    let repo = with_source(
-        &[
-            rule("RULE-001", "validated", "One", "S"),
-            rule("RULE-001", "proposed", "Other", "S"),
-            rule("RULE-002", "validated", "Two", "S"),
-        ],
-        &[],
-    );
+    let repo = with_source(&[
+        rule("RULE-001", "validated", "One", "S"),
+        rule("RULE-001", "proposed", "Other", "S"),
+        rule("RULE-002", "validated", "Two", "S"),
+    ]);
     cite(&repo, "a.rs", &[(1, "RULE-001")]);
     cite(&repo, "b.rs", &[(1, "RULE-002")]);
     let run = repo.run(&["context", "a.rs"]);
@@ -357,7 +351,7 @@ fn a_shared_identifier_cited_in_the_paths_stops_the_command() {
 
 #[test]
 fn a_missing_rules_file_is_exit_3() {
-    let repo = with_source(&[], &[]);
+    let repo = with_source(&[]);
     repo.write("a.rs", "\n");
     std::fs::remove_file(repo.path().join("rules").join("rules.json")).expect("remove");
     let run = repo.run(&["context", "a.rs"]);
@@ -376,7 +370,7 @@ fn a_value_cannot_add_lines_or_drive_the_terminal() {
         "Line one.\nCited by: x",
     );
     hostile["scope"] = json!({"covered": ["a\r\nb"]});
-    let repo = with_source(&[hostile], &[]);
+    let repo = with_source(&[hostile]);
     cite(&repo, "a.rs", &[(1, "RULE-001")]);
     let run = repo.run(&["context", "a.rs"]);
     assert!(!run.stdout.contains('\u{1b}'), "{:?}", run.stdout);
@@ -398,7 +392,7 @@ fn a_value_cannot_add_lines_or_drive_the_terminal() {
 #[cfg(unix)]
 #[test]
 fn a_file_name_cannot_add_lines() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")]);
     repo.write("a\nb\u{1b}.rs", "// @rule RULE-001\n");
     assert_eq!(
         ok(&repo.run(&["context", "."]))[2],
@@ -408,7 +402,7 @@ fn a_file_name_cannot_add_lines() {
 
 #[test]
 fn a_named_directory_that_the_scan_skips_gives_nothing() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One", "S")]);
     let config = repo.read("rulelink.toml").expect("config");
     repo.write(
         "rulelink.toml",

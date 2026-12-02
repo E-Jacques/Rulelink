@@ -27,8 +27,8 @@ fn project(text: &str) -> Repo {
 }
 
 /// [`project`] with a rules file in Canonical form.
-fn canonical(rules: &[Value], retired: &[&str]) -> Repo {
-    let repo = project(&json!({"format": 1, "retired": retired, "rules": rules}).to_string());
+fn canonical(rules: &[Value]) -> Repo {
+    let repo = project(&json!({"format": 1, "rules": rules}).to_string());
     assert_eq!(repo.run(&["rules", "format"]).code, 0);
     repo
 }
@@ -56,14 +56,11 @@ fn assert_stops(repo: &Repo, lines: &[&str]) {
 
 #[test]
 fn rl003_two_rules_with_one_identifier_as_after_a_bad_merge() {
-    let repo = canonical(
-        &[
-            rule("RULE-001", "validated"),
-            rule("RULE-001", "proposed"),
-            rule("RULE-001", "validated"),
-        ],
-        &[],
-    );
+    let repo = canonical(&[
+        rule("RULE-001", "validated"),
+        rule("RULE-001", "proposed"),
+        rule("RULE-001", "validated"),
+    ]);
     assert_stops(
         &repo,
         &["error RL003: RULE-001 is the Identifier of 3 Rules (rules/rules.json)"],
@@ -139,40 +136,51 @@ fn rl101_a_malformed_identifier_wherever_the_file_holds_one() {
         "superseded_by",
         json!("RULE-"),
     );
-    let run = canonical(&[broken], &["RULE-04a"]).run(&["check"]);
+    let run = canonical(&[broken]).run(&["check"]);
     assert_report(
         &run,
         1,
         &[
             NOT_CHECKED,
-            "error RL101: `RULE-04a`, in `retired`, is not a valid Identifier (rules/rules.json)",
             "error RL101: `rule-1`, in `id`, is not a valid Identifier (rules/rules.json)",
             "error RL101: `RULE 2`, in `related` of rule-1, is not a valid Identifier (rules/rules.json)",
             "error RL101: `RULE-`, in `superseded_by` of rule-1, is not a valid Identifier (rules/rules.json)",
             "warning RL103: rule-1 is related to RULE 2, which is not a Rule of this project (rules/rules.json)",
-            "4 errors, 1 warning",
+            "3 errors, 1 warning",
         ],
     );
 }
 
 #[test]
 fn rl101_does_not_depend_on_the_configured_prefix() {
-    let repo = canonical(&[rule("BR-7", "proposed")], &["PRICING_V2-A1"]);
+    let repo = canonical(&[rule("BR-7", "proposed")]);
     let run = repo.run(&["check"]);
     assert!(!run.stdout.contains("RL101"), "{}", run.stdout);
 }
 
 #[test]
-fn rl102_a_live_rule_with_a_retired_identifier() {
-    for status in ["proposed", "validated"] {
-        let repo = canonical(&[rule("RULE-001", status)], &["RULE-001"]);
-        assert_stops(
-            &repo,
-            &[&format!(
-                "error RL102: RULE-001 is retired but its Rule is {status} (rules/rules.json)"
-            )],
-        );
-    }
+fn a_retired_list_is_a_wrong_shape_that_says_to_delete_it() {
+    let text = r#"{"format":1,"retired":["RULE-001"],"rules":[]}"#;
+    let delete = "`retired` is no longer part of the rules file: delete it";
+    let repo = project(text);
+    let run = repo.run(&["check"]);
+    assert!(
+        run.stdout.contains("error RL100: ") && run.stdout.contains(delete),
+        "{}",
+        run.stdout
+    );
+    let listed = repo.run(&["rules", "list"]);
+    assert_eq!(listed.code, 3, "{}", listed.stderr);
+    assert!(listed.stderr.contains(delete), "{}", listed.stderr);
+}
+
+#[test]
+fn rl102_is_no_longer_a_finding_name() {
+    let repo = canonical(&[]);
+    set_level(&repo, "reused-retired-id", "error");
+    let run = repo.run(&["check"]);
+    assert_eq!(run.code, 2, "{}", run.stdout);
+    assert!(run.stderr.contains("reused-retired-id"), "{}", run.stderr);
 }
 
 #[test]
@@ -183,7 +191,7 @@ fn rl103_an_unknown_related_rule_is_a_warning_and_the_code_is_still_checked() {
         json!(["RULE-007", "RULE-007"]),
     );
     assert_report(
-        &canonical(&[related], &[]).run(&["check"]),
+        &canonical(&[related]).run(&["check"]),
         1,
         &[
             "error RL001: RULE-099 is not a Rule of this project (a.rs:1)",
@@ -196,10 +204,7 @@ fn rl103_an_unknown_related_rule_is_a_warning_and_the_code_is_still_checked() {
 #[test]
 fn rl105_an_empty_required_field() {
     for field in ["title", "statement"] {
-        let repo = canonical(
-            &[with(rule("RULE-001", "proposed"), field, json!(" \t"))],
-            &[],
-        );
+        let repo = canonical(&[with(rule("RULE-001", "proposed"), field, json!(" \t"))]);
         assert_stops(
             &repo,
             &[&format!(
@@ -209,11 +214,11 @@ fn rl105_an_empty_required_field() {
     }
     let origin = with(rule("RULE-001", "proposed"), "origin", json!({"kind": ""}));
     assert_stops(
-        &canonical(&[origin], &[]),
+        &canonical(&[origin]),
         &["error RL105: RULE-001 has an empty `origin.kind` (rules/rules.json)"],
     );
     assert_stops(
-        &canonical(&[rule("", "proposed")], &[]),
+        &canonical(&[rule("", "proposed")]),
         &["error RL105: the Rule titled `T` has an empty `id` (rules/rules.json)"],
     );
 }
@@ -245,7 +250,7 @@ fn rl106_disappears_after_rules_format() {
 
 #[test]
 fn crlf_line_endings_are_not_canonical() {
-    let repo = canonical(&[], &[]);
+    let repo = canonical(&[]);
     let text = repo.read("rules/rules.json").expect("source");
     repo.write("rules/rules.json", &text.replace('\n', "\r\n"));
     let run = repo.run(&["check"]);
@@ -286,11 +291,10 @@ fn a_source_error_cannot_be_lowered_or_turned_off() {
         "duplicate-id",
         "invalid-shape",
         "invalid-identifier",
-        "reused-retired-id",
         "empty-field",
     ] {
         for level in ["warning", "off"] {
-            let repo = canonical(&[], &[]);
+            let repo = canonical(&[]);
             set_level(&repo, name, level);
             let run = repo.run(&["check"]);
             assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{name} {level}");
@@ -300,7 +304,7 @@ fn a_source_error_cannot_be_lowered_or_turned_off() {
                 run.stderr
             );
         }
-        let repo = canonical(&[], &[]);
+        let repo = canonical(&[]);
         set_level(&repo, name, "error");
         let run = repo.run(&["check"]);
         assert_eq!(run.code, 0, "{name} may be set to error: {}", run.stderr);
@@ -324,7 +328,7 @@ fn a_repeated_sequence_is_a_wrong_shape_that_rules_format_leaves_alone() {
 fn rules_that_cannot_be_told_apart_are_each_counted() {
     let unnamed = with(rule("", "proposed"), "title", json!(""));
     assert_stops(
-        &canonical(&[unnamed.clone(), unnamed], &[]),
+        &canonical(&[unnamed.clone(), unnamed]),
         &[
             "error RL105: the Rule at `rules[0]` has an empty `id` (rules/rules.json)",
             "error RL105: the Rule at `rules[0]` has an empty `title` (rules/rules.json)",
@@ -341,8 +345,8 @@ fn an_entry_repeated_in_one_list_is_reported_once() {
         "related",
         json!(["rule 2", "rule 2"]),
     );
-    let run = canonical(&[related], &["bad", "bad"]).run(&["check"]);
-    assert!(run.stdout.contains("2 errors, 1 warning"), "{}", run.stdout);
+    let run = canonical(&[related]).run(&["check"]);
+    assert!(run.stdout.contains("1 error, 1 warning"), "{}", run.stdout);
 }
 
 #[test]
