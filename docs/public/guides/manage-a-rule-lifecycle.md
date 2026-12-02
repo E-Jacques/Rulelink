@@ -34,6 +34,20 @@ Created RULE-001 (proposed)
 
 List the Rules that wait for a review with `rulelink rules list --status proposed`.
 
+## Reword a proposed Rule
+
+While a Rule is `proposed`, you can still change it. Only the options you pass change, and the Identifier stays. See [`rulelink rules edit`](../cli/rules-edit.md).
+
+```bash
+rulelink rules edit RULE-001 --statement "A discount must not be above 30 percent of the price before tax."
+```
+
+```text
+Updated RULE-001 (proposed)
+```
+
+Once a Rule is `validated`, it can no longer be edited: make it obsolete and add a new one instead.
+
 ## Approve a Rule
 
 Approve a `proposed` Rule once you agree with it.
@@ -80,7 +94,7 @@ Only a `validated` Rule can become obsolete. Only a `proposed` Rule can be appro
 
 ## Retired identifiers
 
-The Identifier of a rejected or obsolete Rule is retired. It is never given to another Rule. The Rule stays in the Source, so the Identifier keeps one meaning for ever.
+The Identifier of a rejected or obsolete Rule is retired. It is never given to another Rule. The Rule stays in the Source, so the Identifier keeps one meaning for ever. Do not delete such a Rule by hand: its number is still never allocated again, but code that still cites it would be reported as citing an unknown Identifier.
 
 ```bash
 rulelink rules add --title "Discount is shown" --statement "The discount is shown on the invoice."

@@ -10,7 +10,7 @@
 | `RL002` | `obsolete-reference` | The code cites an `obsolete` Rule. | `warning` |
 | `RL004` | `orphan-rule` | A `validated` Rule is cited by no code. | `warning` |
 | `RL005` | `unvalidated-reference` | The code cites a Rule that is still `proposed`. | `warning` |
-| `RL009` | `retired-reference` | The code cites a `rejected` Rule, or a Retired identifier. | `error` |
+| `RL009` | `retired-reference` | The code cites a `rejected` Rule. | `error` |
 
 ## Findings about the rules file
 
@@ -19,7 +19,6 @@
 | `RL003` | `duplicate-id` | Two or more Rules share an Identifier. | `error` |
 | `RL100` | `invalid-shape` | The file is valid JSON of the wrong shape. | `error` |
 | `RL101` | `invalid-identifier` | An Identifier does not follow the grammar. | `error` |
-| `RL102` | `reused-retired-id` | A `proposed` or `validated` Rule has an Identifier listed as retired. | `error` |
 | `RL103` | `unknown-related` | `related` names a Rule that is not in the file. | `warning` |
 | `RL105` | `empty-field` | A required field is empty or holds only spaces. | `error` |
 | `RL106` | `not-canonical` | The file is not in Canonical form. | `warning` |

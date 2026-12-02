@@ -7,7 +7,8 @@ use crate::{AddError, IdPrefix, Rule, RuleDraft, RuleId, RuleStatus, SearchText}
 /// The `format` value of the current Source layout.
 pub const FORMAT_VERSION: u32 = 1;
 
-/// The content of a Source: its rules and the bookkeeping that keeps Identifiers unique.
+/// The content of a Source: its rules and the record that keeps Identifiers unique. A Rule is
+/// never removed: a `rejected` or `obsolete` one stays, and its status retires its Identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -17,9 +18,6 @@ pub struct RuleSet {
     /// Highest number allocated per Identifier prefix.
     #[serde(default, deserialize_with = "crate::sequences::deserialize")]
     pub sequences: BTreeMap<String, u64>,
-    /// Retired Identifiers, never allocated again.
-    #[serde(default)]
-    pub retired: Vec<RuleId>,
     /// The rules.
     #[serde(default)]
     pub rules: Vec<Rule>,
@@ -32,7 +30,6 @@ impl RuleSet {
         Self {
             format: FORMAT_VERSION,
             sequences: BTreeMap::new(),
-            retired: Vec::new(),
             rules: Vec::new(),
         }
     }
@@ -41,24 +38,22 @@ impl RuleSet {
     ///
     /// Every related Rule of `draft` must exist in the Source.
     ///
-    /// The number follows the highest of: the recorded sequence, the Rules present and the
-    /// retired Identifiers. A Rule removed from the Source by hand therefore never has its
-    /// Identifier reused, and `sequences` never decreases. Nothing changes on error.
+    /// The number follows the highest of the recorded sequence and the Rules present. A Rule
+    /// removed from the Source by hand therefore never has its Identifier reused while the
+    /// sequence records it, and `sequences` never decreases. Nothing changes on error.
     ///
     /// # Errors
     /// [`AddError::UnknownRelated`] for a related Rule that is not in the Source,
     /// [`AddError::IdentifierSpaceExhausted`] if the number would overflow.
     pub fn add(&mut self, prefix: &IdPrefix, draft: RuleDraft) -> Result<RuleId, AddError> {
-        if let Some(unknown) = draft.related().iter().find(|id| self.find(id).is_none()) {
+        if let Some(unknown) = self.first_unknown(draft.related()) {
             return Err(AddError::UnknownRelated(unknown.clone()));
         }
         let recorded = self.sequences.get(prefix.as_str()).copied().unwrap_or(0);
         let highest = self
             .rules
             .iter()
-            .map(|r| &r.id)
-            .chain(&self.retired)
-            .filter_map(|id| prefix.number_of(id))
+            .filter_map(|r| prefix.number_of(&r.id))
             .fold(recorded, u64::max);
         let next = highest
             .checked_add(1)
@@ -67,6 +62,12 @@ impl RuleSet {
         self.sequences.insert(prefix.as_str().to_owned(), next);
         self.rules.push(draft.into_proposed(id.clone()));
         Ok(id)
+    }
+
+    /// The first of `ids` that names no Rule of the Source, the check behind every
+    /// `--related` value. An Identifier several Rules share is known.
+    pub(crate) fn first_unknown<'a>(&self, ids: &'a [RuleId]) -> Option<&'a RuleId> {
+        ids.iter().find(|id| matches!(self.find(id), Ok(None)))
     }
 
     /// The Rules that contain `text` (any, if `None`) and are in `status` (any, if `None`),
@@ -92,7 +93,6 @@ impl RuleSet {
     pub fn to_canonical(&self) -> String {
         let mut sorted = self.clone();
         sorted.rules.sort_by(|a, b| a.id.natural_cmp(&b.id));
-        sorted.retired.sort_by(RuleId::natural_cmp);
         let mut out = serde_json::to_string_pretty(&sorted)
             .expect("a RuleSet always serialises: string keys, no custom serialisers");
         out.push('\n');
@@ -129,9 +129,12 @@ mod tests {
     }
 
     #[test]
-    fn retired_identifiers_are_skipped() {
+    fn a_rejected_rule_keeps_its_number() {
         let mut set = RuleSet::empty();
-        set.retired.push(RuleId("RULE-007".into()));
+        add(&mut set);
+        set.rules[0].id = RuleId("RULE-007".into());
+        set.rules[0].status = RuleStatus::Rejected;
+        set.sequences.clear();
         assert_eq!(add(&mut set), "RULE-008");
     }
 
@@ -188,7 +191,7 @@ mod tests {
                 draft_related(&["RULE-002", "RULE-001"]),
             )
             .unwrap_or_else(|e| panic!("{e}"));
-        let related = &set.find(&id).expect("added").related;
+        let related = &set.find(&id).ok().flatten().expect("added").related;
         assert_eq!(
             related,
             &[RuleId("RULE-002".into()), RuleId("RULE-001".into())]

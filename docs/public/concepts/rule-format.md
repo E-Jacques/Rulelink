@@ -30,7 +30,7 @@ An Identifier is:
 
 ## Lifecycle
 
-A Rule is `proposed` until a human reviews it, then `validated`, or `rejected`. A validated Rule that no longer applies becomes `obsolete`. The Identifier of a rejected or obsolete Rule is retired and stays in the Source.
+A Rule is `proposed` until a human reviews it, then `validated`, or `rejected`. A validated Rule that no longer applies becomes `obsolete`. The Identifier of a rejected or obsolete Rule is retired: the Rule stays in the Source, and its Identifier is never allocated again.
 
 ## Source file
 

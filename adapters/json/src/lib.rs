@@ -83,7 +83,11 @@ impl RuleReader for JsonAdapter {
     }
 
     async fn read_rule(&self, id: &RuleId) -> Result<Option<Rule>, StorageError> {
-        Ok(self.read_ruleset().await?.rules.find(id).cloned())
+        let rules = self.read_ruleset().await?.rules;
+        let found = rules
+            .find(id)
+            .map_err(|shared| error::invalid(&self.path, shared))?;
+        Ok(found.cloned())
     }
 }
 

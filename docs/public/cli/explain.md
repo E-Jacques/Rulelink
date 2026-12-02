@@ -37,8 +37,7 @@ An Identifier needs a distinct answer when the Rule is not in use:
 
 - A Rule that no Annotation cites ends with `RULE-042 is not cited by any code` instead of the citing places.
 - An `obsolete` or `rejected` Rule adds `RULE-042 is obsolete: its Identifier is retired` after its title, and `Superseded by: RULE-050` if it records a replacement. The places that still cite it follow.
-- A Retired identifier that no Rule in the rules file has prints `RULE-042 is retired`, then the places that still cite it, if any.
-- Any other Identifier that is not in the rules file stops the command with an error that names it.
+- An Identifier that is not in the rules file stops the command with an error that names it.
 
 The command also stops, with exit code `3`, if several Rules have the Identifier. [`rulelink check`](check.md) reports it, and [Findings](../concepts/findings.md) explains how to repair it.
 

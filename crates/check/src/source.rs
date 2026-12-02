@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use rulelink_model::{Rule, RuleId, RuleSet, RuleStatus};
+use rulelink_model::{Rule, RuleId, RuleSet};
 
 use crate::{IdentifierAt, Problem, Raw};
 
@@ -11,7 +11,6 @@ pub(crate) fn findings(rules: &RuleSet, canonical: bool) -> Vec<Raw> {
     let not_canonical = (!canonical).then(|| Raw::in_rules_file(None, Problem::NotCanonical));
     duplicates(rules)
         .chain(invalid_identifiers(rules))
-        .chain(reused_retired(rules))
         .chain(unknown_related(rules))
         .chain(empty_fields(rules))
         .chain(not_canonical)
@@ -50,12 +49,10 @@ fn distinct(ids: &[RuleId]) -> impl Iterator<Item = &RuleId> {
 /// Every place of the Source that holds a malformed Identifier. A blank `id` is a missing
 /// required field, reported as empty instead.
 fn invalid_identifiers(rules: &RuleSet) -> impl Iterator<Item = Raw> + '_ {
-    let retired = distinct(&rules.retired).map(|id| (None, id, IdentifierAt::Retired));
     rules
         .rules
         .iter()
         .flat_map(identifiers_of)
-        .chain(retired)
         .filter(|(_, id, _)| !id.is_well_formed())
         .map(|(holder, id, at)| {
             let value = id.0.clone();
@@ -75,20 +72,6 @@ fn identifiers_of(rule: &Rule) -> impl Iterator<Item = (Option<RuleId>, &RuleId,
         .chain(related)
         .chain(replacement)
         .map(|(id, at)| (named(&rule.id), id, at))
-}
-
-/// The Rules in use whose Identifier is retired.
-fn reused_retired(rules: &RuleSet) -> impl Iterator<Item = Raw> + '_ {
-    let retired: HashSet<&RuleId> = rules.retired.iter().collect();
-    rules
-        .rules
-        .iter()
-        .filter(|r| matches!(r.status, RuleStatus::Proposed | RuleStatus::Validated))
-        .filter(move |r| !is_blank(&r.id.0) && retired.contains(&r.id))
-        .map(|r| {
-            let problem = Problem::ReusedRetiredId { status: r.status };
-            Raw::in_rules_file(Some(r.id.clone()), problem)
-        })
 }
 
 /// The `related` entries that no Rule has. A blank one is reported as malformed only.

@@ -16,6 +16,7 @@ mod format;
 mod import_file;
 mod init;
 mod rules_add;
+mod rules_edit;
 mod rules_format;
 mod rules_lifecycle;
 mod rules_query;
@@ -32,6 +33,7 @@ use rulelink_app::runtime::{
 };
 use rulelink_app::{Error, Workspace};
 use rules_add::RulesAddArgs;
+use rules_edit::RulesEditArgs;
 use rules_lifecycle::{RuleRefArgs, RulesObsoleteArgs};
 use rules_query::{RulesListArgs, RulesSearchArgs};
 use where_cmd::WhereArgs;
@@ -85,6 +87,8 @@ pub enum ImportAction {
 pub enum RulesAction {
     /// Create a `proposed` Rule with a newly allocated Identifier.
     Add(RulesAddArgs),
+    /// Change a `proposed` Rule and keep its Identifier.
+    Edit(RulesEditArgs),
     /// Mark a `proposed` Rule as `validated`.
     Approve(RuleRefArgs),
     /// Decline a `proposed` Rule and retire its Identifier.
@@ -206,6 +210,7 @@ async fn rules(
 ) -> Result<(), Error> {
     match action {
         RulesAction::Add(args) => rules_add::run(&args, cancel, out).await,
+        RulesAction::Edit(args) => rules_edit::run(&args, cancel, out).await,
         RulesAction::Approve(args) => rules_lifecycle::approve(&args, cancel, out).await,
         RulesAction::Reject(args) => rules_lifecycle::reject(&args, cancel, out).await,
         RulesAction::Obsolete(args) => rules_lifecycle::obsolete(&args, cancel, out).await,
@@ -282,6 +287,29 @@ mod tests {
         };
         assert_eq!(add.applications, ["a", "b"]);
         assert_eq!(add.module, None);
+    }
+
+    #[test]
+    fn rules_edit_needs_at_least_one_option() {
+        assert!(parse(args(&["rules", "edit", "RULE-001"])).is_err());
+        let parsed = parse(args(&[
+            "rules",
+            "edit",
+            "RULE-001",
+            "--covered",
+            "a",
+            "--covered",
+            "b",
+        ]))
+        .unwrap_or_else(|e| panic!("{e}"));
+        let CliArgs::Run(Command::Rules {
+            action: RulesAction::Edit(edit),
+        }) = parsed
+        else {
+            panic!("expected rules edit");
+        };
+        assert_eq!(edit.covered, ["a", "b"]);
+        assert_eq!(edit.title, None);
     }
 
     #[test]

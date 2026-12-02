@@ -32,6 +32,7 @@ pub(crate) fn parse(path: &Path, text: &str) -> Result<RuleSet, StorageError> {
     // Before the shape: a file of another format is reported as such.
     check_format(path, &value)?;
     let wrong_shape = |shape| error::wrong_shape(path, shape);
+    refuse_removed_keys(&value).map_err(wrong_shape)?;
     refuse_positional(&value).map_err(wrong_shape)?;
     serde_json::from_str(text).map_err(|e| wrong_shape(e.into()))
 }
@@ -44,6 +45,17 @@ fn check_format(path: &Path, value: &Value) -> Result<(), StorageError> {
         }
         _ => Ok(()),
     }
+}
+
+/// Refuses a key earlier files had, naming the fix, where serde would only call it unknown.
+fn refuse_removed_keys(source: &Value) -> Result<(), WrongShape> {
+    if source.get("retired").is_some() {
+        return Err(WrongShape {
+            detail: "`retired` is no longer part of the rules file: delete it; a rejected or obsolete Rule keeps its Identifier retired".to_owned(),
+            line: None,
+        });
+    }
+    Ok(())
 }
 
 /// Refuses what serde would accept by position: an array where an object belongs, and

@@ -57,7 +57,7 @@ fn source_is_written_in_canonical_form() {
     let repo = initialised();
     add(&repo, "Two words");
     let source = repo.read("rules/rules.json").expect("source");
-    let expected = "{\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"retired\": [],\n  \"rules\": [\n    {\n      \"id\": \"RULE-001\",\n      \"title\": \"Two words\",\n      \"statement\": \"A statement.\",\n      \"status\": \"proposed\"\n    }\n  ]\n}\n";
+    let expected = "{\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"rules\": [\n    {\n      \"id\": \"RULE-001\",\n      \"title\": \"Two words\",\n      \"statement\": \"A statement.\",\n      \"status\": \"proposed\"\n    }\n  ]\n}\n";
     assert_eq!(source, expected);
 }
 
@@ -109,7 +109,7 @@ fn retired_identifier_is_never_allocated() {
     let repo = initialised();
     repo.write(
         "rules/rules.json",
-        "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"retired\": [\n    \"RULE-007\"\n  ],\n  \"rules\": []\n}\n",
+        "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"rules\": [\n    {\n      \"id\": \"RULE-007\",\n      \"title\": \"T\",\n      \"statement\": \"Old\",\n      \"status\": \"rejected\"\n    }\n  ]\n}\n",
     );
     assert!(add(&repo, "One").stdout.contains("RULE-008"));
 }

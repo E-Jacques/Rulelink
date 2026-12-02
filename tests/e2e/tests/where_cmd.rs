@@ -93,6 +93,7 @@ fn an_invalid_exclusion_is_a_configuration_error() {
 }
 
 // Unknown, retired.
+// A Rule deleted by hand is unknown: see `explain.rs`.
 
 #[test]
 fn an_unknown_identifier_is_refused_by_name() {
@@ -116,24 +117,6 @@ fn a_retired_rule_is_flagged_and_its_leftover_citations_listed() {
             "old.rs:1"
         ]
     );
-}
-
-#[test]
-fn a_retired_identifier_without_a_rule_is_said_to_be_retired() {
-    let repo = project();
-    let source = repo.read("rules/rules.json").expect("source");
-    let retired = source.replace("\"retired\": []", "\"retired\": [\"RULE-009\"]");
-    assert_ne!(retired, source, "the list to change was not found");
-    repo.write("rules/rules.json", &retired);
-
-    let uncited = repo.run(&["where", "RULE-009"]);
-    assert_eq!(uncited.code, 0, "{}", uncited.stderr);
-    assert_eq!(lines(&uncited), ["RULE-009 is retired"]);
-
-    repo.write("old.rs", "// @rule RULE-009\n");
-    let cited = repo.run(&["where", "RULE-009"]);
-    assert_eq!(cited.code, 0, "{}", cited.stderr);
-    assert_eq!(lines(&cited), ["RULE-009 is retired", "old.rs:1"]);
 }
 
 #[test]

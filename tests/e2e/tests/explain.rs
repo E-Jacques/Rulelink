@@ -3,11 +3,11 @@
 use rulelink_e2e::{Repo, Run};
 use serde_json::{Value, json};
 
-/// A project whose rules file is `rules` and `retired`, in Canonical form.
-fn with_source(rules: &[Value], retired: &[&str]) -> Repo {
+/// A project whose rules file is `rules`, in Canonical form.
+fn with_source(rules: &[Value]) -> Repo {
     let repo = Repo::new();
     assert_eq!(repo.run(&["init"]).code, 0);
-    let source = json!({"format": 1, "retired": retired, "rules": rules});
+    let source = json!({"format": 1, "rules": rules});
     repo.write("rules/rules.json", &source.to_string());
     let formatted = repo.run(&["rules", "format"]);
     assert_eq!(formatted.code, 0, "{}", formatted.stderr);
@@ -46,14 +46,11 @@ fn ok(run: &Run) -> Vec<&str> {
 
 #[test]
 fn documented_example_shows_every_field_then_the_citations() {
-    let repo = with_source(
-        &[
-            rule("RULE-007", "validated", "Seven"),
-            rule("RULE-010", "validated", "Ten"),
-            documented_rule(),
-        ],
-        &[],
-    );
+    let repo = with_source(&[
+        rule("RULE-007", "validated", "Seven"),
+        rule("RULE-010", "validated", "Ten"),
+        documented_rule(),
+    ]);
     repo.write("tests/pricing_test.rs", "fn t() {}\n// @rule RULE-042\n");
     repo.write("src/pricing.rs", "\n\n// @rule RULE-042\nfn f() {}\n");
     assert_eq!(
@@ -100,7 +97,7 @@ fn a_rule_with_only_required_fields_and_no_code_says_it_is_uncited() {
 fn an_obsolete_rule_says_it_is_retired_and_names_its_replacement() {
     let mut old = rule("RULE-001", "obsolete", "Old");
     old["superseded_by"] = json!("RULE-002");
-    let repo = with_source(&[old, rule("RULE-002", "validated", "New")], &["RULE-001"]);
+    let repo = with_source(&[old, rule("RULE-002", "validated", "New")]);
     repo.write("old.rs", "// @rule RULE-001\n");
     assert_eq!(
         ok(&repo.run(&["explain", "RULE-001"])),
@@ -118,7 +115,7 @@ fn an_obsolete_rule_says_it_is_retired_and_names_its_replacement() {
 
 #[test]
 fn a_rejected_rule_says_it_is_retired() {
-    let repo = with_source(&[rule("RULE-001", "rejected", "No")], &["RULE-001"]);
+    let repo = with_source(&[rule("RULE-001", "rejected", "No")]);
     assert_eq!(
         ok(&repo.run(&["explain", "RULE-001"])),
         [
@@ -132,24 +129,26 @@ fn a_rejected_rule_says_it_is_retired() {
 }
 
 #[test]
-fn a_retired_identifier_without_a_rule_is_said_to_be_retired() {
-    let repo = with_source(&[], &["RULE-009"]);
-    assert_eq!(
-        ok(&repo.run(&["explain", "RULE-009"])),
-        ["RULE-009 is retired"]
-    );
+fn a_rule_deleted_by_hand_is_unknown_even_if_the_code_still_cites_it() {
+    let repo = with_source(&[]);
     repo.write("old.rs", "// @rule RULE-009\n");
-    assert_eq!(
-        ok(&repo.run(&["explain", "RULE-009"])),
-        ["RULE-009 is retired", "", "Cited by:", "old.rs:1"]
-    );
+    for command in ["explain", "where"] {
+        let run = repo.run(&[command, "RULE-009"]);
+        assert_eq!(run.code, 2, "{command}: {}", run.stdout);
+        assert!(
+            run.stderr
+                .contains("RULE-009 is not a Rule of this project"),
+            "{command}: {}",
+            run.stderr
+        );
+    }
 }
 
 // Refused.
 
 #[test]
 fn an_unknown_identifier_is_refused_by_name_as_where_does() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One")]);
     let explain = repo.run(&["explain", "RULE-999"]);
     let located = repo.run(&["where", "RULE-999"]);
     assert_eq!((explain.code, located.code), (2, 2));
@@ -160,19 +159,16 @@ fn an_unknown_identifier_is_refused_by_name_as_where_does() {
 
 #[test]
 fn a_blank_identifier_is_refused() {
-    let repo = with_source(&[], &[]);
+    let repo = with_source(&[]);
     assert_eq!(repo.run(&["explain", " "]).code, 2);
 }
 
 #[test]
 fn a_shared_identifier_is_refused_for_the_rules_file() {
-    let repo = with_source(
-        &[
-            rule("RULE-001", "validated", "One"),
-            rule("RULE-001", "proposed", "Other"),
-        ],
-        &[],
-    );
+    let repo = with_source(&[
+        rule("RULE-001", "validated", "One"),
+        rule("RULE-001", "proposed", "Other"),
+    ]);
     let run = repo.run(&["explain", "RULE-001"]);
     assert_eq!(run.code, 3, "stdout: {}", run.stdout);
     assert!(run.stdout.is_empty(), "{}", run.stdout);
@@ -183,7 +179,7 @@ fn a_shared_identifier_is_refused_for_the_rules_file() {
 
 #[test]
 fn a_missing_rules_file_is_exit_3() {
-    let repo = with_source(&[], &[]);
+    let repo = with_source(&[]);
     std::fs::remove_file(repo.path().join("rules").join("rules.json")).expect("remove");
     let run = repo.run(&["explain", "RULE-001"]);
     assert_eq!(run.code, 3);
@@ -192,7 +188,7 @@ fn a_missing_rules_file_is_exit_3() {
 
 #[test]
 fn surrounding_spaces_around_the_identifier_are_ignored() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One")]);
     assert_eq!(
         ok(&repo.run(&["explain", " RULE-001 "]))[0],
         "RULE-001  validated  One"
@@ -203,7 +199,7 @@ fn surrounding_spaces_around_the_identifier_are_ignored() {
 #[cfg(unix)]
 #[test]
 fn a_file_name_cannot_add_lines() {
-    let repo = with_source(&[rule("RULE-001", "validated", "One")], &[]);
+    let repo = with_source(&[rule("RULE-001", "validated", "One")]);
     repo.write("a\nb\u{1b}.rs", "// @rule RULE-001\n");
     assert_eq!(
         ok(&repo.run(&["explain", "RULE-001"])),
@@ -225,7 +221,7 @@ fn a_value_cannot_add_lines_or_drive_the_terminal() {
     hostile["statement"] = json!("Line one.\nCited by:");
     hostile["module"] = json!("m\r\nx");
     hostile["origin"] = json!({"kind": "manual", "url": "https://tracker.internal/1\n"});
-    let repo = with_source(&[hostile], &[]);
+    let repo = with_source(&[hostile]);
     let run = repo.run(&["explain", "RULE-001"]);
     assert!(!run.stdout.contains('\u{1b}'), "{:?}", run.stdout);
     assert_eq!(

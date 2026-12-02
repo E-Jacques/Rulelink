@@ -88,7 +88,10 @@ async fn a_written_rule_set_reads_back_and_leaves_no_temporary_file() {
             canonical: true
         }
     );
-    assert_eq!(adapter.read_rule(&id).await, Ok(set.find(&id).cloned()));
+    assert_eq!(
+        adapter.read_rule(&id).await,
+        Ok(set.find(&id).ok().flatten().cloned())
+    );
     assert_eq!(files(&dir), 1);
 }
 
@@ -131,28 +134,27 @@ async fn writing_normalises_once_then_does_not_touch_the_file() {
 }
 
 #[tokio::test]
-async fn write_rule_replaces_the_rule_and_retires_its_identifier() {
+async fn write_rule_replaces_the_rule_and_keeps_it_once_retired() {
     let dir = temp();
     let adapter = adapter(&dir);
     let (set, id) = one_rule();
     adapter.write_ruleset(&set).await.expect("written");
-    let mut rule = set.find(&id).cloned().expect("present");
+    let mut rule = set.find(&id).ok().flatten().cloned().expect("present");
     rule.status = RuleStatus::Rejected;
     assert_eq!(adapter.write_rule(&rule).await, Ok(WriteOutcome::Changed));
     assert_eq!(adapter.write_rule(&rule).await, Ok(WriteOutcome::Unchanged));
     let saved = stored(&adapter).await.rules;
     assert_eq!(saved.rules.len(), 1);
-    assert_eq!(saved.retired, [id]);
+    assert_eq!(saved.rules[0].status, RuleStatus::Rejected);
 }
 
 #[tokio::test]
-async fn write_rule_refuses_a_retired_identifier_with_no_rule_left() {
+async fn write_rule_refuses_to_bring_a_retired_rule_back_into_use() {
     let dir = temp();
     let adapter = adapter(&dir);
     let (mut set, id) = one_rule();
-    let rule = set.find(&id).cloned().expect("present");
-    set.rules.clear();
-    set.retired.push(id);
+    let rule = set.find(&id).ok().flatten().cloned().expect("present");
+    set.rules[0].status = RuleStatus::Rejected;
     adapter.write_ruleset(&set).await.expect("written");
     let before = text_of(&adapter);
     let error = adapter.write_rule(&rule).await.expect_err("refused");
@@ -161,11 +163,23 @@ async fn write_rule_refuses_a_retired_identifier_with_no_rule_left() {
 }
 
 #[tokio::test]
+async fn read_rule_finds_the_content_invalid_when_two_rules_share_the_identifier() {
+    let dir = temp();
+    let adapter = adapter(&dir);
+    let (mut set, id) = one_rule();
+    set.rules.push(set.rules[0].clone());
+    adapter.write_ruleset(&set).await.expect("written");
+    let error = adapter.read_rule(&id).await.expect_err("refused");
+    assert_eq!(error.kind(), &Kind::Invalid);
+    assert!(error.to_string().contains(&id.0), "{error}");
+}
+
+#[tokio::test]
 async fn write_rule_finds_the_content_invalid_when_two_rules_share_the_identifier() {
     let dir = temp();
     let adapter = adapter(&dir);
     let (mut set, id) = one_rule();
-    let rule = set.find(&id).cloned().expect("present");
+    let rule = set.find(&id).ok().flatten().cloned().expect("present");
     set.rules.push(rule.clone());
     adapter.write_ruleset(&set).await.expect("written");
     let before = text_of(&adapter);

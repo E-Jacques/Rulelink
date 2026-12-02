@@ -71,7 +71,7 @@ impl From<rulelink_model::LifecycleError> for Error {
             | E::ReplacementNotFound(_)
             | E::SelfReplacement(_) => Self::Input(err.to_string()),
             // The rules file contradicts itself.
-            E::SharedIdentifier { .. } | E::ListedAsRetired(_) => Self::Source(err.to_string()),
+            E::SharedIdentifier { .. } => Self::Source(err.to_string()),
         }
     }
 }

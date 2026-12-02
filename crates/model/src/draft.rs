@@ -46,16 +46,8 @@ impl RuleDraft {
         excluded: &[String],
         related: &[RuleId],
     ) -> Result<Self, DraftError> {
-        let title = stored_text("title", title)?;
-        let len = title.chars().count();
-        if len > TITLE_MAX_CHARS {
-            return Err(DraftError::TitleTooLong {
-                len,
-                max: TITLE_MAX_CHARS,
-            });
-        }
         Ok(Self {
-            title,
+            title: stored_title(title)?,
             statement: stored_text("statement", statement)?,
             applications: unique_items("application", applications)?,
             module: module.map(|m| stored_text("module", m)).transpose()?,
@@ -111,6 +103,126 @@ impl RuleDraft {
             superseded_by: None,
         }
     }
+}
+
+/// The fields to change on a `proposed` Rule, validated and trimmed as in [`RuleDraft`].
+///
+/// `None` keeps the field as it is; a list replaces the whole list. There is no way to clear
+/// a field. [`RuleSet::edit`](crate::RuleSet::edit) applies it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuleEdit {
+    title: Option<String>,
+    statement: Option<String>,
+    applications: Option<Vec<String>>,
+    module: Option<String>,
+    covered: Option<Vec<String>>,
+    excluded: Option<Vec<String>>,
+    /// Whether they exist, and are not the edited Rule, is for the
+    /// [`RuleSet`](crate::RuleSet) to say.
+    related: Option<Vec<RuleId>>,
+}
+
+impl RuleEdit {
+    /// Validates the values to change. `None` keeps the field.
+    ///
+    /// ```
+    /// use rulelink_model::RuleEdit;
+    ///
+    /// let cases = ["B2B invoices".to_owned(), "B2C invoices".to_owned()];
+    /// let edit = RuleEdit::new(Some(" New title "), None, None, None, Some(&cases), None, None);
+    /// assert!(edit.is_ok());
+    /// ```
+    ///
+    /// # Errors
+    /// As [`RuleDraft::new`], for every value given, and [`DraftError::Empty`] for a list
+    /// given empty: an edit cannot clear a field.
+    pub fn new(
+        title: Option<&str>,
+        statement: Option<&str>,
+        applications: Option<&[String]>,
+        module: Option<&str>,
+        covered: Option<&[String]>,
+        excluded: Option<&[String]>,
+        related: Option<&[RuleId]>,
+    ) -> Result<Self, DraftError> {
+        Ok(Self {
+            title: title.map(stored_title).transpose()?,
+            statement: statement.map(|s| stored_text("statement", s)).transpose()?,
+            applications: applications
+                .map(|a| replacement_list("applications", a, |i| unique_items("application", i)))
+                .transpose()?,
+            module: module.map(|m| stored_text("module", m)).transpose()?,
+            covered: covered
+                .map(|c| replacement_list("covered cases", c, |i| unique_items("covered case", i)))
+                .transpose()?,
+            excluded: excluded
+                .map(|e| {
+                    replacement_list("excluded cases", e, |i| unique_items("excluded case", i))
+                })
+                .transpose()?,
+            related: related
+                .map(|r| replacement_list("related Rules", r, |i| unique_ids("related Rule", i)))
+                .transpose()?,
+        })
+    }
+}
+
+impl RuleEdit {
+    /// The related Rules to check against the Source before the edit is applied, if given.
+    pub(crate) fn related(&self) -> Option<&[RuleId]> {
+        self.related.as_deref()
+    }
+
+    /// Replaces on `rule` every field this edit gives. The scope keeps the list not given.
+    pub(crate) fn apply_to(self, rule: &mut Rule) {
+        if let Some(title) = self.title {
+            rule.title = title;
+        }
+        if let Some(statement) = self.statement {
+            rule.statement = statement;
+        }
+        if let Some(applications) = self.applications {
+            rule.applications = applications;
+        }
+        if self.module.is_some() {
+            rule.module = self.module;
+        }
+        if let Some(related) = self.related {
+            rule.related = related;
+        }
+        if self.covered.is_some() || self.excluded.is_some() {
+            let kept = rule.scope.take().unwrap_or_default();
+            rule.scope = Some(Scope {
+                covered: self.covered.unwrap_or(kept.covered),
+                excluded: self.excluded.unwrap_or(kept.excluded),
+            });
+        }
+    }
+}
+
+/// A list that replaces a stored one: never empty, since an edit cannot clear a field.
+fn replacement_list<T, U>(
+    field: &'static str,
+    raw: &[T],
+    validate: impl FnOnce(&[T]) -> Result<Vec<U>, DraftError>,
+) -> Result<Vec<U>, DraftError> {
+    if raw.is_empty() {
+        return Err(DraftError::Empty { field });
+    }
+    validate(raw)
+}
+
+/// The title a Rule stores for `raw`: as [`stored_text`], then at most [`TITLE_MAX_CHARS`].
+fn stored_title(raw: &str) -> Result<String, DraftError> {
+    let title = stored_text("title", raw)?;
+    let len = title.chars().count();
+    if len > TITLE_MAX_CHARS {
+        return Err(DraftError::TitleTooLong {
+            len,
+            max: TITLE_MAX_CHARS,
+        });
+    }
+    Ok(title)
 }
 
 /// The text a Rule stores for `raw`: Windows line breaks become line feeds, then it is
@@ -287,6 +399,82 @@ mod tests {
         let origin = Origin::new("jira", Some("FAC-1"), None).unwrap_or_else(|e| panic!("{e}"));
         let rule = plain.with_origin(origin.clone()).into_proposed(id);
         assert_eq!(rule.origin, Some(origin));
+    }
+
+    #[test]
+    fn an_edit_validates_each_value_given_as_a_draft_does() {
+        let long = "x".repeat(TITLE_MAX_CHARS + 1);
+        for (edit, expected) in [
+            (
+                RuleEdit::new(Some(" "), None, None, None, None, None, None),
+                DraftError::Empty { field: "title" },
+            ),
+            (
+                RuleEdit::new(Some(&long), None, None, None, None, None, None),
+                DraftError::TitleTooLong { len: 121, max: 120 },
+            ),
+            (
+                RuleEdit::new(None, Some("Bell \u{7}"), None, None, None, None, None),
+                DraftError::ControlCharacter {
+                    field: "statement",
+                    found: '\u{7}',
+                },
+            ),
+        ] {
+            assert_eq!(edit, Err(expected));
+        }
+    }
+
+    #[test]
+    fn an_edit_validates_lists_and_the_module_as_a_draft_does() {
+        let dup = vec!["a".to_owned(), " a".to_owned()];
+        let blank = vec![" ".to_owned()];
+        for (edit, expected) in [
+            (
+                RuleEdit::new(None, None, Some(&dup), None, None, None, None),
+                DraftError::Duplicate {
+                    field: "application",
+                    value: "a".into(),
+                },
+            ),
+            (
+                RuleEdit::new(None, None, None, Some(""), None, None, None),
+                DraftError::Empty { field: "module" },
+            ),
+            (
+                RuleEdit::new(None, None, None, None, Some(&blank), None, None),
+                DraftError::Empty {
+                    field: "covered case",
+                },
+            ),
+            (
+                RuleEdit::new(None, None, None, None, None, Some(&blank), None),
+                DraftError::Empty {
+                    field: "excluded case",
+                },
+            ),
+        ] {
+            assert_eq!(edit, Err(expected));
+        }
+        let none: [String; 0] = [];
+        assert_eq!(
+            RuleEdit::new(None, None, None, None, Some(&none), None, None),
+            Err(DraftError::Empty {
+                field: "covered cases"
+            })
+        );
+        assert!(RuleEdit::new(None, None, None, None, None, None, Some(&[])).is_err());
+        let same = [RuleId("RULE-001".into()), RuleId("RULE-001".into())];
+        assert!(RuleEdit::new(None, None, None, None, None, None, Some(&same)).is_err());
+    }
+
+    #[test]
+    fn an_edit_stores_values_as_a_draft_does_and_keeps_what_is_not_given() {
+        let edit = RuleEdit::new(Some(" T "), Some("A\r\nB"), None, None, None, None, None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(edit.title.as_deref(), Some("T"));
+        assert_eq!(edit.statement.as_deref(), Some("A\nB"));
+        assert_eq!((edit.applications, edit.module), (None, None));
     }
 
     #[test]

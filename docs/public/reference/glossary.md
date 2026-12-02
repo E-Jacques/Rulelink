@@ -42,7 +42,7 @@ The terms used across this documentation, defined once.
 : A proposed Rule a human declined. It stays in the Source so it is not proposed again, and its Identifier is retired.
 
 **Retired identifier**
-: The Identifier of an obsolete or rejected Rule. It is never allocated again.
+: The Identifier of an obsolete or rejected Rule. It is never allocated again. Deleting the Rule from the Source by hand still keeps its number from being allocated again, but loses its status: code that cites it is then reported as citing an unknown Identifier. Keep rejected and obsolete Rules instead.
 
 ## Linking
 

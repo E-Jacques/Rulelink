@@ -13,7 +13,7 @@ External data (a proposal in a Proposals file; later a Jira issue, a CSV row, a 
 _Avoid_: Ticket, issue (as a synonym for Rule)
 
 **Rule set**:
-Everything a project keeps about its Rules: the Rules, the Retired identifiers and the record used to number new Rules. A search result is just Rules, not a Rule set.
+Everything a project keeps about its Rules: the Rules and the record used to number new Rules. A search result is just Rules, not a Rule set.
 
 **Rules storage**:
 Any place that holds actual Rules and that a Storage adapter reads or writes. Imported items are not Rules.
@@ -44,7 +44,7 @@ _Avoid_: Code, key, number
 ## Rule lifecycle
 
 **proposed**:
-A Rule awaiting human review.
+A Rule awaiting human review. Only a proposed Rule can be edited; to change the meaning of a validated Rule, make it obsolete and add a new one.
 
 **validated**:
 A Rule a human has approved. Only validated Rules are expected to have code.
@@ -56,7 +56,7 @@ A previously validated Rule that no longer applies. Its identifier is retired.
 A proposed Rule a human declined. It stays in the Source so it is not proposed again, and its identifier is retired.
 
 **Retired identifier**:
-The Identifier of a Rule that became obsolete or rejected. Retirement is permanent, even if the Rule is no longer stored: the Identifier is never allocated again.
+The Identifier of a rejected or obsolete Rule. Rulelink never allocates it again. Deleting the Rule from the Source by hand still keeps its number from being allocated again, but loses its status: code that cites it is then reported as citing an unknown Identifier. Keep rejected and obsolete Rules instead.
 
 ## Linking
 

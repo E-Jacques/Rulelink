@@ -3,12 +3,15 @@
 use crate::{IdPrefix, PutError, Rule, RuleId, RuleSet};
 
 impl RuleSet {
-    /// Adds `rule`, or replaces the Rule with the same Identifier, and keeps `retired` and
-    /// `sequences` up to date. Every Storage adapter that saves a single Rule goes through
+    /// Adds `rule`, or replaces the Rule with the same Identifier, and keeps `sequences` up to
+    /// date. Every Storage adapter that saves a single Rule goes through
     /// this, so all of them apply the same checks.
     ///
     /// It cannot tell an intended addition from a replacement: allocate the Identifier of a
-    /// new Rule first.
+    /// new Rule first. It saves a Rule as given and does not go through the lifecycle table
+    /// ([`RuleStatus::after`](crate::RuleStatus::after)): only a retired Rule coming back into
+    /// use is refused. An Identifier no Rule has is saved even if its number was allocated
+    /// before, as after a Rule deleted by hand: allocating is the caller's job.
     ///
     /// ```
     /// use rulelink_model::{IdPrefix, RuleDraft, RuleSet};
@@ -16,7 +19,7 @@ impl RuleSet {
     /// let mut set = RuleSet::empty();
     /// let draft = RuleDraft::new("T", "S", &[], None, &[], &[], &[])?;
     /// let id = set.add(&IdPrefix::default(), draft)?;
-    /// let mut rule = set.find(&id).cloned().expect("just added");
+    /// let mut rule = set.find(&id)?.cloned().expect("just added");
     /// rule.title = "New title".to_owned();
     /// set.put(rule)?;
     /// assert_eq!(set.rules.len(), 1);
@@ -25,22 +28,15 @@ impl RuleSet {
     ///
     /// # Errors
     /// [`PutError::Shared`] if several Rules of the set have the Identifier.
-    /// [`PutError::Retired`] for a retired Identifier whose Rule is no longer in the set, or
-    /// that would put it back into use as `proposed` or `validated`. Nothing changes then.
+    /// [`PutError::Retired`] for a stored `rejected` or `obsolete` Rule that would come back
+    /// into use as `proposed` or `validated`. Nothing changes then.
     pub fn put(&mut self, rule: Rule) -> Result<(), PutError> {
-        let Ok(at) = self.only(&rule.id) else {
+        let Ok(at) = self.index_of(&rule.id) else {
             return Err(PutError::Shared(rule.id));
         };
-        let retires = rule.status.retires_identifier();
-        // The status of a stored Rule counts too: a hand edit can drop the entry of `retired`.
-        let was_retired = self.retired.contains(&rule.id)
-            || at.is_some_and(|at| self.rules[at].status.retires_identifier());
-        // Only the retired Rule itself, still retired, may be saved under its Identifier.
-        if was_retired && (at.is_none() || !retires) {
+        let was_retired = at.is_some_and(|at| self.rules[at].status.retires_identifier());
+        if was_retired && !rule.status.retires_identifier() {
             return Err(PutError::Retired(rule.id));
-        }
-        if retires {
-            self.retire(&rule.id);
         }
         self.record_number(&rule.id);
         match at {
@@ -81,7 +77,7 @@ mod tests {
         let added = set
             .add(&IdPrefix::default(), draft)
             .unwrap_or_else(|e| panic!("{e}"));
-        let mut rule = set.find(&added).cloned().expect("added");
+        let mut rule = set.find(&added).ok().flatten().cloned().expect("added");
         rule.id = RuleId(id.to_owned());
         rule.status = status;
         rule
@@ -108,26 +104,14 @@ mod tests {
     }
 
     #[test]
-    fn an_obsolete_or_rejected_rule_retires_its_identifier_once() {
+    fn an_obsolete_or_rejected_rule_is_saved_again_as_it_is() {
         for status in [RuleStatus::Obsolete, RuleStatus::Rejected] {
             let mut set = RuleSet::empty();
             for _ in 0..2 {
                 assert_eq!(set.put(rule("RULE-001", status)), Ok(()));
             }
-            assert_eq!(set.retired, [RuleId("RULE-001".into())]);
+            assert_eq!(set.rules.len(), 1);
         }
-    }
-
-    #[test]
-    fn a_retired_identifier_with_no_rule_left_is_refused_and_nothing_changes() {
-        let mut set = RuleSet::empty();
-        set.retired.push(RuleId("RULE-007".into()));
-        let before = set.clone();
-        assert_eq!(
-            set.put(rule("RULE-007", RuleStatus::Proposed)),
-            Err(PutError::Retired(RuleId("RULE-007".into())))
-        );
-        assert_eq!(set, before);
     }
 
     #[test]
@@ -144,24 +128,6 @@ mod tests {
         }
     }
 
-    /// A hand edit or a bad merge can drop the entry of `retired`: the status still says it.
-    #[test]
-    fn a_stored_retired_rule_missing_from_the_retired_list_cannot_come_back_either() {
-        for stored in [RuleStatus::Obsolete, RuleStatus::Rejected] {
-            let mut set = RuleSet::empty();
-            set.rules.push(rule("RULE-001", stored));
-            let before = set.clone();
-            assert_eq!(
-                set.put(rule("RULE-001", RuleStatus::Proposed)),
-                Err(PutError::Retired(RuleId("RULE-001".into())))
-            );
-            assert_eq!(set, before);
-            // Saved still retired, it gets its entry back.
-            assert_eq!(set.put(rule("RULE-001", stored)), Ok(()));
-            assert_eq!(set.retired, [RuleId("RULE-001".into())]);
-        }
-    }
-
     /// A bad merge can leave two Rules under one Identifier: which one is saved is unknown.
     #[test]
     fn an_identifier_held_by_two_rules_is_refused_and_nothing_changes() {
@@ -174,6 +140,15 @@ mod tests {
             Err(PutError::Shared(RuleId("RULE-001".into())))
         );
         assert_eq!(set, before);
+    }
+
+    /// Without the Rule, nothing says the number was retired: `add` would skip it, `put` cannot.
+    #[test]
+    fn an_identifier_no_rule_has_is_saved_even_below_the_sequence() {
+        let mut set = RuleSet::empty();
+        set.sequences.insert("RULE".into(), 9);
+        assert_eq!(set.put(rule("RULE-007", RuleStatus::Proposed)), Ok(()));
+        assert_eq!(set.sequences.get("RULE"), Some(&9));
     }
 
     #[test]

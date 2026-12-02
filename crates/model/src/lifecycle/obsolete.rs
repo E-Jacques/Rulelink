@@ -1,10 +1,11 @@
-//! `validated → obsolete`.
+//! `validated → obsolete`: the Identifier is retired by the status alone.
 
-use crate::{LifecycleError, RuleId, RuleSet, RuleStatus};
+use super::Action;
+use crate::{LifecycleError, RuleId, RuleSet};
 
 impl RuleSet {
-    /// `validated` → `obsolete`, optionally recording the Rule that replaces it; the
-    /// Identifier is retired.
+    /// `validated` → `obsolete`, optionally recording the Rule that replaces it. The Rule
+    /// stays in the set, so its Identifier is retired.
     ///
     /// # Errors
     /// [`LifecycleError`] if the Rule does not exist or is not `validated`, if several Rules
@@ -15,19 +16,19 @@ impl RuleSet {
         id: &RuleId,
         superseded_by: Option<&RuleId>,
     ) -> Result<(), LifecycleError> {
-        let at = self.position(id, "obsolete", RuleStatus::Validated)?;
-        if let Some(replacement) = superseded_by {
+        let rule = self.transition(id, Action::Obsolete, |set| {
+            let Some(replacement) = superseded_by else {
+                return Ok(());
+            };
             if replacement == id {
-                return Err(LifecycleError::SelfReplacement(id.clone()));
+                Err(LifecycleError::SelfReplacement(id.clone()))
+            } else if matches!(set.find(replacement), Ok(None)) {
+                Err(LifecycleError::ReplacementNotFound(replacement.clone()))
+            } else {
+                Ok(())
             }
-            if self.find(replacement).is_none() {
-                return Err(LifecycleError::ReplacementNotFound(replacement.clone()));
-            }
-        }
-        let rule = &mut self.rules[at];
-        rule.status = RuleStatus::Obsolete;
+        })?;
         rule.superseded_by = superseded_by.cloned();
-        self.retire(id);
         Ok(())
     }
 }
@@ -35,25 +36,25 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::super::support::{
-        assert_refused_unless, assert_shared_identifier_refused, assert_unknown_rule_refused, id,
-        set_with, status,
+        assert_refused_unless_allowed, assert_shared_identifier_refused,
+        assert_unknown_rule_refused, id, set_with, status,
     };
     use super::*;
+    use crate::RuleStatus;
 
     #[test]
     fn is_refused_for_a_shared_identifier() {
-        assert_shared_identifier_refused(RuleStatus::Validated, "obsolete", |s| {
+        assert_shared_identifier_refused(RuleStatus::Validated, Action::Obsolete, |s| {
             s.obsolete(&id(1), None)
         });
     }
 
     #[test]
-    fn retires_and_records_the_replacement() {
+    fn records_the_replacement() {
         let mut set = set_with(RuleStatus::Validated);
         assert_eq!(set.obsolete(&id(1), Some(&id(2))), Ok(()));
         assert_eq!(status(&set, 1), RuleStatus::Obsolete);
         assert_eq!(set.rules[0].superseded_by, Some(id(2)));
-        assert_eq!(set.retired, [id(1)]);
     }
 
     #[test]
@@ -61,7 +62,6 @@ mod tests {
         let mut set = set_with(RuleStatus::Validated);
         assert_eq!(set.obsolete(&id(1), None), Ok(()));
         assert_eq!(set.rules[0].superseded_by, None);
-        assert_eq!(set.retired, [id(1)]);
     }
 
     #[test]
@@ -88,13 +88,28 @@ mod tests {
 
     #[test]
     fn is_refused_unless_validated() {
-        assert_refused_unless(RuleStatus::Validated, "obsolete", |s| {
-            s.obsolete(&id(1), None)
-        });
+        assert_refused_unless_allowed(Action::Obsolete, |s| s.obsolete(&id(1), None));
     }
 
     #[test]
     fn is_refused_for_an_unknown_rule() {
         assert_unknown_rule_refused(|s, id| s.obsolete(id, None));
+    }
+
+    #[test]
+    fn the_rule_is_checked_before_its_replacement() {
+        let mut set = set_with(RuleStatus::Validated);
+        set.rules[1].id = id(1);
+        assert_eq!(
+            set.obsolete(&id(1), Some(&id(9))),
+            Err(LifecycleError::SharedIdentifier {
+                id: id(1),
+                action: Action::Obsolete
+            })
+        );
+        assert_eq!(
+            set.obsolete(&id(8), Some(&id(8))),
+            Err(LifecycleError::RuleNotFound(id(8)))
+        );
     }
 }

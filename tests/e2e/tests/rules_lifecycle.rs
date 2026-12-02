@@ -59,11 +59,11 @@ fn documented_approve_example_validates_the_rule() {
 }
 
 #[test]
-fn documented_reject_example_rejects_the_rule_and_retires_it() {
+fn documented_reject_example_rejects_the_rule_and_keeps_it() {
     let repo = with_rule("proposed");
     ok(&repo.run(&["rules", "reject", "RULE-001"]));
     assert_eq!(status_of(&repo), "rejected");
-    assert!(source(&repo).contains("\"retired\": [\n    \"RULE-001\"\n  ]"));
+    assert!(!source(&repo).contains("retired"), "{}", source(&repo));
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn documented_obsolete_example_records_the_replacement() {
     let text = source(&repo);
     assert!(text.contains("\"status\": \"obsolete\""));
     assert!(text.contains("\"superseded_by\": \"RULE-002\""));
-    assert!(text.contains("\"retired\": [\n    \"RULE-001\"\n  ]"));
+    assert!(!text.contains("retired"), "{text}");
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn obsolete_identifier_is_not_reallocated_even_if_the_rule_is_deleted_by_hand() 
     let repo = with_rule("obsolete");
     repo.write(
         "rules/rules.json",
-        "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"retired\": [\"RULE-001\"],\n  \"rules\": []\n}\n",
+        "{\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"rules\": []\n}\n",
     );
     let run = repo.run(&["rules", "add", "--title", "T", "--statement", "S"]);
     assert!(run.stdout.contains("RULE-002"), "stdout: {}", run.stdout);
@@ -237,8 +237,8 @@ fn without_init_the_command_fails_with_a_configuration_error() {
 
 // A rules file broken by a hand edit or a merge.
 
-/// A repository whose rules file holds `rules`, as (Identifier, status), and lists `retired`.
-fn with_source(rules: &[(&str, &str)], retired: &[&str]) -> Repo {
+/// A repository whose rules file holds `rules`, as (Identifier, status).
+fn with_source(rules: &[(&str, &str)]) -> Repo {
     let repo = initialised();
     let rules: Vec<String> = rules
         .iter()
@@ -246,14 +246,9 @@ fn with_source(rules: &[(&str, &str)], retired: &[&str]) -> Repo {
             format!(r#"{{"id":"{id}","title":"T","statement":"S","status":"{status}"}}"#)
         })
         .collect();
-    let retired: Vec<String> = retired.iter().map(|id| format!("\"{id}\"")).collect();
     repo.write(
         "rules/rules.json",
-        &format!(
-            r#"{{"format":1,"rules":[{}],"retired":[{}]}}"#,
-            rules.join(","),
-            retired.join(",")
-        ),
+        &format!(r#"{{"format":1,"rules":[{}]}}"#, rules.join(",")),
     );
     repo
 }
@@ -275,33 +270,17 @@ fn a_shared_identifier_is_refused_by_every_transition() {
         ("reject", "proposed"),
         ("obsolete", "validated"),
     ] {
-        let repo = with_source(&[("RULE-001", status), ("RULE-001", "validated")], &[]);
+        let repo = with_source(&[("RULE-001", status), ("RULE-001", "validated")]);
         refused_for_the_file(&repo, &["rules", action, "RULE-001"], "several Rules");
     }
 }
 
 #[test]
 fn another_rule_can_still_be_approved_beside_a_shared_identifier() {
-    let repo = with_source(
-        &[
-            ("RULE-001", "proposed"),
-            ("RULE-001", "proposed"),
-            ("RULE-002", "proposed"),
-        ],
-        &[],
-    );
+    let repo = with_source(&[
+        ("RULE-001", "proposed"),
+        ("RULE-001", "proposed"),
+        ("RULE-002", "proposed"),
+    ]);
     ok(&repo.run(&["rules", "approve", "RULE-002"]));
-}
-
-#[test]
-fn approving_a_rule_listed_as_retired_is_refused() {
-    let repo = with_source(&[("RULE-001", "proposed")], &["RULE-001"]);
-    refused_for_the_file(&repo, &["rules", "approve", "RULE-001"], "retired");
-}
-
-#[test]
-fn rejecting_a_rule_listed_as_retired_repairs_the_file() {
-    let repo = with_source(&[("RULE-001", "proposed")], &["RULE-001"]);
-    ok(&repo.run(&["rules", "reject", "RULE-001"]));
-    assert_eq!(status_of(&repo), "rejected");
 }

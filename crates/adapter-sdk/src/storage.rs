@@ -165,10 +165,11 @@ pub trait RuleReader: StorageAdapter {
     async fn read_ruleset(&self) -> Result<StoredRuleSet, StorageError>;
 
     /// The Rule named `id`, or `None` if there is none. `None` does not make the Identifier
-    /// free: it may be retired.
+    /// free: its number may already have been allocated.
     ///
     /// # Errors
-    /// As [`read_ruleset`](Self::read_ruleset).
+    /// As [`read_ruleset`](Self::read_ruleset); [`StorageErrorKind::Invalid`] if several
+    /// stored Rules have `id`, as [`RuleSet::find`] refuses to choose.
     async fn read_rule(&self, id: &RuleId) -> Result<Option<Rule>, StorageError>;
 }
 
@@ -193,9 +194,9 @@ pub trait RuleWriter: StorageAdapter {
     /// [`RuleSet::put`].
     ///
     /// # Errors
-    /// [`StorageErrorKind::Refused`] for a retired Identifier whose Rule is no longer stored
-    /// or would come back into use; [`StorageErrorKind::Invalid`] if several stored Rules
-    /// have the Identifier of `rule`; otherwise [`StorageError`].
+    /// [`StorageErrorKind::Refused`] for a stored retired Rule that would come back into
+    /// use; [`StorageErrorKind::Invalid`] if several stored Rules have the Identifier of
+    /// `rule`; otherwise [`StorageError`].
     async fn write_rule(&self, rule: &Rule) -> Result<WriteOutcome, StorageError>;
 }
 
