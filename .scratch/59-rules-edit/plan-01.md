@@ -36,14 +36,14 @@ pub async fn rules::edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Re
 
 **Ownership.**
 
-| Decision                                                        | Layer                          |
-| --------------------------------------------------------------- | ------------------------------ |
-| Trim, control characters, empty, duplicates, title length       | model (`RuleEdit::new`, shared helpers of `draft.rs`) |
-| Only `proposed`, unknown/shared Identifier, related exist, not self | model (`RuleSet::edit`)     |
-| A list option replaces the list; scope rebuilt from both lists  | model (`RuleSet::edit`)        |
-| Read, edit, write once                                          | app (`rules::edit`)            |
-| Error class (Input / Source), naming the rules file             | app (`From<EditError>`, `refused`) |
-| At least one option, empty repeated option means "not given"    | cli (clap group, `Vec` → `Option`) |
+| Decision                                                            | Layer                                                 |
+| ------------------------------------------------------------------- | ----------------------------------------------------- |
+| Trim, control characters, empty, duplicates, title length           | model (`RuleEdit::new`, shared helpers of `draft.rs`) |
+| Only `proposed`, unknown/shared Identifier, related exist, not self | model (`RuleSet::edit`)                               |
+| A list option replaces the list; scope rebuilt from both lists      | model (`RuleSet::edit`)                               |
+| Read, edit, write once                                              | app (`rules::edit`)                                   |
+| Error class (Input / Source), naming the rules file                 | app (`From<EditError>`, `refused`)                    |
+| At least one option, empty repeated option means "not given"        | cli (clap group, `Vec` → `Option`)                    |
 
 **One sentence.** `rules::edit` replaces the given fields of one `proposed` Rule in the Source.
 
@@ -65,24 +65,24 @@ pub async fn rules::edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Re
 
 `gh api …/issues/59/dependencies/blocking` lists nothing.
 
-| Ticket | Reuses | Missing |
-| ------ | ------ | ------- |
-| #76 typed causes in `app::Error` | `EditError` stays typed in the model | `app::Error` still flattens it to a string, as every other use case; #76 owns that |
-| Architecture 01 `--keep-validated`, `--dry-run` (V1) | `RuleEdit`, `RuleSet::edit` | not in this ticket; architecture 01 is updated to the MVP |
+| Ticket                                               | Reuses                               | Missing                                                                            |
+| ---------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
+| #76 typed causes in `app::Error`                     | `EditError` stays typed in the model | `app::Error` still flattens it to a string, as every other use case; #76 owns that |
+| Architecture 01 `--keep-validated`, `--dry-run` (V1) | `RuleEdit`, `RuleSet::edit`          | not in this ticket; architecture 01 is updated to the MVP                          |
 
 ## Input boundaries
 
-| Input | Check |
-| ----- | ----- |
-| `<id>` | `RuleId::parse`: trimmed, blank refused (exit 2). Unknown → `RuleNotFound`, exit 2. |
-| `--title` | trimmed, not empty, ≤ 120 characters after trimming, no control character but `\n` `\t`, `\r\n` → `\n` |
-| `--statement`, `--module` | same, without the length bound |
-| `--app`, `--covered`, `--excluded` | each item as above; duplicates after trimming refused |
-| `--related` | each parsed by `RuleId::parse`; duplicates refused; must exist; must not be the edited Rule |
-| Source | read and written by the Storage adapter as for `add`: missing/corrupt → exit 3, never overwritten; atomic write; Canonical form |
-| Failure | every refusal before mutation; e2e asserts the file is byte-identical |
-| Arithmetic | none |
-| Paths / configuration | unchanged; `open` as the other commands |
+| Input                              | Check                                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `<id>`                             | `RuleId::parse`: trimmed, blank refused (exit 2). Unknown → `RuleNotFound`, exit 2.                                             |
+| `--title`                          | trimmed, not empty, ≤ 120 characters after trimming, no control character but `\n` `\t`, `\r\n` → `\n`                          |
+| `--statement`, `--module`          | same, without the length bound                                                                                                  |
+| `--app`, `--covered`, `--excluded` | each item as above; duplicates after trimming refused                                                                           |
+| `--related`                        | each parsed by `RuleId::parse`; duplicates refused; must exist; must not be the edited Rule                                     |
+| Source                             | read and written by the Storage adapter as for `add`: missing/corrupt → exit 3, never overwritten; atomic write; Canonical form |
+| Failure                            | every refusal before mutation; e2e asserts the file is byte-identical                                                           |
+| Arithmetic                         | none                                                                                                                            |
+| Paths / configuration              | unchanged; `open` as the other commands                                                                                         |
 
 ## Tests
 
