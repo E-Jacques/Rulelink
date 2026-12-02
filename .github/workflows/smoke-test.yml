@@ -58,11 +58,12 @@ jobs:
 
       - name: init then first check in a clean repository
         run: |
-          mkdir sandbox && cd sandbox
+          # Outside the workspace, so no file of the run can be taken for the project's.
+          sandbox="$RUNNER_TEMP/sandbox"
+          mkdir "$sandbox" && cd "$sandbox"
           git init -q
-          # Only options that init has: a removed option fails the release here.
           "$RULELINK" init --id-prefix RULE
-          # An empty Source must pass, with a "no Rules yet" message (exit code 0).
+          # An empty Source must pass: exit code 0. The messages are tested by the e2e suite.
           "$RULELINK" check
 
   installers:
