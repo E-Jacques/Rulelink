@@ -229,7 +229,7 @@ Consequences:
 - **One entry point, one `main()`.** ADR-004 (a single binary, with LSP as a subcommand) makes `rulelink-cli` the only product executable. `rulelink-lsp` stays a library: the CLI links it behind the `lsp` Cargo feature (section 7.2) and calls its `Entrypoint` implementation. A second binary is added only if a process must ship on its own, which nothing in the MVP or V1 requires.
 - **No library creates a process.** Libraries never install signal handlers, build a Tokio runtime, initialise tracing or read `std::env::args`. This is what `cargo xtask arch` checks for the domain crates (section 6.2); it is extended to the server crates, which must not define `fn main`.
 - **Where the shared skeleton lives.** The `Entrypoint` trait and `Bootstrap` ([Runtime lifecycle](../architecture/10-runtime-lifecycle.md), section 4.1) are a module `runtime` of `rulelink-app`, because `rulelink-lsp` implements the trait and already depends on `app`. `main()` in `rulelink-cli` is then three lines: build the `Entrypoint` chosen by the subcommand, call `Bootstrap::execute`, exit with the returned code.
-- **Every library is published.** A library has no executable of its own, so its only distribution channel is crates.io. Each library crate therefore carries a complete manifest (`description`, `license`, `repository`, `readme`, `rust-version`), documented public items (`missing_docs` is already a warning) and a public API that is deliberate, not accidental. The crate names must be reserved on crates.io before the first release.
+- **Every library is published, from V1.** A library has no executable of its own, so its only distribution channel is crates.io, which the MVP does not publish to. Each library crate therefore carries a complete manifest (`description`, `license`, `repository`, `readme`, `rust-version`), documented public items (`missing_docs` is already a warning) and a public API that is deliberate, not accidental. The crate names must be reserved on crates.io before the first crates.io release.
 - **A new executable needs a justification.** Candidates (a daemon, a standalone LSP binary) must name the distribution channel that the single binary cannot serve, and add a row to the table above.
 
 ## 7. Cargo workspace conventions
@@ -276,7 +276,7 @@ inherits = "release"
 lto = "fat"
 ```
 
-Each member manifest inherits with `version.workspace = true`, `edition.workspace = true`, `lints.workspace = true`, and declares dependencies as `serde.workspace = true`. Every library crate and the CLI are published to crates.io (see [Release lifecycle](02-release-lifecycle.md)), so that third parties can build on them; only `xtask` and `rulelink-e2e` set `publish = false`.
+Each member manifest inherits with `version.workspace = true`, `edition.workspace = true`, `lints.workspace = true`, and declares dependencies as `serde.workspace = true`. From V1, every library crate and the CLI are published to crates.io (see [Release lifecycle](02-release-lifecycle.md)), so that third parties can build on them; only `xtask` and `rulelink-e2e` set `publish = false`.
 
 ### 7.2 Cargo features
 

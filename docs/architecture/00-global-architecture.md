@@ -462,7 +462,7 @@ Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <hu
 | Docker image `ghcr.io/.../rulelink`                                                                     | For CI without a download step                                                                                                                               | V1      |
 | GitHub Action, GitLab CI component                                                                      | `check` in a few lines                                                                                                                                       | V2      |
 | Skills                                                                                                  | `skills/` folder of the monorepo, installable with `npx skills add` and `apm install` (see [Repository structure](../repository/01-repository-structure.md)) | MVP     |
-| `cargo install rulelink-cli`                                                                            | For contributors                                                                                                                                             | MVP     |
+| `cargo install rulelink-cli`                                                                            | For contributors                                                                                                                                             | V1      |
 
 ### 9.9 Test strategy
 
