@@ -13,11 +13,6 @@ on:
         required: true
         type: string
 
-env:
-  # Flip to "true" as soon as `rulelink init` and `rulelink check` exist in the CLI.
-  # Until then the job only proves that the binary starts on every platform.
-  FULL_FLOW: "false"
-
 jobs:
   smoke:
     name: smoke (${{ matrix.target }})
@@ -62,12 +57,12 @@ jobs:
           grep -q '^rulelink ' version.txt
 
       - name: init then first check in a clean repository
-        if: ${{ env.FULL_FLOW == 'true' }}
         run: |
           mkdir sandbox && cd sandbox
           git init -q
-          "$RULELINK" init --template greenfield --id-prefix RULE --yes
-          # An empty Source must pass, with a "no rules yet" message (exit code 0).
+          # Only options that init has: a removed option fails the release here.
+          "$RULELINK" init --id-prefix RULE
+          # An empty Source must pass, with a "no Rules yet" message (exit code 0).
           "$RULELINK" check
 
   installers:
