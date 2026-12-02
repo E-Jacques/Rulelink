@@ -34,6 +34,20 @@ Created RULE-001 (proposed)
 
 List the Rules that wait for a review with `rulelink rules list --status proposed`.
 
+## Reword a proposed Rule
+
+While a Rule is `proposed`, you can still change it. Only the options you pass change, and the Identifier stays. See [`rulelink rules edit`](../cli/rules-edit.md).
+
+```bash
+rulelink rules edit RULE-001 --statement "A discount must not be above 30 percent of the price before tax."
+```
+
+```text
+Updated RULE-001 (proposed)
+```
+
+Once a Rule is `validated`, it can no longer be edited: make it obsolete and add a new one instead.
+
 ## Approve a Rule
 
 Approve a `proposed` Rule once you agree with it.

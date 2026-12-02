@@ -38,6 +38,10 @@ Pass at least one. A repeatable option replaces the whole list: `--covered "B2C 
 
 Values are checked as in [`rulelink rules add`](rules-add.md): any language, line breaks and tabs allowed, no other control character, and a Windows line break (`\r\n`) is stored as `\n`. The command stops without changing anything if the Rule does not exist or is not `proposed`, if no option is given, or if a value is empty, repeated, holds a control character, is too long, or names a related Rule that does not exist.
 
+If every value you pass is already stored, the command says so and leaves the rules file as it is.
+
+A changed statement is what [`rulelink import file`](import-file.md) compares from then on: importing the same proposals file again proposes the old statement as a new Rule.
+
 It also stops, with exit code `3`, if several Rules have the Identifier. [`rulelink check`](check.md) reports it, and [Findings](../concepts/findings.md) explains how to repair it.
 
 ## Exit codes

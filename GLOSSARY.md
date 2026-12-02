@@ -44,7 +44,7 @@ _Avoid_: Code, key, number
 ## Rule lifecycle
 
 **proposed**:
-A Rule awaiting human review.
+A Rule awaiting human review. Only a proposed Rule can be edited; to change the meaning of a validated Rule, make it obsolete and add a new one.
 
 **validated**:
 A Rule a human has approved. Only validated Rules are expected to have code.
