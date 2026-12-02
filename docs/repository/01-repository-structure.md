@@ -108,7 +108,7 @@ rulelink/
 ├── sdks/
 │   ├── python/                 # V1, external adapter helpers
 │   └── typescript/             # V1, external adapter helpers, pnpm package
-├── skills/                     # Agent Skills: rulelink-consult, rulelink-retrodoc, ...
+├── skills/                     # Agent Skills: rulelink-consult, rulelink-bootstrap, ...
 ├── ci/
 │   ├── github-action/          # action.yml, mirrored to its own repository
 │   └── gitlab-component/       # templates/, mirrored to a GitLab project
@@ -320,7 +320,7 @@ Test conventions:
 | TypeScript adapter SDK | `sdks/typescript`               | pnpm                                                                 | moon `node` tasks                  | V1      |
 | Python adapter SDK     | `sdks/python`                   | uv                                                                   | moon task wrapping `uv run pytest` | V1      |
 | IntelliJ plugin        | `editors/intellij`              | Gradle wrapper, IntelliJ Platform Gradle Plugin                      | moon task wrapping `./gradlew`     | V2      |
-| Skills                 | `skills/<name>/SKILL.md`        | `cargo xtask skills-lint` (front matter, links, minimum CLI version) | moon task                          | MVP     |
+| Skills                 | `skills/<name>/SKILL.md`        | `cargo xtask skills-lint` (front matter, links, shipped commands)   | moon task                          | MVP     |
 | GitHub Action          | `ci/github-action`              | Composite action, no build                                           | Mirror job (section 10)            | V2      |
 | GitLab CI component    | `ci/gitlab-component/templates` | YAML                                                                 | Mirror job (section 10)            | V2      |
 

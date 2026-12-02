@@ -99,7 +99,7 @@ flowchart LR
     dev --> agent
     agent -->|"skills"| cli
     ci -->|"rulelink check"| cli
-    cli -->|"reads, annotates, writes"| repo
+    cli -->|"reads, writes"| repo
     cli -->|"import V1"| jira
     cli -->|"import V1"| issues
     cli -->|"publishing V1"| conf
@@ -236,7 +236,7 @@ A single `rulelink` binary exposes the LSP server: `rulelink lsp` is a subcomman
 | 04 Checks           | validates the set, reads statuses | loads                 | reads the index              |                         |             |               |           |
 | 05 Import           | reconciles, creates `proposed`    | writes the change set |                              |                         |             |               |           |
 | 06 Publishing       | reads and groups                  | loads                 | reads locations              | reads the latest report |             |               |           |
-| 07 Agents (skills)  | searches                          | loads, proposes       | `explain`, `where`, annotate | runs `check`            | file import |               |           |
+| 07 Agents (skills)  | searches                          | loads, proposes       | `explain`, `where`           | runs `check`            | file import |               |           |
 | 08 IDE (LSP)        | hover, completion                 | loads, watches        | incremental index            | diagnostics             |             |               |           |
 
 ### 7.2 MVP flow: pull request check
@@ -281,9 +281,9 @@ sequenceDiagram
     AG->>SK: loads the skill (trigger: business code)
     SK->>CLI: rulelink context src/billing --format json
     CLI-->>AG: Rules cited in src/billing + their locations
-    AG->>AG: implements according to the rules
-    AG->>CLI: rulelink annotate src/billing/discount.rs:42 RULE-042
-    AG->>CLI: rulelink check --changed --format json
+    AG->>CLI: rulelink rules search discount, then rulelink explain RULE-042
+    AG->>AG: implements, keeping the validated Rules true
+    AG->>CLI: rulelink check --format json (read-only)
     CLI-->>AG: findings (e.g. RULE-051 cited but only proposed)
     AG-->>Dev: summary + rules applied + warnings
 ```
@@ -294,20 +294,20 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor Dev as Domain expert / developer
-    participant AG as Agent + rulelink-retrodoc skill
+    participant AG as Agent + rulelink-bootstrap skill (started by the human)
     participant CLI as rulelink CLI
     participant SRC as rules.json
 
-    AG->>CLI: rulelink rules list --format json
+    AG->>CLI: rulelink rules list
     AG->>AG: reads the module, infers candidate rules
-    AG->>CLI: rulelink import file .rulelink/proposals/billing.json --dry-run
-    CLI-->>AG: change set preview (additions, likely duplicates)
+    AG->>CLI: rulelink import file rulelink-proposals.json --dry-run
+    CLI-->>AG: preview (would create, would skip)
     AG->>Dev: presents candidates with their locations
     Dev-->>AG: accepts, corrects or rejects
-    AG->>CLI: rulelink import file ... (status proposed, origin retrodoc)
+    AG->>CLI: rulelink import file rulelink-proposals.json (status proposed), then deletes the file
     CLI->>SRC: apply(ChangeSet)
-    Dev->>CLI: rulelink rules approve RULE-101 RULE-102
-    AG->>CLI: rulelink annotate ... for each location
+    Dev->>CLI: rulelink rules approve RULE-101 (one Rule per command)
+    AG->>AG: writes an @rule comment at each location, proved with rulelink where
     AG->>CLI: rulelink check
 ```
 
@@ -386,7 +386,7 @@ Binary name: `rulelink`. Noun or verb tree, in the style of `cargo` and `gh`.
 | Project  | `init`, `config`, `doctor`, `migrate`, `completions`, `version`, `schema`                                                                               | MVP                    |
 | Rules    | `rules list`, `rules show`, `rules search`, `rules add`, `rules edit`, `rules approve`, `rules obsolete`, `rules reject`, `rules next-id`                 | MVP                    |
 | Labels   | `labels list`, `labels add`, `labels remove`                                                                                                            | V1                     |
-| Code     | `explain`, `where`, `annotate`, `scan`                                                                                                                  | MVP                    |
+| Code     | `explain`, `where`, `context`, `scan`                                                                                                                   | MVP                    |
 | Checks   | `check`, `status`, `baseline`                                                                                                                           | MVP (`baseline` in V1) |
 | Import   | `import file`, `import csv`, `import jira`, `import github`, `import gitlab`, `import <external>`                                                       | MVP for `file`         |
 | Output   | `export`, `publish confluence`, `publish <external>`                                                                                                    | V1                     |
@@ -438,7 +438,6 @@ Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <hu
 | Operation             | Target (50,000-file repository, standard workstation) |
 | --------------------- | ----------------------------------------------------- |
 | Cold `check`          | < 3 s                                                 |
-| `check --changed`     | < 500 ms                                              |
 | `explain`, `where`    | < 300 ms                                              |
 | LSP hover, completion | < 50 ms (in-memory index)                             |
 | Memory                | < 200 MB                                              |

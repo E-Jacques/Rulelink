@@ -49,6 +49,11 @@ The terms used across this documentation, defined once.
 **Annotation**
 : A `@rule <ID>` comment in code that states which Rule the nearby code implements. See [Specify Rules in code](../concepts/specify-rules-in-code.md).
 
+## AI agents
+
+**Skill**
+: A folder of instructions that your AI agent loads to work with Rulelink. Rulelink has two: `rulelink-consult` and `rulelink-bootstrap`. See [Use Rulelink with an AI agent](../guides/use-rulelink-with-an-ai-agent.md).
+
 ## Releases
 
 **Product**

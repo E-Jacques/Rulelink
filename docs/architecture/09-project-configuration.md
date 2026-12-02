@@ -319,7 +319,7 @@ Example `rulelink doctor`:
 ✔ rulelink.toml valid (version 1)
 ✔ json source: rules/rules.json, 118 rules (102 validated, 12 proposed, 4 obsolete)
 ✔ identifier pattern consistent with all 118 rules
-✔ skills: rulelink-consult 0.3.0, rulelink-retrodoc 0.3.0 (via apm)
+✔ skills: rulelink-consult 0.3.0, rulelink-bootstrap 0.3.0 (via apm)
 ⚠ no CI workflow runs rulelink check → rulelink init --ci github
 ✔ AGENTS.md section up to date
 ```

@@ -106,7 +106,7 @@ sequenceDiagram
     participant CTX as AppContext (09)
     participant BUS as Command bus (09)
 
-    OS->>BS: rulelink check --changed
+    OS->>BS: rulelink check
     BS->>BS: panic hook, tracing, Ctrl-C handler
     BS->>CLI: parse_args()
     BS->>CLI: build_context(args, cancel)
@@ -241,7 +241,7 @@ flowchart LR
 
 ## 6. Tests and acceptance criteria
 
-- Interrupt tests: SIGINT sent at random points during `rules approve`, `import file` and `annotate`; the source and code files are always either unchanged or fully updated.
+- Interrupt tests: SIGINT sent at random points during `rules approve` and `import file`; the source file is always either unchanged or fully updated.
 - LSP lifecycle tests: initialize, reload with a valid then an invalid `rulelink.toml`, shutdown; no request lost during reload.
 - Killing the LSP client process makes the server exit within 15 s.
 

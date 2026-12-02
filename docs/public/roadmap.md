@@ -21,11 +21,11 @@ The command line, `rulelink`.
 - Create proposed Rules from a [proposals file](concepts/proposals-file.md) with [`rulelink import file`](cli/import-file.md).
 - List the code that cites a Rule with [`rulelink where`](cli/where.md), or show the Rule with that code with [`rulelink explain`](cli/explain.md).
 - List the Rules that some files or directories cite, for you or your AI agent, with [`rulelink context`](cli/context.md).
+- Let your AI agent read Rules, annotate code and propose Rules, with a person approving each one, with the [Rulelink Skills](guides/use-rulelink-with-an-ai-agent.md).
 - Report Findings for the whole project with [`rulelink check`](cli/check.md): an unknown Rule in code, an obsolete Rule still cited, a validated Rule with no code, two Rules with the same Identifier, a malformed rules file.
 
 ### Next (announced)
 
-- Help your AI agent read, annotate and propose Rules, with a person approving each one.
 - Install with a package manager.
 
 ### Later (announced)

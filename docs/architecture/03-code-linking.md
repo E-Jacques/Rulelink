@@ -12,7 +12,7 @@
 - Traverse the repository in parallel, honouring `.gitignore` and the configuration.
 - Build a `LinkIndex`: rule → locations, file → rules, with the location kind (implementation or test).
 - Answer `explain <ID>` and `where <ID>`. The Rules of a file are the job of `context` ([07](07-agent-integration.md)).
-- Insert or remove an annotation with the right comment syntax (`annotate`).
+- Insert or remove an annotation with the right comment syntax, for the editor code action (V1). There is no CLI command for it: people and agents write the `@rule` comment themselves (ADR-0001).
 - Update the index incrementally for the LSP server.
 
 **Out of scope**
@@ -29,7 +29,7 @@
 | Generic fallback for unknown extensions                          |  ●  |     |     |
 | Implementation or test classification by path pattern            |  ●  |     |     |
 | `explain`, `where`, `scan`                                       |  ●  |     |     |
-| `annotate` (insertion and removal)                               |  ●  |     |     |
+| Annotation insertion and removal (editor code action only)       |     |  ●  |     |
 | On-disk index cache (`.rulelink/cache`)                          |     |  ●  |     |
 | Incremental index for the LSP server                             |     |  ●  |     |
 | Application mapping by path (monorepo)                           |     |  ●  |     |
@@ -138,7 +138,7 @@ classDiagram
     Annotation *-- SpannedId
 ```
 
-Each identifier keeps its own range (`Span`): the LSP underlines exactly the unknown identifier, and `annotate --remove` removes a single identifier from a list.
+Each identifier keeps its own range (`Span`): the LSP underlines exactly the unknown identifier, and the removal code action takes a single identifier out of a list.
 
 ## 5. Detailed design
 
@@ -295,9 +295,9 @@ classDiagram
 
 The on-disk cache (V1) stores, per file, its fingerprint (size, modification time, fast hash) and its annotations. It is keyed by the grammar version and the scan configuration; any difference invalidates it.
 
-### 5.4 Annotation insertion — **Command** + **Strategy**
+### 5.4 Annotation insertion (V1) — **Command** + **Strategy**
 
-`annotate` is used by the skills and by the LSP code action. The goal is that agents never invent the syntax.
+Used only by the LSP code action (08). There is no `annotate` CLI command (ADR-0001): the skills teach agents the grammar and make them prove each Annotation with `where` (07).
 
 ```mermaid
 classDiagram
@@ -329,7 +329,7 @@ Placement rules:
 3. If a documentation block precedes the declaration (`/** ... */`, Python docstring), the annotation goes into that block (`DocCommentWriter`).
 4. The file is rewritten only if the text changes. Original line endings (LF or CRLF) are preserved.
 
-`preview` returns a `TextEdit` in LSP format: the same command serves the CLI (`--dry-run` prints the diff) and the IDE code action.
+`preview` returns a `TextEdit` in LSP format for the IDE code action.
 
 ### 5.5 Enclosing symbol (V2) — **Adapter** over tree-sitter
 
@@ -363,7 +363,6 @@ pub fn plan_annotation(file_text: &str, path: &RelPath, line: u32, ids: &[RuleId
 | `rulelink explain <ID>`                   | —                                                                                   | The Rule with every stored field, then its `path:line` locations; says when it is retired or uncited | MVP     |
 | `rulelink where <ID>...`                  | `--kind impl\|test\|doc`, `--format human\|json\|vimgrep`, `--first`, `--permalink` | `path:line:column` locations                                                                         | MVP     |
 | `rulelink scan`                           | `--paths <P>...`, `--format json\|ndjson`, `--stats`                                | Raw index, for debugging and tooling                                                                 | MVP     |
-| `rulelink annotate <PATH>:<LINE> <ID>...` | `--remove`, `--dry-run`, `--placement above\|inline\|doc`                           | Inserts or removes, prints the diff                                                                  | MVP     |
 
 Example `rulelink explain RULE-042` (the full layout is on the public page `docs/public/cli/explain.md`):
 
@@ -407,14 +406,14 @@ flowchart LR
     REG["01 Registry"] -->|"Identifier grammar, titles for explain"| LNK
     LNK -->|"LinkIndex"| CHK["04 Checks"]
     LNK -->|"locations"| PUB["06 Publishing"]
-    LNK -->|"explain, where, annotate"| AG["07 Agents"]
+    LNK -->|"explain, where"| AG["07 Agents"]
     LNK -->|"IndexStore, deltas"| LSP["08 LSP"]
 ```
 
 ## 8. Tests and acceptance criteria
 
 - Per-language file corpus: annotations in comments are found, `@rule` inside string literals is ignored.
-- Property tests: `annotate` followed by `annotate --remove` restores the file byte for byte.
+- Property tests (V1): inserting an Annotation, then removing it, restores the file byte for byte.
 - Performance: a synthetic repository of 50,000 files and 5,000 annotations scanned in under 3 s cold.
 - Identical output on Linux, macOS and Windows (paths, ordering, line endings).
 
