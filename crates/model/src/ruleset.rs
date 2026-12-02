@@ -49,7 +49,7 @@ impl RuleSet {
     /// [`AddError::UnknownRelated`] for a related Rule that is not in the Source,
     /// [`AddError::IdentifierSpaceExhausted`] if the number would overflow.
     pub fn add(&mut self, prefix: &IdPrefix, draft: RuleDraft) -> Result<RuleId, AddError> {
-        if let Some(unknown) = draft.related().iter().find(|id| self.find(id).is_none()) {
+        if let Some(unknown) = self.first_unknown(draft.related()) {
             return Err(AddError::UnknownRelated(unknown.clone()));
         }
         let recorded = self.sequences.get(prefix.as_str()).copied().unwrap_or(0);
@@ -67,6 +67,12 @@ impl RuleSet {
         self.sequences.insert(prefix.as_str().to_owned(), next);
         self.rules.push(draft.into_proposed(id.clone()));
         Ok(id)
+    }
+
+    /// The first of `ids` that names no Rule of the Source, the check behind every
+    /// `--related` value.
+    pub(crate) fn first_unknown<'a>(&self, ids: &'a [RuleId]) -> Option<&'a RuleId> {
+        ids.iter().find(|id| self.find(id).is_none())
     }
 
     /// The Rules that contain `text` (any, if `None`) and are in `status` (any, if `None`),

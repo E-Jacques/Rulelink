@@ -20,7 +20,7 @@ impl RuleSet {
             if related.contains(id) {
                 return Err(EditError::SelfRelated(id.clone()));
             }
-            if let Some(unknown) = related.iter().find(|r| self.find(r).is_none()) {
+            if let Some(unknown) = self.first_unknown(related) {
                 return Err(EditError::UnknownRelated(unknown.clone()));
             }
         }
