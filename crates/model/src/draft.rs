@@ -113,10 +113,10 @@ impl RuleDraft {
 pub struct RuleEdit {
     title: Option<String>,
     statement: Option<String>,
-    pub(crate) applications: Option<Vec<String>>,
-    pub(crate) module: Option<String>,
-    pub(crate) covered: Option<Vec<String>>,
-    pub(crate) excluded: Option<Vec<String>>,
+    applications: Option<Vec<String>>,
+    module: Option<String>,
+    covered: Option<Vec<String>>,
+    excluded: Option<Vec<String>>,
     /// Whether they exist, and are not the edited Rule, is for the
     /// [`RuleSet`](crate::RuleSet) to say.
     related: Option<Vec<RuleId>>,
@@ -134,7 +134,8 @@ impl RuleEdit {
     /// ```
     ///
     /// # Errors
-    /// As [`RuleDraft::new`], for every value given.
+    /// As [`RuleDraft::new`], for every value given, and [`DraftError::Empty`] for a list
+    /// given empty: an edit cannot clear a field.
     pub fn new(
         title: Option<&str>,
         statement: Option<&str>,
@@ -148,16 +149,20 @@ impl RuleEdit {
             title: title.map(stored_title).transpose()?,
             statement: statement.map(|s| stored_text("statement", s)).transpose()?,
             applications: applications
-                .map(|a| unique_items("application", a))
+                .map(|a| replacement_list("applications", a, |i| unique_items("application", i)))
                 .transpose()?,
             module: module.map(|m| stored_text("module", m)).transpose()?,
             covered: covered
-                .map(|c| unique_items("covered case", c))
+                .map(|c| replacement_list("covered cases", c, |i| unique_items("covered case", i)))
                 .transpose()?,
             excluded: excluded
-                .map(|e| unique_items("excluded case", e))
+                .map(|e| {
+                    replacement_list("excluded cases", e, |i| unique_items("excluded case", i))
+                })
                 .transpose()?,
-            related: related.map(|r| unique_ids("related Rule", r)).transpose()?,
+            related: related
+                .map(|r| replacement_list("related Rules", r, |i| unique_ids("related Rule", i)))
+                .transpose()?,
         })
     }
 }
@@ -193,6 +198,18 @@ impl RuleEdit {
             });
         }
     }
+}
+
+/// A list that replaces a stored one: never empty, since an edit cannot clear a field.
+fn replacement_list<T, U>(
+    field: &'static str,
+    raw: &[T],
+    validate: impl FnOnce(&[T]) -> Result<Vec<U>, DraftError>,
+) -> Result<Vec<U>, DraftError> {
+    if raw.is_empty() {
+        return Err(DraftError::Empty { field });
+    }
+    validate(raw)
 }
 
 /// The title a Rule stores for `raw`: as [`stored_text`], then at most [`TITLE_MAX_CHARS`].
@@ -439,6 +456,14 @@ mod tests {
         ] {
             assert_eq!(edit, Err(expected));
         }
+        let none: [String; 0] = [];
+        assert_eq!(
+            RuleEdit::new(None, None, None, None, Some(&none), None, None),
+            Err(DraftError::Empty {
+                field: "covered cases"
+            })
+        );
+        assert!(RuleEdit::new(None, None, None, None, None, None, Some(&[])).is_err());
         let same = [RuleId("RULE-001".into()), RuleId("RULE-001".into())];
         assert!(RuleEdit::new(None, None, None, None, None, None, Some(&same)).is_err());
     }

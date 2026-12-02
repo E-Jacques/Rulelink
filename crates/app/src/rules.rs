@@ -131,13 +131,13 @@ pub async fn obsolete(
 }
 
 /// Replaces the fields `edit` gives on the `proposed` Rule `id`; the others and the
-/// Identifier stay.
+/// Identifier stay. Returns whether the Rule changed.
 ///
 /// # Errors
 /// [`Error::Input`] if the Rule does not exist or is not `proposed`, or a related Rule is
 /// unknown or the Rule itself, [`Error::Source`] if several Rules have the Identifier;
 /// otherwise as [`add`].
-pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<(), Error> {
+pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bool, Error> {
     update_source(project, |set| {
         set.edit(id, edit).map_err(|e| match e {
             EditError::Refused(refusal) => refused(project, refusal),

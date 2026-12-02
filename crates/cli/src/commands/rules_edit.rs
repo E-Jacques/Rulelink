@@ -66,6 +66,11 @@ pub(super) async fn run(
         given(&args.excluded),
         given(&related),
     )?;
-    rulelink_app::rules::edit(&open(cancel, out)?, &id, edit).await?;
-    out.log(format_args!("Updated {id} (proposed)"))
+    if rulelink_app::rules::edit(&open(cancel, out)?, &id, edit).await? {
+        out.log(format_args!("Updated {id} (proposed)"))
+    } else {
+        out.log(format_args!(
+            "{id} already has these values; nothing changed"
+        ))
+    }
 }

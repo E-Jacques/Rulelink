@@ -110,7 +110,7 @@ pub enum EditError {
     )]
     UnknownRelated(RuleId),
     /// The Rule is given as related to itself.
-    #[error("{0} cannot be related to itself (--related)")]
+    #[error("{0} cannot be related to itself: remove {0} from --related")]
     SelfRelated(RuleId),
 }
 

@@ -1,8 +1,9 @@
 //! Rule lifecycle: one file per transition, the checks they share live here.
 //!
 //! `proposed → validated` ([`approve`]), `proposed → rejected` ([`reject`]) and
-//! `validated → obsolete` ([`obsolete`]). Each transition checks everything first and mutates
-//! last, so a refusal leaves the [`RuleSet`] untouched.
+//! `validated → obsolete` ([`obsolete`]). [`edit`] is not a transition: it changes the fields
+//! of a `proposed` Rule, gated by the same status check. Each operation checks everything
+//! first and mutates last, so a refusal leaves the [`RuleSet`] untouched.
 
 mod approve;
 mod edit;

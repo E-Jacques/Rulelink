@@ -133,21 +133,34 @@ fn refused_edits_leave_the_source_untouched() {
     assert_eq!(repo.run(&["rules", "approve", "RULE-002"]).code, 0);
     let before = repo.read(SOURCE);
     let long = "x".repeat(121);
-    for (args, code) in [
-        (vec!["RULE-002", "--title", "T"], 2),
-        (vec!["RULE-009", "--title", "T"], 2),
-        (vec!["RULE-001"], 2),
-        (vec!["RULE-001", "--title", " "], 2),
-        (vec!["RULE-001", "--title", long.as_str()], 2),
-        (vec!["RULE-001", "--statement", "Bell \u{7}"], 2),
-        (vec!["RULE-001", "--app", "a", "--app", " a"], 2),
-        (vec!["RULE-001", "--related", "RULE-009"], 2),
-        (vec!["RULE-001", "--related", "RULE-001"], 2),
-        (vec![" ", "--title", "T"], 2),
+    for (args, names) in [
+        (vec!["RULE-002", "--title", "T"], "validated"),
+        (vec!["RULE-009", "--title", "T"], "RULE-009"),
+        (vec!["RULE-001"], "--title"),
+        (vec!["RULE-001", "--title", " "], "title"),
+        (
+            vec!["RULE-001", "--title", long.as_str()],
+            "title is too long",
+        ),
+        (vec!["RULE-001", "--statement", "Bell \u{7}"], "U+0007"),
+        (vec!["RULE-001", "--app", "a", "--app", " a"], "application"),
+        (vec!["RULE-001", "--covered", " "], "covered case"),
+        (vec!["RULE-001", "--module", ""], "module"),
+        (
+            vec!["RULE-001", "--related", "RULE-002", "--related", "RULE-002"],
+            "RULE-002",
+        ),
+        (vec!["RULE-001", "--related", "RULE-009"], "RULE-009"),
+        (vec!["RULE-001", "--related", "RULE-001"], "itself"),
+        (vec![" ", "--title", "T"], "Identifier"),
     ] {
         let run = edit(&repo, &args);
-        assert_eq!(run.code, code, "args {args:?}, stderr: {}", run.stderr);
-        assert_ne!(run.stderr, "", "args {args:?}");
+        assert_eq!(run.code, 2, "args {args:?}, stderr: {}", run.stderr);
+        assert!(
+            run.stderr.contains(names),
+            "args {args:?} should name {names}, stderr: {}",
+            run.stderr
+        );
         assert!(
             !run.stderr.contains("unrecognized"),
             "args {args:?}, stderr: {}",
@@ -168,5 +181,20 @@ fn a_shared_identifier_is_a_source_error() {
     let before = repo.read(SOURCE);
     let run = edit(&repo, &["RULE-001", "--title", "T"]);
     assert_eq!(run.code, 3, "stderr: {}", run.stderr);
+    assert!(run.stderr.contains(SOURCE), "stderr: {}", run.stderr);
+    assert_eq!(repo.read(SOURCE), before);
+}
+
+#[test]
+fn an_edit_to_the_stored_values_says_nothing_changed() {
+    let repo = with_rules();
+    let before = repo.read(SOURCE);
+    let run = edit(&repo, &["RULE-002", "--title", "Two"]);
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    assert!(
+        run.stdout.contains("nothing changed"),
+        "stdout: {}",
+        run.stdout
+    );
     assert_eq!(repo.read(SOURCE), before);
 }

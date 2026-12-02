@@ -5,14 +5,15 @@ use crate::{EditError, RuleEdit, RuleId, RuleSet, RuleStatus};
 
 impl RuleSet {
     /// Replaces the fields `edit` gives on the `proposed` Rule `id`; the others and the
-    /// Identifier stay. A list replaces the whole list.
+    /// Identifier stay. A list replaces the whole list. Returns whether the Rule changed:
+    /// `false` when every value given is the one already stored.
     ///
     /// # Errors
     /// [`EditError::Refused`] if the Rule does not exist or is not `proposed`, or if several
     /// Rules have the Identifier; [`EditError::UnknownRelated`] for a related Rule that is
     /// not in the Source; [`EditError::SelfRelated`] if the Rule is given as related to
     /// itself. Nothing changes.
-    pub fn edit(&mut self, id: &RuleId, edit: RuleEdit) -> Result<(), EditError> {
+    pub fn edit(&mut self, id: &RuleId, edit: RuleEdit) -> Result<bool, EditError> {
         let at = self
             .position(id, "edit", RuleStatus::Proposed)
             .map_err(EditError::Refused)?;
@@ -24,8 +25,9 @@ impl RuleSet {
                 return Err(EditError::UnknownRelated(unknown.clone()));
             }
         }
+        let before = self.rules[at].clone();
         edit.apply_to(&mut self.rules[at]);
-        Ok(())
+        Ok(self.rules[at] != before)
     }
 }
 
@@ -59,7 +61,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// RULE-001 proposed, with every field set; RULE-002 proposed.
+    /// RULE-001 proposed, with every field but `related` set; RULE-002 proposed.
     fn full() -> RuleSet {
         let mut set = set_with(RuleStatus::Proposed);
         let rule = &mut set.rules[0];
@@ -69,7 +71,6 @@ mod tests {
             covered: strings(&["B2B"]),
             excluded: strings(&["Export"]),
         });
-        rule.related = vec![id(2)];
         set
     }
 
@@ -83,7 +84,7 @@ mod tests {
             Some("Tax"),
             Some(&strings(&["B2C"])),
             Some(&strings(&["Refunds"])),
-            Some(&[]),
+            Some(&[id(2)]),
         )
         .unwrap_or_else(|e| panic!("{e}"));
         set.edit(&id(1), all).unwrap_or_else(|e| panic!("{e}"));
@@ -103,7 +104,16 @@ mod tests {
                 excluded: strings(&["Refunds"])
             })
         );
-        assert_eq!(rule.related, Vec::<RuleId>::new());
+        assert_eq!(rule.related, vec![id(2)]);
+    }
+
+    #[test]
+    fn an_edit_to_the_stored_values_reports_no_change() {
+        let mut set = full();
+        let before = set.clone();
+        assert_eq!(set.edit(&id(1), edit(Some("T"), None, None)), Ok(false));
+        assert_eq!(set.edit(&id(1), edit(Some("New"), None, None)), Ok(true));
+        assert_ne!(set, before);
     }
 
     #[test]
@@ -155,14 +165,18 @@ mod tests {
     #[test]
     fn is_refused_unless_proposed() {
         assert_refused_unless(RuleStatus::Proposed, "edit", |s| {
-            s.edit(&id(1), edit(Some("T"), None, None)).map_err(refusal)
+            s.edit(&id(1), edit(Some("T"), None, None))
+                .map(drop)
+                .map_err(refusal)
         });
     }
 
     #[test]
     fn is_refused_for_a_shared_identifier() {
         assert_shared_identifier_refused(RuleStatus::Proposed, "edit", |s| {
-            s.edit(&id(1), edit(Some("T"), None, None)).map_err(refusal)
+            s.edit(&id(1), edit(Some("T"), None, None))
+                .map(drop)
+                .map_err(refusal)
         });
     }
 
@@ -170,6 +184,7 @@ mod tests {
     fn is_refused_for_an_unknown_rule() {
         assert_unknown_rule_refused(|s, unknown| {
             s.edit(unknown, edit(Some("T"), None, None))
+                .map(drop)
                 .map_err(refusal)
         });
     }
@@ -193,7 +208,7 @@ mod tests {
     fn a_rule_listed_as_retired_can_still_be_edited_while_proposed() {
         let mut set = set_with(RuleStatus::Proposed);
         set.retired.push(id(1));
-        assert_eq!(set.edit(&id(1), edit(Some("New"), None, None)), Ok(()));
+        assert_eq!(set.edit(&id(1), edit(Some("New"), None, None)), Ok(true));
         assert_eq!(set.rules[0].title, "New");
     }
 }
