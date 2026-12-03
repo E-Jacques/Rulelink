@@ -3,18 +3,17 @@
 use rulelink_app::Error;
 use rulelink_app::runtime::CancellationToken;
 
-use super::project_root;
+use super::open;
 use crate::presenter::Presenter;
 
-/// Says what is healthy; every problem is an error of the command, listed on the error output.
+/// Says what is healthy. Every problem is an error of the command: `open` lists all the
+/// problems of the configuration, and the Source is read only once it is accepted.
 pub(super) async fn run(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<(), Error> {
-    let diagnosis = rulelink_app::doctor::run(&project_root()?, cancel).await?;
-    for warning in &diagnosis.warnings {
-        out.warn(warning)?;
-    }
+    let project = open(cancel, out)?;
+    let source_path = rulelink_app::doctor::source(&project).await?;
     out.log("rulelink.toml is valid.")?;
     out.log(format_args!(
         "The rules file {} can be read and has a supported format.",
-        diagnosis.source_path.display()
+        source_path.display()
     ))
 }

@@ -69,6 +69,22 @@ fn an_unsupported_format_is_a_source_problem() {
 }
 
 #[test]
+fn a_rules_file_that_is_not_json_is_a_source_problem() {
+    let repo = initialised();
+    repo.write("rules/rules.json", "{ not json");
+    let run = repo.run(&["doctor"]);
+    assert_eq!((run.code, run.stdout.as_str()), (3, ""));
+}
+
+#[test]
+fn a_rules_file_of_the_wrong_shape_is_left_to_check() {
+    let repo = initialised();
+    repo.write("rules/rules.json", r#"{"format":1,"rules":3}"#);
+    assert_eq!(repo.run(&["doctor"]).code, 0);
+    assert_eq!(repo.run(&["check"]).code, 1);
+}
+
+#[test]
 fn doctor_changes_no_file_and_runs_no_integrity_check() {
     let repo = initialised();
     // Not Canonical, and two Rules share an Identifier: `check` would report both.

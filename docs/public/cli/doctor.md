@@ -32,13 +32,15 @@ rulelink: configuration error: invalid rulelink.toml:
 
 An invalid `rulelink.toml` may hide where the rules file is, so the rules file is checked only once the configuration is valid. Fix the configuration, then run `rulelink doctor` again.
 
+A rules file that is valid JSON but does not hold Rules in the expected shape is not a setup problem: [`rulelink check`](check.md) reports it as a Finding, with its line.
+
 ## Exit codes
 
 | code | meaning                                                                                    |
 | ---- | ------------------------------------------------------------------------------------------ |
 | `0`  | The setup is healthy.                                                                      |
 | `2`  | `rulelink.toml` is missing, unreadable or invalid. Every problem found is listed.          |
-| `3`  | The configuration is valid, but the rules file is missing, unreadable or has an unsupported `format`. |
+| `3`  | The configuration is valid, but the rules file is missing, unreadable, not valid JSON or has an unsupported `format`. |
 | `10` | Unexpected internal error.                                                                 |
 
 ## See also
