@@ -1,6 +1,6 @@
 ---
 title: rulelink doctor
-description: Diagnose the setup of your project: its configuration and its rules file.
+description: Diagnose the setup of your project, its configuration and its rules file.
 since: 0.1.0
 ---
 
