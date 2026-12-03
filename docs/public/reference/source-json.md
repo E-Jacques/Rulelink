@@ -31,16 +31,18 @@ kind = "json"
 path = "rules/rules.json"
 ```
 
-The file does not need to exist when Rulelink reads `rulelink.toml`. If it is missing when a command needs it, that command tells you.
+The file does not need to exist when Rulelink reads `rulelink.toml`. A command that must read a missing file, such as [`rulelink check`](../cli/check.md), prints a source error that names the file and exits with code `3`.
 
 Rulelink reads the path as written. It does not follow symbolic links to check where they lead.
 
 ## Other keys
 
-Any other key under `[source]` is an error. A key that starts with `x-` is accepted and ignored. If you misspell `path`, the message suggests the closest known key:
+Any other key under `[source]` is an error. A key that starts with `x-` is accepted and ignored. If you misspell `path`, the message names the missing key and suggests the closest known one:
 
 ```text
-rulelink: configuration error: invalid rulelink.toml: unknown section or key `source.pth`; did you mean `source.path`?
+rulelink: configuration error: invalid rulelink.toml:
+  - missing `source.path`
+  - unknown section or key `source.pth`; did you mean `source.path`?
 ```
 
 ## Next steps

@@ -7,7 +7,7 @@ description: Find the type, default, accepted values and an example for each cor
 
 This page lists every core setting of `rulelink.toml`. Core settings do not depend on how your Rules are stored or how your code is scanned. For an overview, and for what happens when a setting is wrong, see [Configuration](../concepts/configuration.md).
 
-Some settings belong to an adapter:
+Some settings belong to a Storage adapter or a Scanner adapter:
 
 - The other keys of `[source]` belong to the storage adapter. See [JSON Source settings](source-json.md).
 - `[scan]` belongs to the scanner adapter. See [Code scan settings](scan-fs.md).
@@ -76,7 +76,7 @@ The level of each [Finding](../concepts/findings.md) that you want to change. Th
 - **Type:** section. Each key is the name of a Finding and each value is a level.
 - **Required:** no
 - **Accepted levels:** `"error"`, `"warning"` and `"off"`. Write the level in quotes.
-- **Default:** the default level of each Finding, as listed in [Findings](../concepts/findings.md).
+- **Default:** the default level of each Finding, as listed in [Findings](../concepts/findings.md). `RL001` is a `warning` while the Source has no Rules. See [while you have no Rules](../concepts/findings.md#while-you-have-no-rules).
 
 ```toml
 [check.levels]
@@ -100,7 +100,7 @@ You can set these Findings:
 
 ## Your own names
 
-A name that starts with `x-` is accepted and ignored. Use it for your own notes or for other tools. The `[adapters]` section is also accepted. Any other unknown section or key is an error. See [unknown sections and keys](../concepts/configuration.md#unknown-sections-and-keys).
+A name that starts with `x-` is accepted and ignored. Use it for your own notes or for other tools. The `[adapters]` section is also accepted. Any other unknown section or key is an error. Remove it, or start its name with `x-` to keep it. See [unknown sections and keys](../concepts/configuration.md#unknown-sections-and-keys).
 
 ```toml
 x-owner = "payments team"

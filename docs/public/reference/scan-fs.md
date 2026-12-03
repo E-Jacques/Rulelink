@@ -33,7 +33,7 @@ A pattern is an error when it:
 
 - is empty or holds only spaces;
 - starts with `!`. List only what to skip;
-- is not a valid pattern;
+- is not a valid pattern, or cannot be used together with the other patterns;
 - is not text in quotes.
 
 If `exclude` is not a list, that is an error too.
