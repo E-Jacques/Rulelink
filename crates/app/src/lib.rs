@@ -1,6 +1,7 @@
 //! Application layer: use cases, wiring and process runtime skeleton.
 
 pub mod checks;
+pub mod doctor;
 mod error;
 pub mod import;
 pub mod init;
