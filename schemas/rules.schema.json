@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "$schema": {
-      "description": "JSON Schema annotation for editors, kept as written and never read."
+      "description": "JSON Schema annotation for editors, never read. A rewrite keeps a string unchanged;\nanother value may be reformatted (object keys sorted, large numbers rounded)."
     },
     "format": {
       "description": "Source format version.",

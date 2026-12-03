@@ -14,7 +14,8 @@ pub const FORMAT_VERSION: u32 = 1;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RuleSet {
-    /// JSON Schema annotation for editors, kept as written and never read.
+    /// JSON Schema annotation for editors, never read. A rewrite keeps a string unchanged;
+    /// another value may be reformatted (object keys sorted, large numbers rounded).
     // A `null` is a value to keep too, which `Option` alone would read as absent.
     #[serde(
         rename = "$schema",

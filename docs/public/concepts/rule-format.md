@@ -47,6 +47,6 @@ The file may have a top-level `$schema` key, so that your editor can validate it
 }
 ```
 
-Rulelink never reads its value. You can change it or remove it: a rewrite keeps what you put there, and places it first. A file with `$schema` lower down is not in the canonical layout. A Rule cannot have a `$schema` key.
+Rulelink never reads its value. You can change it or remove it: a rewrite keeps your text value unchanged, and places the key first. A file with `$schema` lower down is not in the canonical layout. A Rule cannot have a `$schema` key.
 
 [`rulelink check`](../cli/check.md) reports a file that is not in this layout, and one that is malformed or inconsistent: see [Findings about the rules file](findings.md#findings-about-the-rules-file).

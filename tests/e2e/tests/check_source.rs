@@ -463,6 +463,16 @@ fn a_schema_key_of_any_value_survives_a_rewrite() {
 }
 
 #[test]
+fn two_schema_keys_are_refused_and_the_file_is_left_alone() {
+    let text = r#"{"$schema": "a", "$schema": "b", "format": 1}"#;
+    let repo = project(text);
+    let run = repo.run(&["rules", "format"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert!(run.stderr.contains("$schema"), "{}", run.stderr);
+    assert_eq!(repo.read("rules/rules.json").as_deref(), Some(text));
+}
+
+#[test]
 fn a_schema_key_inside_a_rule_is_still_refused() {
     let rules = [with(
         rule("RULE-001", "proposed"),
