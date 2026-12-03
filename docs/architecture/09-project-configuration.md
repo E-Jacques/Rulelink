@@ -324,6 +324,8 @@ Example `rulelink doctor`:
 ✔ AGENTS.md section up to date
 ```
 
+Today `rulelink doctor` checks only the configuration (every problem at once) and that the Source can be read, with exit code 2 or 3; it takes no option and prints no check on skills, CI or `AGENTS.md`. The other lines of the example, `--format` and `--network` are later tickets.
+
 Binary structure (`clap` in derive mode): one module per command group, each translating its arguments into an `AppCommand`. The binary contains no other logic.
 
 ## 7. Interactions
