@@ -31,6 +31,8 @@ orphan-rule = "error"
 - `[scan]` is optional. `exclude` lists files the code scan skips, in `.gitignore` syntax. See [which files are scanned](specify-rules-in-code.md#which-files-are-scanned).
 - `[check]` is optional. See [how to change a level](findings.md#change-a-level).
 
+For the type, default and accepted values of every setting, see the [rulelink.toml reference](../reference/rulelink-toml.md).
+
 ## Mistakes in rulelink.toml
 
 Every command that reads `rulelink.toml` checks all of it first, even the settings it does not use. If something is wrong, the command changes nothing, prints the problem on the error output and exits with code 2.
