@@ -1,5 +1,6 @@
-//! The one error of the application layer. This module alone says which category, and so
-//! which exit code, each library error belongs to.
+//! The one error of the application layer. This module says which category, and so which
+//! exit code, each library error belongs to. A use case overrides it only where its own
+//! context changes the meaning (`init` on an existing Storage).
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +13,8 @@ use rulelink_model::{
 };
 
 /// Application-level failure. The variant is the category; `Input`, `Config` and `Source`
-/// keep the typed cause.
+/// keep the typed cause. Read the cause by matching the variants: the message already holds
+/// it, so `source()` does not repeat it.
 ///
 /// ```
 /// use rulelink_app::{Error, InputError, RuleId};
@@ -29,16 +31,16 @@ use rulelink_model::{
 pub enum Error {
     /// Invalid input: a value the user supplied is refused.
     #[error("invalid input: {0}")]
-    Input(#[source] InputError),
+    Input(InputError),
     /// The proposals file named for `import file` is refused.
     #[error("invalid input: {0}")]
     Import(#[from] crate::import::ImportError),
     /// Invalid configuration.
     #[error("configuration error: {0}")]
-    Config(#[source] ConfigError),
+    Config(ConfigError),
     /// Source unreadable, invalid or not found.
     #[error("source error: {0}")]
-    Source(#[source] SourceError),
+    Source(SourceError),
     /// Unexpected internal error.
     #[error("internal error: {0}")]
     Internal(String),
@@ -76,6 +78,16 @@ impl Error {
         }
     }
 
+    /// A refused edit of a Rule.
+    pub(crate) fn edit(cause: EditError, rules_file: Result<&Path, Self>) -> Self {
+        match cause {
+            EditError::Refused(refusal) => Self::transition(refusal, rules_file),
+            EditError::UnknownRelated(_) | EditError::SelfRelated(_) => {
+                InputError::Edit(cause).into()
+            }
+        }
+    }
+
     /// Several Rules of the rules file have an Identifier that had to name one.
     pub(crate) fn shared_identifier(
         cause: SharedIdentifier,
@@ -93,6 +105,11 @@ impl Error {
 }
 
 /// Why a value the user supplied is refused.
+///
+/// The variant follows the operation, so one mistake has several shapes: an unknown Rule is
+/// [`UnknownRule`](Self::UnknownRule) for `explain` and `where`, and
+/// [`LifecycleError::RuleNotFound`] for a transition or an edit; an unknown related Rule is
+/// [`Add`](Self::Add) or [`Edit`](Self::Edit).
 #[derive(Debug, thiserror::Error)]
 pub enum InputError {
     /// A value of a new or edited Rule.
@@ -156,7 +173,8 @@ pub enum SourceError {
     /// The Source holds the highest Identifier number.
     #[error(transparent)]
     IdentifiersExhausted(AddError),
-    /// Several Rules have an Identifier that had to name one.
+    /// Several Rules have an Identifier that had to name one, when reading it. A transition
+    /// or an edit refused for this reason is [`Transition`](Self::Transition).
     #[error("{cause} (rules file: {})", .rules_file.display())]
     SharedIdentifier {
         /// The Identifier.
@@ -222,7 +240,12 @@ impl From<AddError> for Error {
 
 impl From<LoadError> for Error {
     fn from(err: LoadError) -> Self {
-        ConfigError::Load(err).into()
+        // Exhaustive, so that a new cause has to be classified.
+        match err {
+            LoadError::NotFound(_) | LoadError::Unreadable { .. } | LoadError::Invalid(_) => {
+                ConfigError::Load(err).into()
+            }
+        }
     }
 }
 

@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 
 use rulelink_model::{
-    EditError, LifecycleError, Rule, RuleDraft, RuleEdit, RuleId, RuleSet, RuleStatus, SearchText,
+    LifecycleError, Rule, RuleDraft, RuleEdit, RuleId, RuleSet, RuleStatus, SearchText,
 };
 
-use crate::{Error, InputError, Workspace, WriteOutcome};
+use crate::{Error, Workspace, WriteOutcome};
 
 /// Reads the Rules of the Source the project points to.
 pub(crate) async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
@@ -128,10 +128,9 @@ pub async fn obsolete(
 /// otherwise as [`add`].
 pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bool, Error> {
     let mut rule_set = read_source(project).await?;
-    let changed = rule_set.edit(id, edit).map_err(|e| match e {
-        EditError::Refused(refusal) => refused(project, refusal),
-        EditError::UnknownRelated(_) | EditError::SelfRelated(_) => InputError::Edit(e).into(),
-    })?;
+    let changed = rule_set
+        .edit(id, edit)
+        .map_err(|e| Error::edit(e, project.source_path()))?;
     // Nothing to save: a hand-formatted Source keeps its layout.
     if changed {
         project.source().write_ruleset(&rule_set).await?;

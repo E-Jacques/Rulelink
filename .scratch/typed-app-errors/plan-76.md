@@ -20,3 +20,6 @@ No new input. Errors section: every refusal keeps its text and exit code (existi
 
 ## Tests
 `crates/app`: one test per category, through the public use cases, matching the typed cause.
+
+## Dependent tickets
+None open.
