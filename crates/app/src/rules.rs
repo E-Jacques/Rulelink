@@ -6,7 +6,7 @@ use rulelink_model::{
     EditError, LifecycleError, Rule, RuleDraft, RuleEdit, RuleId, RuleSet, RuleStatus, SearchText,
 };
 
-use crate::{Error, Workspace, WriteOutcome};
+use crate::{Error, InputError, Workspace, WriteOutcome};
 
 /// Reads the Rules of the Source the project points to.
 pub(crate) async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
@@ -71,20 +71,9 @@ pub struct Formatted {
     pub outcome: WriteOutcome,
 }
 
-/// Classifies a refused transition. A refusal caused by the rules file also names it.
+/// Classifies a refused transition.
 fn refused(project: &Workspace, refusal: LifecycleError) -> Error {
-    match Error::from(refusal) {
-        Error::Source(message) => in_rules_file(project, &message),
-        other => other,
-    }
-}
-
-/// A Source error about what the rules file holds, naming the file so the user can open it.
-pub(crate) fn in_rules_file(project: &Workspace, problem: &dyn std::fmt::Display) -> Error {
-    match project.source_path() {
-        Ok(path) => Error::Source(format!("{problem} (rules file: {})", path.display())),
-        Err(missing) => missing,
-    }
+    Error::transition(refusal, project.source_path())
 }
 
 /// Moves a `proposed` Rule to `validated`.
@@ -141,7 +130,7 @@ pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bo
     let mut rule_set = read_source(project).await?;
     let changed = rule_set.edit(id, edit).map_err(|e| match e {
         EditError::Refused(refusal) => refused(project, refusal),
-        EditError::UnknownRelated(_) | EditError::SelfRelated(_) => Error::Input(e.to_string()),
+        EditError::UnknownRelated(_) | EditError::SelfRelated(_) => InputError::Edit(e).into(),
     })?;
     // Nothing to save: a hand-formatted Source keeps its layout.
     if changed {

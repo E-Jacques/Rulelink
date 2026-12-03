@@ -7,7 +7,7 @@ use std::path::Path;
 use rulelink_adapter_sdk::{CancellationToken, StorageErrorKind};
 use rulelink_config::{CONFIG_FILE, DEFAULT_SOURCE_PATH, IdPrefix};
 
-use crate::{Error, Workspace};
+use crate::{ConfigError, Error, Workspace};
 
 /// Initialises Rulelink in `root`. Refuses, changing nothing, if a setup already exists.
 ///
@@ -18,7 +18,7 @@ use crate::{Error, Workspace};
 /// Returns [`Error::Config`] for an invalid prefix or an existing setup, [`Error::Source`] if
 /// the Source cannot be written, and [`Error::Internal`] on other I/O failures.
 pub async fn init(root: &Path, prefix: &str, cancel: &CancellationToken) -> Result<(), Error> {
-    let prefix = IdPrefix::parse(prefix).map_err(|e| Error::Config(e.to_string()))?;
+    let prefix = IdPrefix::parse(prefix)?;
     let config_path = root.join(CONFIG_FILE);
     write_new(&config_path, &rulelink_config::render_initial(&prefix)).map_err(|e| {
         match e.kind() {
@@ -41,10 +41,8 @@ async fn create_source(root: &Path, cancel: &CancellationToken) -> Result<(), Er
     })
 }
 
-fn already_initialised(name: &str) -> Error {
-    Error::Config(format!(
-        "already initialised: {name} exists, nothing was changed"
-    ))
+fn already_initialised(name: &'static str) -> Error {
+    ConfigError::AlreadyInitialised { name }.into()
 }
 
 /// Writes a file that must not exist yet. A failed write leaves no file behind.
