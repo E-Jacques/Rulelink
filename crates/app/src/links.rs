@@ -6,7 +6,7 @@ use rulelink_adapter_scan_fs::Target;
 use rulelink_link::{Cited, Location};
 use rulelink_model::{Rule, RuleId};
 
-use crate::{Error, Workspace};
+use crate::{Error, InputError, Workspace};
 
 /// An Identifier of the Source and the places that cite it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,9 +30,9 @@ pub async fn locate(project: &Workspace, id: &RuleId) -> Result<Located, Error> 
     let rule_set = crate::rules::read_source(project).await?;
     let rule = rule_set
         .find(id)
-        .map_err(|shared| crate::rules::in_rules_file(project, &shared))?
+        .map_err(|shared| Error::shared_identifier(shared, project.source_path()))?
         .cloned()
-        .ok_or_else(|| Error::Input(format!("{id} is not a Rule of this project")))?;
+        .ok_or_else(|| InputError::UnknownRule(id.clone()))?;
     let index = rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?)?;
     Ok(Located {
         rule,
@@ -62,5 +62,5 @@ pub async fn context(project: &Workspace, paths: &[PathBuf]) -> Result<Vec<Cited
     let index =
         rulelink_adapter_scan_fs::scan_targets(project.root(), project.scan_exclude()?, &targets)?;
     rulelink_link::cited_rules(&rule_set, &index)
-        .map_err(|shared| crate::rules::in_rules_file(project, &shared))
+        .map_err(|shared| Error::shared_identifier(shared, project.source_path()))
 }

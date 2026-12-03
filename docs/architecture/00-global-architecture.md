@@ -420,6 +420,7 @@ Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <hu
 ### 9.4 Errors and logging
 
 - Libraries: typed errors with `thiserror`, one enum per crate, converted to `app::Error` at the application boundary.
+- `app::Error` has one variant per category, and the category alone decides the exit code. `Input`, `Config` and `Source` each keep the typed library error that caused them (`InputError`, `ConfigError`, `SourceError`), so a caller tells causes apart without reading messages. It matches the variants; for `Input`, `Config` and `Source` the error's `source()` chain does not carry the cause. `Import` keeps the refused proposals file and its cause. `Internal` is only a message: nothing branches on it.
 - Binary: `miette` rendering, `tracing` logs to stderr. stdout is reserved for results so pipes stay clean.
 - No telemetry. The brief's main indicator (repositories where `check` has run for 30 days) is measured through public dependents of the GitHub Action and the GitLab component, not through data collection.
 

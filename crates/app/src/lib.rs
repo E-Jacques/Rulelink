@@ -10,8 +10,19 @@ pub mod rules;
 pub mod runtime;
 mod workspace;
 
-pub use error::Error;
+pub use error::{ConfigError, Error, InputError, SourceError};
 pub use workspace::Workspace;
+
+// The causes those errors hold, so a caller can match them.
+pub use rulelink_adapter_scan_fs::{Error as ScanError, TargetError};
+pub use rulelink_adapter_sdk::{
+    ConfigError as SettingsError, Problem, StorageError, StorageErrorKind,
+};
+pub use rulelink_config::Error as LoadError;
+pub use rulelink_model::{
+    Action, AddError, BlankRuleId, BlankSearchText, DraftError, EditError, InvalidIdPrefix,
+    LifecycleError, SharedIdentifier,
+};
 
 pub use rulelink_adapter_sdk::{Warning, WithWarnings, WriteOutcome};
 pub use rulelink_check::{CheckReportV1, CodeCheck, Finding, Place, Severity};
