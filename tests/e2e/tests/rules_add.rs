@@ -57,7 +57,7 @@ fn source_is_written_in_canonical_form() {
     let repo = initialised();
     add(&repo, "Two words");
     let source = repo.read("rules/rules.json").expect("source");
-    let expected = "{\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"rules\": [\n    {\n      \"id\": \"RULE-001\",\n      \"title\": \"Two words\",\n      \"statement\": \"A statement.\",\n      \"status\": \"proposed\"\n    }\n  ]\n}\n";
+    let expected = "{\n  \"$schema\": \"https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json\",\n  \"format\": 1,\n  \"sequences\": {\n    \"RULE\": 1\n  },\n  \"rules\": [\n    {\n      \"id\": \"RULE-001\",\n      \"title\": \"Two words\",\n      \"statement\": \"A statement.\",\n      \"status\": \"proposed\"\n    }\n  ]\n}\n";
     assert_eq!(source, expected);
 }
 

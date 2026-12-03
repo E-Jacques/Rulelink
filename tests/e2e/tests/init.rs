@@ -2,7 +2,7 @@
 
 use rulelink_e2e::Repo;
 
-const EMPTY_SOURCE: &str = "{\n  \"format\": 1,\n  \"sequences\": {},\n  \"rules\": []\n}\n";
+const EMPTY_SOURCE: &str = "{\n  \"$schema\": \"https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json\",\n  \"format\": 1,\n  \"sequences\": {},\n  \"rules\": []\n}\n";
 
 #[test]
 fn init_creates_config_and_empty_canonical_source() {

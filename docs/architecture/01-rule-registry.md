@@ -69,7 +69,7 @@ All keys are English (ADR-003, accepted). The tool does not localise anything. V
 
 ```json
 {
-  "$schema": "https://rulelink.dev/schemas/rules/v1.json",
+  "$schema": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json",
   "format": 1,
   "sequences": { "RULE": 43 },
   "rules": [
@@ -92,13 +92,14 @@ All keys are English (ADR-003, accepted). The tool does not localise anything. V
 }
 ```
 
-The schema URL is indicative (domain to be registered). `sequences` holds the highest number allocated per prefix, so an identifier is never allocated twice, even after its rule is deleted by hand (ADR-007). An identifier is retired when its rule is `rejected` or `obsolete`: the rule stays in the source, and no separate list repeats its status. A file with a `retired` key, from before this rule, is refused as of the wrong shape.
+`$schema` is optional, for editors: `init` writes it, Rulelink never reads its value, and a rewrite keeps it, first (#74). It is accepted at the top level only. `sequences` holds the highest number allocated per prefix, so an identifier is never allocated twice, even after its rule is deleted by hand (ADR-007). An identifier is retired when its rule is `rejected` or `obsolete`: the rule stays in the source, and no separate list repeats its status. A file with a `retired` key, from before this rule, is refused as of the wrong shape.
 
 ### 4.3 Model class diagram
 
 ```mermaid
 classDiagram
     class RuleSet {
+        +schema: Option~Value~
         +format: u32
         +sequences: BTreeMap~String, u64~
         +rules: Vec~Rule~

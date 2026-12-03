@@ -51,7 +51,11 @@ async fn init_creates_an_empty_source_and_its_directories() {
         path: dir.path().join("a/b/rules.json"),
     };
     assert_eq!(adapter.init().await, Ok(()));
-    assert_eq!(text_of(&adapter), RuleSet::empty().to_canonical());
+    let expected = RuleSet {
+        schema: Some(SCHEMA_URL.into()),
+        ..RuleSet::empty()
+    };
+    assert_eq!(text_of(&adapter), expected.to_canonical());
 }
 
 #[tokio::test]
