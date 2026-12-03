@@ -420,6 +420,60 @@ fn the_documented_example_of_a_rules_file_error() {
     );
 }
 
+/// `$schema` is an editor annotation: never a Finding about the shape, and a rewrite keeps
+/// it, first.
+#[test]
+fn a_top_level_schema_key_is_accepted_kept_and_first_in_canonical_form() {
+    let rules = [rule("RULE-001", "proposed")];
+    // `json!` writes `$schema` before `rules`, so the text is built by hand.
+    let text = format!(
+        r#"{{"format": 1, "rules": {}, "$schema": "./mine.json"}}"#,
+        json!(rules)
+    );
+    let repo = project(&text);
+    repo.write("a.rs", "");
+    assert_report(
+        &repo.run(&["check"]),
+        0,
+        &[NOT_CANONICAL, "0 errors, 1 warning"],
+    );
+
+    let add = ["rules", "add", "--title", "T", "--statement", "S"];
+    assert_eq!(repo.run(&add).code, 0);
+    let source = repo.read("rules/rules.json").expect("source");
+    assert!(
+        source.starts_with("{\n  \"$schema\": \"./mine.json\",\n  \"format\": 1,\n"),
+        "{source}"
+    );
+    assert_eq!(repo.run(&["check"]).code, 0);
+}
+
+#[test]
+fn a_schema_key_of_any_value_survives_a_rewrite() {
+    for value in ["null", "7", "{}"] {
+        let repo = project(&format!(r#"{{"$schema": {value}, "format": 1}}"#));
+        let run = repo.run(&["rules", "format"]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        let source = repo.read("rules/rules.json").expect("source");
+        assert!(
+            source.starts_with(&format!("{{\n  \"$schema\": {value},\n")),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_schema_key_inside_a_rule_is_still_refused() {
+    let rules = [with(
+        rule("RULE-001", "proposed"),
+        "$schema",
+        json!("./mine.json"),
+    )];
+    let run = project(&json!({"format": 1, "rules": rules}).to_string()).run(&["check"]);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stdout.contains("error RL100:"), "{}", run.stdout);
+}
+
 /// The level the CI guide tells the reader to set.
 #[test]
 fn the_ci_guide_fails_the_job_on_a_rules_file_that_is_not_canonical() {

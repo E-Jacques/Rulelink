@@ -4,6 +4,9 @@
   "description": "The content of a Source: its rules and the record that keeps Identifiers unique. A Rule is\nnever removed: a `rejected` or `obsolete` one stays, and its status retires its Identifier.",
   "type": "object",
   "properties": {
+    "$schema": {
+      "description": "JSON Schema annotation for editors, kept as written and never read."
+    },
     "format": {
       "description": "Source format version.",
       "type": "integer",

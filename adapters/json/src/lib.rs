@@ -19,6 +19,10 @@ use rulelink_model::{Rule, RuleId, RuleSet};
 
 use settings::SourcePath;
 
+/// The published JSON Schema of the file, `schemas/rules.schema.json`.
+const SCHEMA_URL: &str =
+    "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json";
+
 /// The Storage adapter of a JSON file. Its only setting is `path`, the file, inside the
 /// project.
 ///
@@ -93,9 +97,13 @@ impl RuleReader for JsonAdapter {
 
 #[async_trait]
 impl RuleWriter for JsonAdapter {
-    /// Parent directories are created.
+    /// Parent directories are created. The file names its JSON Schema, for editors.
     async fn init(&self) -> Result<(), StorageError> {
-        create_file(&self.path, &RuleSet::empty().to_canonical())
+        let rules = RuleSet {
+            schema: Some(SCHEMA_URL.into()),
+            ..RuleSet::empty()
+        };
+        create_file(&self.path, &rules.to_canonical())
     }
 
     async fn write_ruleset(&self, rules: &RuleSet) -> Result<WriteOutcome, StorageError> {

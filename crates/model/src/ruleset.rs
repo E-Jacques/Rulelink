@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use crate::{AddError, IdPrefix, Rule, RuleDraft, RuleId, RuleStatus, SearchText};
 
@@ -13,6 +14,15 @@ pub const FORMAT_VERSION: u32 = 1;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RuleSet {
+    /// JSON Schema annotation for editors, kept as written and never read.
+    // A `null` is a value to keep too, which `Option` alone would read as absent.
+    #[serde(
+        rename = "$schema",
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub schema: Option<Value>,
     /// Source format version.
     pub format: u32,
     /// Highest number allocated per Identifier prefix.
@@ -23,11 +33,16 @@ pub struct RuleSet {
     pub rules: Vec<Rule>,
 }
 
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
+}
+
 impl RuleSet {
     /// An empty Source of the current format.
     #[must_use]
     pub fn empty() -> Self {
         Self {
+            schema: None,
             format: FORMAT_VERSION,
             sequences: BTreeMap::new(),
             rules: Vec::new(),
