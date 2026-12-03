@@ -36,4 +36,17 @@ A Rule is `proposed` until a human reviews it, then `validated`, or `rejected`. 
 
 Rules live in one JSON file, the Source, always written in a canonical, line-oriented layout so that independent edits touch different lines. `rulelink rules format` restores that layout, for instance after a Git merge conflict. In that layout, lines end with LF and the file ends with a newline.
 
+The file may have a top-level `$schema` key, so that your editor can validate it as you type. `rulelink init` writes it:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json",
+  "format": 1,
+  "sequences": {},
+  "rules": []
+}
+```
+
+Rulelink never reads its value. You can change it or remove it: a rewrite keeps what you put there, and places it first. A file with `$schema` lower down is not in the canonical layout. A Rule cannot have a `$schema` key.
+
 [`rulelink check`](../cli/check.md) reports a file that is not in this layout, and one that is malformed or inconsistent: see [Findings about the rules file](findings.md#findings-about-the-rules-file).
