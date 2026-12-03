@@ -14,7 +14,9 @@ pub use workspace::Workspace;
 
 // The causes those errors hold, so a caller can match them.
 pub use rulelink_adapter_scan_fs::{Error as ScanError, TargetError};
-pub use rulelink_adapter_sdk::{ConfigError as SettingsError, StorageError, StorageErrorKind};
+pub use rulelink_adapter_sdk::{
+    ConfigError as SettingsError, Problem, StorageError, StorageErrorKind,
+};
 pub use rulelink_config::Error as LoadError;
 pub use rulelink_model::{
     Action, AddError, BlankRuleId, BlankSearchText, DraftError, EditError, InvalidIdPrefix,

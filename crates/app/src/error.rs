@@ -1,6 +1,7 @@
 //! The one error of the application layer. This module says which category, and so which
-//! exit code, each library error belongs to. A use case overrides it only where its own
-//! context changes the meaning (`init` on an existing Storage).
+//! exit code, each library error belongs to. A use case classifies a failure
+//! itself only where its context changes the meaning (`init`) or the failure is its own I/O
+//! (`import file`).
 
 use std::path::{Path, PathBuf};
 
@@ -13,8 +14,8 @@ use rulelink_model::{
 };
 
 /// Application-level failure. The variant is the category; `Input`, `Config` and `Source`
-/// keep the typed cause. Read the cause by matching the variants: the message already holds
-/// it, so `source()` does not repeat it.
+/// keep the typed cause. Read the cause by matching the variants: for these three the message
+/// already holds it, so `source()` does not repeat it. `Import` still returns its cause there.
 ///
 /// ```
 /// use rulelink_app::{Error, InputError, RuleId};
@@ -108,7 +109,9 @@ impl Error {
 ///
 /// The variant follows the operation, so one mistake has several shapes: an unknown Rule is
 /// [`UnknownRule`](Self::UnknownRule) for `explain` and `where`, and
-/// [`LifecycleError::RuleNotFound`] for a transition or an edit; an unknown related Rule is
+/// [`LifecycleError::RuleNotFound`] for a transition or an edit, and
+/// [`LifecycleError::ReplacementNotFound`] as the replacement given to `obsolete`; an unknown
+/// related Rule is
 /// [`Add`](Self::Add) or [`Edit`](Self::Edit).
 #[derive(Debug, thiserror::Error)]
 pub enum InputError {
