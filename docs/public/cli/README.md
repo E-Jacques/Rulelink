@@ -22,3 +22,4 @@ One page per `rulelink` command.
 - [`rulelink explain`](explain.md)
 - [`rulelink context`](context.md)
 - [`rulelink check`](check.md)
+- [`rulelink doctor`](doctor.md)

@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 mod check;
 mod citations;
 mod context;
+mod doctor;
 mod explain;
 mod format;
 mod import_file;
@@ -55,6 +56,8 @@ pub enum Command {
     ///
     /// Verifies the link between a Rule and the code, not that the code is correct.
     Check(CheckArgs),
+    /// Diagnose the setup: the configuration and the rules file.
+    Doctor,
     /// List the code locations that cite a Rule.
     Where(WhereArgs),
     /// Show a Rule with every field it stores and the code locations that cite it.
@@ -186,6 +189,7 @@ async fn dispatch(
             .map(succeeded),
         CliArgs::Run(Command::Check(args)) => check::run(&args, cancel, out).await,
         CliArgs::Run(Command::Init(args)) => init::run(&args, cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Doctor) => doctor::run(cancel, out).await.map(succeeded),
         CliArgs::Run(Command::Where(args)) => {
             where_cmd::run(&args, cancel, out).await.map(succeeded)
         }
