@@ -91,10 +91,11 @@ jobs:
         run: |
           # The release does not exist yet (this job runs before hosting), so the installers
           # cannot be run end to end here; check that they name the archives smoke (above) just ran.
-          for f in dist-artifacts/rulelink-cli-installer.sh dist-artifacts/rulelink-cli-installer.ps1; do
-            grep -q 'rulelink-cli-x86_64-unknown-linux-musl.tar.xz' "$f" || { echo "$f does not name the Linux archive"; exit 1; }
-            grep -q 'rulelink-cli-x86_64-pc-windows-msvc.zip' "$f" || { echo "$f does not name the Windows archive"; exit 1; }
-          done
+          # The shell installer covers every target; the PowerShell one only installs on Windows.
+          sh=dist-artifacts/rulelink-cli-installer.sh
+          ps1=dist-artifacts/rulelink-cli-installer.ps1
+          grep -q 'rulelink-cli-x86_64-unknown-linux-musl.tar.xz' "$sh" || { echo "$sh does not name the Linux archive"; exit 1; }
+          grep -q 'rulelink-cli-x86_64-pc-windows-msvc.zip' "$ps1" || { echo "$ps1 does not name the Windows archive"; exit 1; }
 
   npm-package:
     name: npm package content
