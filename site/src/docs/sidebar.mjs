@@ -55,7 +55,14 @@ const NAVIGATION = [
   { label: 'CLI reference', entries: [{ dir: 'cli' }] },
   {
     label: 'Reference',
-    entries: [{ dir: 'developers' }, { dir: 'release-notes' }, { slug: 'reference/glossary' }],
+    entries: [
+      { dir: 'developers' },
+      { dir: 'release-notes' },
+      { slug: 'reference/rulelink-toml' },
+      { slug: 'reference/source-json' },
+      { slug: 'reference/scan-fs' },
+      { slug: 'reference/glossary' },
+    ],
   },
 ];
 
