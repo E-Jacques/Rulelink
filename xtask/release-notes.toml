@@ -3,8 +3,8 @@
 # The first Product is the CLI. A feat, fix, perf, deprecate or breaking commit whose scope
 # is neither mapped nor ignored fails the generation, so a new scope is a deliberate choice.
 
-# Scopes that never reach users: contributor tooling, site, agent skills, documentation.
-ignore = ["site", "xtask", "skills", "ia", "readme", "mvp", "glossary", "docs"]
+# Scopes that never reach users: internal crate APIs, contributor tooling, CI, site, agent skills, documentation.
+ignore = ["site", "ci", "app", "xtask", "skills", "ia", "readme", "mvp", "glossary", "docs"]
 
 [[product]]
 id = "cli"
