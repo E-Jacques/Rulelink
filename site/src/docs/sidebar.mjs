@@ -25,6 +25,31 @@ function folderPages(dir) {
     });
 }
 
+/** Reference pages that read in a set order, not alphabetically. The README always leads. */
+const PAGE_ORDER = ['README.md', 'source.md', 'scan.md', 'rules.md', 'check.md'];
+const rank = (name) => (PAGE_ORDER.includes(name) ? PAGE_ORDER.indexOf(name) : PAGE_ORDER.length);
+
+/**
+ * A folder as nested groups: its README first, then its pages, then one group per subfolder.
+ * The folder's own group is named after its last segment.
+ */
+function folderTree(dir) {
+  const full = path.join(root, dir);
+  if (!existsSync(full)) return [];
+  const entries = readdirSync(full, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  const pages = entries
+    .filter((f) => f.isFile() && f.name.endsWith('.md'))
+    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+    .map((f) => `${dir}/${f.name === 'README.md' ? 'index' : f.name.slice(0, -3)}`);
+  const groups = entries
+    .filter((f) => f.isDirectory())
+    .flatMap((f) => {
+      const items = folderTree(`${dir}/${f.name}`);
+      return items.length ? [{ label: titleCase(f.name), items }] : [];
+    });
+  return [...pages, ...groups];
+}
+
 /** CLI commands that have subcommands: their pages (`<command>-<sub>`) share one section. */
 const COMMAND_GROUPS = ['rules'];
 
@@ -58,9 +83,7 @@ const NAVIGATION = [
     entries: [
       { dir: 'developers' },
       { dir: 'release-notes' },
-      { slug: 'reference/rulelink-toml' },
-      { slug: 'reference/source-json' },
-      { slug: 'reference/scan-fs' },
+      { tree: 'reference/configuration' },
       { slug: 'reference/glossary' },
     ],
   },
@@ -72,6 +95,10 @@ export function sidebar() {
     const flat = entries.length === 1 && entries[0].dir;
     const items = entries.flatMap((e) => {
       if (e.slug) return hasPage(e.slug) ? [e.slug] : [];
+      if (e.tree) {
+        const items = folderTree(e.tree);
+        return items.length ? [{ label: titleCase(e.tree.split('/').pop()), items }] : [];
+      }
       const pages = folderPages(e.dir);
       if (flat) return groupSubcommands(pages);
       return pages.length ? [{ label: titleCase(e.dir), items: pages }] : [];
