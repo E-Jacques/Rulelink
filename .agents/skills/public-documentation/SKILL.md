@@ -5,7 +5,7 @@ description: How to create or edit a guide in the public documentation (tone, st
 
 # Public documentation
 
-Guides live in `docs/public/guides/`, one Markdown file each. Command pages follow the `cli-documentation` skill instead. Concept pages follow the same tone as guides.
+Guides live in `docs/public/guides/`, one Markdown file each. Command pages follow the `cli-documentation` skill instead. Concept pages follow the same tone as guides. Configuration reference pages follow [Reference pages](#reference-pages).
 
 ## Tone
 
@@ -60,6 +60,15 @@ Link to other pages with relative `.md` paths so they work on GitHub and on the 
 3. Update `description` if the guide now teaches something different.
 4. If the change comes from a code change, make it in the same pull request as the code.
 5. Run the checklist below, then `moon run :docs-check`.
+
+## Reference pages
+
+The configuration reference lives in `docs/public/reference/configuration/`: an Overview, one page per top-level section, and an `adapters/` folder with one page per built-in adapter.
+
+- **Content:** each key has its type, whether it is required, its default, its accepted values and an example. Nothing else. Leave out what a command does, exit codes, how the key is validated and what is coming. That belongs to [Configuration](../../../docs/public/concepts/configuration.md) and the command pages.
+- **Adapter pages:** open with what the adapter does, then list its keys.
+- **Title:** `<Name> configuration reference`, for example `Check configuration reference`. Set `sidebar.label` to the short name (`Check`), capitalised. The Overview is titled `Configuration reference` with the label `Overview`.
+- **End:** a `## Related` section of links, not "Next steps". The adapters folder pages have none.
 
 ## Review checklist
 
