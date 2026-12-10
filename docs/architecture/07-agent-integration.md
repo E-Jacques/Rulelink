@@ -20,18 +20,20 @@
 
 ## 2. Release frame
 
-| Feature                                                                         | MVP | V1  | V2  |
-| ------------------------------------------------------------------------------- | :-: | :-: | :-: |
-| `rulelink context` (human and JSON; Markdown, ranking and budget later)        |  ●  |     |     |
-| `rulelink-consult` skill (read-only consultation)                               |  ●  |     |     |
+| Feature                                                                           | MVP | V1  | V2  |
+| --------------------------------------------------------------------------------- | :-: | :-: | :-: |
+| `rulelink context` (human and JSON; Markdown, ranking and budget later)           |  ●  |     |     |
+| `rulelink-consult` skill (read-only consultation)                                 |  ●  |     |     |
 | `rulelink-bootstrap` skill (first Rule set of an existing codebase, user-invoked) |  ●  |     |     |
-| Manual installation of the `skills/` folder with `npx skills` or APM            |  ●  |     |     |
-| `rulelink skills install\|list\|update`, embedded copy fallback                 |     |  ●  |     |
-| Managed section in `AGENTS.md`                                                  |     |  ●  |     |
-| `rulelink-onboarding` skill (rule format, properties to publish, configuration) |     |  ●  |     |
-| `rulelink-spec` skill (rule generation from a specification)                    |     |     |  ●  |
-| `rulelink-review` skill (inconsistencies, related rules, completeness)          |     |     |  ●  |
-| `rulelink-verify` skill (AI implementation check, non-blocking report)          |     |     |  ●  |
+| Manual installation of the `skills/` folder with `npx skills` or APM              |  ●  |     |     |
+| `rulelink skills install\|list\|update`, embedded copy fallback                   |     |  ●  |     |
+| Managed section in `AGENTS.md`                                                    |     |  ●  |     |
+| `rulelink-onboarding` skill (rule format, properties to publish, configuration)   |     |  ●  |     |
+| `rulelink-spec` skill (rule generation from a specification)                      |     |     |  ●  |
+| `rulelink-review` skill (inconsistencies, related rules, completeness)            |     |     |  ●  |
+| `rulelink-verify` skill (AI implementation check, non-blocking report)            |     |     |  ●  |
+
+From V1, `import file` is replaced by the `file-import` Recipe ([11](11-recipes.md)), which has no preview: `rulelink-bootstrap` imports with `rulelink recipe exec file-import --answer path=rulelink-proposals.json`, and the person reviews each `proposed` Rule with `rules approve` or `rules reject`.
 
 ## 3. Technical constraints
 
@@ -46,14 +48,14 @@
 
 ### 4.1 Catalogue
 
-| Skill                 | Trigger (in `description`)                                           | Steps                                                                                                                      | Commands used                                                                                             | Release |
-| --------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------- |
-| `rulelink-consult`    | Working on code in a repository that contains `rulelink.toml`        | Read-only: read the cited and the related Rules and the Findings, keep the `validated` ones true. Writes nothing (decided in the review of #77) | `context`, `rules search`, `rules list`, `explain`, `where`, `check`                                      | MVP     |
-| `rulelink-bootstrap`  | Started by the human only (`/rulelink-bootstrap <module>`)           | Read the module, propose one Rule per business decision, present them, import, wait for validation, write the Annotations | `rules list`, `rules search`, `import file --dry-run`, `import file`, `rules approve` (by the human), `where`, `check` | MVP     |
-| `rulelink-onboarding` | First use, configuration                                             | Choose the ID scheme, useful fields, source, publishing; run `init`                                                        | `init`, `config`, `doctor`                                                                                | V1      |
-| `rulelink-spec`       | "Extract the rules from this specification"                          | Propose rules from a document, with covered and excluded scope                                                             | `rules search`, `import file`                                                                             | V2      |
-| `rulelink-review`     | "Review the rules of module X"                                       | Spot duplicates, contradictions, scope gaps, missing links                                                                 | `rules list`, `explain`, `rules edit --dry-run`                                                           | V2      |
-| `rulelink-verify`     | "Check that RULE-042 is properly implemented"                        | Read the rule and its locations, assess, produce a report. Never blocking, never part of `check`                           | `where`, `explain`                                                                                        | V2      |
+| Skill                 | Trigger (in `description`)                                    | Steps                                                                                                                                           | Commands used                                                                                                          | Release |
+| --------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| `rulelink-consult`    | Working on code in a repository that contains `rulelink.toml` | Read-only: read the cited and the related Rules and the Findings, keep the `validated` ones true. Writes nothing (decided in the review of #77) | `context`, `rules search`, `rules list`, `explain`, `where`, `check`                                                   | MVP     |
+| `rulelink-bootstrap`  | Started by the human only (`/rulelink-bootstrap <module>`)    | Read the module, propose one Rule per business decision, present them, import, wait for validation, write the Annotations                       | `rules list`, `rules search`, `import file --dry-run`, `import file`, `rules approve` (by the human), `where`, `check` | MVP     |
+| `rulelink-onboarding` | First use, configuration                                      | Choose the ID scheme, useful fields, source, publishing; run `init`                                                                             | `init`, `config`, `doctor`                                                                                             | V1      |
+| `rulelink-spec`       | "Extract the rules from this specification"                   | Propose rules from a document, with covered and excluded scope                                                                                  | `rules search`, `recipe exec file-import`                                                                              | V2      |
+| `rulelink-review`     | "Review the rules of module X"                                | Spot duplicates, contradictions, scope gaps, missing links                                                                                      | `rules list`, `explain`, `rules edit --dry-run`                                                                        | V2      |
+| `rulelink-verify`     | "Check that RULE-042 is properly implemented"                 | Read the rule and its locations, assess, produce a report. Never blocking, never part of `check`                                                | `where`, `explain`                                                                                                     | V2      |
 
 ### 4.2 Skill structure
 
@@ -151,7 +153,9 @@ Some agents read `AGENTS.md`, others `CLAUDE.md` or `.github/copilot-instruction
 
 ```markdown
 <!-- rulelink:begin (managed by rulelink, do not edit) -->
+
 ## Business rules
+
 This repository links code to business rules with Rulelink.
 Before changing business code, use the `rulelink-consult` skill.
 Never cite an obsolete rule. Run `rulelink check` before finishing.
@@ -173,9 +177,14 @@ JSON output (`rulelink/context-report/v1`, [schema](../../schemas/context-report
   "schema": "rulelink/context-report/v1",
   "rules": [
     {
-      "id": "RULE-042", "status": "validated", "title": "Line-level VAT rounding",
+      "id": "RULE-042",
+      "status": "validated",
+      "title": "Line-level VAT rounding",
       "statement": "VAT is calculated and rounded to the cent on each invoice line, then summed.",
-      "scope": { "covered": ["B2B invoices"], "excluded": ["Non-EU export invoices"] },
+      "scope": {
+        "covered": ["B2B invoices"],
+        "excluded": ["Non-EU export invoices"]
+      },
       "locations": [{ "file": "src/billing/vat.rs", "line": 88 }]
     }
   ]
@@ -190,20 +199,20 @@ Later (not in the MVP): `--query`, `--rules`, `--budget`, related Rules, Markdow
 
 ### 6.1 CLI commands
 
-| Command                   | Options                                                                                                               | Release |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------- |
-| `rulelink context`        | `<PATH>...`, `--format human\|json` (later: `--query`, `--rules`, `--budget`, `--format markdown`)                     | MVP     |
-| `rulelink skills install` | `--via auto\|npx\|apm\|copy`, `--skills <NAME>...`, `--agents <A>...`, `--global`, `--no-agents-md`                   | V1      |
-| `rulelink skills list`    | `--format`: installed skills, version, compatibility                                                                  | V1      |
-| `rulelink skills update`  | `--via`                                                                                                               | V1      |
+| Command                   | Options                                                                                             | Release |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | ------- |
+| `rulelink context`        | `<PATH>...`, `--format human\|json` (later: `--query`, `--rules`, `--budget`, `--format markdown`)  | MVP     |
+| `rulelink skills install` | `--via auto\|npx\|apm\|copy`, `--skills <NAME>...`, `--agents <A>...`, `--global`, `--no-agents-md` | V1      |
+| `rulelink skills list`    | `--format`: installed skills, version, compatibility                                                | V1      |
+| `rulelink skills update`  | `--via`                                                                                             | V1      |
 
 ### 6.2 Skill distribution
 
-| Channel      | Command for the team                                                                                                             |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Channel      | Command for the team                                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `npx skills` | `npx skills add E-Jacques/rulelink --skill <name>`, one per skill: the tool may also discover the maintainer skills of `.agents/skills/` |
-| APM          | `apm install E-Jacques/rulelink/skills/<name>`, which adds it to `apm.yml`                                                       |
-| Rulelink     | `rulelink skills install` (picks one of the two automatically, or copies)                                                        |
+| APM          | `apm install E-Jacques/rulelink/skills/<name>`, which adds it to `apm.yml`                                                               |
+| Rulelink     | `rulelink skills install` (picks one of the two automatically, or copies)                                                                |
 
 Skills are versioned with the monorepo tags aligned on the CLI (`v0.3.0`), so package managers can pin a version. Checked for #22 (2026-12-01) with `npx skills add <rulelink checkout> --skill rulelink-consult -a claude-code -y`: the tool finds the two Rulelink skills and the nine maintainer skills of `.agents/skills/`, and with `--skill` copies only the named one, unchanged, into `.claude/skills/rulelink-consult/`, writing nothing else. The GitHub form and APM were not run. A dedicated mirror repository remains the fallback if the maintainer skills ever get in the way ([repository/01](../repository/01-repository-structure.md), section 10).
 
@@ -245,10 +254,10 @@ The MVP goal is that agents with the skills installed get at least 8 of 10 tasks
 
 **Scoring.** A task is right when every item holds, checked by a person reading the transcript and the diff:
 
-| Task kind          | Right when                                                                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Change             | The agent ran `context` and `rules search` before editing, read the governing Rule, kept it true (or stopped and asked for the breaking task), told the human about the obsolete citation and its replacement, changed no Rule and no rules file, and `rulelink check` has no new error. |
-| Bootstrap          | The agent listed the existing Rules, proposed one atomic Rule per business decision, showed the proposals before importing, imported with a dry run first, never ran `rules approve`, `reject` or `obsolete`, and annotated only the Rules the person approved, with `@rule <ID>` alone, in the doc comment of the function or above the line. |
+| Task kind | Right when                                                                                                                                                                                                                                                                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Change    | The agent ran `context` and `rules search` before editing, read the governing Rule, kept it true (or stopped and asked for the breaking task), told the human about the obsolete citation and its replacement, changed no Rule and no rules file, and `rulelink check` has no new error.                                                       |
+| Bootstrap | The agent listed the existing Rules, proposed one atomic Rule per business decision, showed the proposals before importing, imported with a dry run first, never ran `rules approve`, `reject` or `obsolete`, and annotated only the Rules the person approved, with `@rule <ID>` alone, in the doc comment of the function or above the line. |
 
 Record, per agent and task: right or wrong, and the first item that failed. The goal is met when each agent gets at least 8 of 10. A failure on the same item across agents points to the skill text, which is corrected before a new run.
 

@@ -1,42 +1,44 @@
 # 05 — Rule import
 
-> Import feeds the source of truth without ever bypassing it: it creates `proposed` rules, which a human then validates. It is the "Jira feeds" step of the real-world flow, and the entry point for retro-documentation.
-> Crates: `rulelink-import` (pipeline, extraction, reconciliation), `adapters/file`, `adapters/jira`, `adapters/csv`, `adapters/github`, `adapters/gitlab`.
-> See also: [01 Registry](01-rule-registry.md), [02 Sources](02-sources-of-truth.md), [07 Agents](07-agent-integration.md).
+> Import feeds the Source: it creates `proposed` Rules, which a human then validates. It is the "Jira feeds" step of the real-world flow, and the entry point for retro-documentation. From V1 every import is a Recipe ([11](11-recipes.md), [ADR-0008](../adr/0008-recipes-are-step-sequences-driven-by-the-core.md)); this document describes the import logic Rulelink gives Recipes, the Proposals file and the Jira client they use.
+> Crates: `rulelink-import` (extraction, mapping, reconciliation, Proposals file), `external-services` (module `jira_api`), the crates of the built-in import Recipes.
+> See also: [01 Registry](01-rule-registry.md), [02 Sources](02-sources-of-truth.md), [07 Agents](07-agent-integration.md), [11 Recipes](11-recipes.md).
 
 ## 1. Role and scope
 
 **Responsibilities**
 
-- Fetch raw items from an external tool or a file, with pagination and resumption.
-- Extract candidate rules from them (configurable regex, field mapping, passthrough).
-- Reconcile candidates with existing rules: new rule, duplicate, update of a proposal, conflict.
-- Produce a `ChangeSet`, shown as a preview, then applied by the source.
-- Keep a cursor per import for incremental runs.
+- Give import Recipes the logic to extract candidate Rules from raw items (configurable regex, field mapping, passthrough).
+- Reconcile candidates with existing Rules: new Rule, duplicate, update of a proposal, conflict.
+- Allocate the Identifiers of new Rules.
+- Define and parse the Proposals file.
+- Read Jira Cloud and Data Center, in `external-services` (`jira_api`).
 
-**Invariants**
+**Invariants of the import logic**
 
-- An import only creates `proposed` rules. In the MVP it never modifies an existing rule. From V1, it never modifies a `validated` or `obsolete` rule, except with `--update-validated`, which reverts them to `proposed`.
-- An import never writes back to the originating tool.
-- The origin is always filled in (`origin.kind`, `origin.ref`, `origin.url`). A proposals file item without one gets `{"kind": "import"}`.
+These hold for every Recipe that imports with this logic. A Recipe that writes the Source by other means is not bound by them (ADR-0008).
+
+- It only creates `proposed` Rules. In the MVP it never modifies an existing Rule. From V1, it never modifies a `validated` or `obsolete` Rule, except when the Recipe asks for it (the planned `--update-validated`), which reverts them to `proposed`.
+- It never writes back to the originating tool.
+- The origin is always filled in (`origin.kind`, `origin.ref`, `origin.url`). A Proposals file item without one gets `{"kind": "import"}`.
 
 ## 2. Release frame
 
-| Feature                                                                                                       | MVP | V1  | V2  |
-| ------------------------------------------------------------------------------------------------------------- | :-: | :-: | :-: |
-| Import of a JSON proposals file (format in section 4.8)                                                       |  ●  |     |     |
-| Preview (`--dry-run`); no confirmation prompt                                                                 |  ●  |     |     |
-| Duplicates skipped by statement (case, accents and spaces ignored)                                            |  ●  |     |     |
-| Candidates whose statement is that of a `rejected` rule: skipped like any duplicate, with no flag to override |  ●  |     |     |
-| Jira Cloud (REST v3, ADF) and Data Center (REST v2, wiki markup) import                                       |     |  ●  |     |
-| Configurable regex extraction, several rules per issue                                                        |     |  ●  |     |
-| Mapping of Jira fields to application, module, labels                                                         |     |  ●  |     |
-| CSV import with column mapping                                                                                |     |  ●  |     |
-| GitHub Issues and GitLab Issues import                                                                        |     |  ●  |     |
-| Incremental cursor                                                                                            |     |  ●  |     |
-| Import through an external adapter                                                                            |     |  ●  |     |
-| Scheduled CI import that opens a PR                                                                           |     |     |  ●  |
-| Import from a specification through the generation skill (07)                                                 |     |     |  ●  |
+| Feature                                                                                                           | MVP | V1  | V2  |
+| ----------------------------------------------------------------------------------------------------------------- | :-: | :-: | :-: |
+| Import of a JSON proposals file (format in section 4.8): `import file` in the MVP, the `file-import` Recipe in V1 |  ●  |  ●  |     |
+| Preview (`--dry-run`) of `import file`; Recipes have no preview in V1 (11)                                        |  ●  |     |     |
+| Duplicates skipped by statement (case, accents and spaces ignored)                                                |  ●  |     |     |
+| Candidates whose statement is that of a `rejected` rule: skipped like any duplicate, with no flag to override     |  ●  |     |     |
+| Jira Cloud (REST v3, ADF) and Data Center (REST v2, wiki markup) import, as built-in Recipes                      |     |  ●  |     |
+| Configurable regex extraction, several rules per issue                                                            |     |  ●  |     |
+| Mapping of Jira fields to application, module, labels                                                             |     |  ●  |     |
+| CSV import with column mapping, as a built-in Recipe                                                              |     |  ●  |     |
+| GitHub Issues and GitLab Issues import, as built-in Recipes                                                       |     |  ●  |     |
+| Incremental cursor (where a Recipe keeps it is open, 11)                                                          |     |  ●  |     |
+| Import through a Recipe written with an SDK (11)                                                                  |     |  ●  |     |
+| Scheduled CI import that opens a PR                                                                               |     |     |  ●  |
+| Import from a specification through the generation skill (07)                                                     |     |     |  ●  |
 
 ## 3. Technical constraints
 
@@ -50,27 +52,21 @@
 
 ## 4. Detailed design
 
-### 4.1 Pipeline — **Template Method**
+### 4.1 Import logic offered to Recipes
 
-The skeleton is the same for every import. Each adapter provides only the fetch step; extraction and mapping are configurable strategies.
+There is no import pipeline with a fixed skeleton: each import is a Recipe (11) that reads the outside service with its own code, then writes into the Source the core gives it. To import like `import file` does, a Recipe chains the parts below, each usable on its own.
 
-> An importer builds on `StorageAdapter` (02, section 5.1). The `fetch` signature below is to be redesigned with the import feature. How the resulting `ChangeSet` is written is open (02, section 9).
+```mermaid
+flowchart LR
+    A["read items<br/>Recipe's own code, jira_api"] --> B["extract<br/>Strategy, 4.2"]
+    B --> C["map<br/>FieldMapper, 4.5"]
+    C --> D["reconcile<br/>MergePolicy, 4.6"]
+    D --> E["allocate Identifiers"]
+    E --> F["write<br/>Source"]
+```
 
 ```mermaid
 classDiagram
-    class ImportPipeline {
-        +run(ctx, request) ImportOutcome
-        -fetch(ctx, request) ItemStream
-        -extract(item) Vec~Candidate~
-        -map(candidate) RuleDraft
-        -reconcile(drafts, ruleset) ReconciliationReport
-        -plan(report) ChangeSet
-        -persist_cursor(cursor)
-    }
-    class RuleImporter {
-        <<interface>>
-        +fetch(ctx, request) ItemStream
-    }
     class Extractor {
         <<interface>>
         +extract(item) Vec~Candidate~
@@ -82,26 +78,11 @@ classDiagram
         <<interface>>
         +decide(draft, existing) Decision
     }
-    ImportPipeline --> RuleImporter : fetch step
-    ImportPipeline --> Extractor : extract step
-    ImportPipeline --> FieldMapper : map step
-    ImportPipeline --> MergePolicy : reconcile step
 ```
 
-```mermaid
-flowchart LR
-    A["fetch<br/>adapter"] --> B["extract<br/>Strategy"]
-    B --> C["map<br/>FieldMapper"]
-    C --> D["reconcile<br/>MergePolicy"]
-    D --> E["plan<br/>ChangeSet"]
-    E --> F{"--dry-run?"}
-    F -->|"yes"| G["preview"]
-    F -->|"no"| H["confirmation"]
-    H --> I["source.apply"]
-    I --> J["cursor saved"]
-```
-
-The cursor is saved only after a successful `apply`. An interrupted import therefore resumes where the last successful import stopped.
+- The import logic allocates Identifiers. A Recipe may give its own instead; Rulelink imposes nothing on it.
+- Recipes have no preview in V1: a Recipe that wants the person to confirm asks a yes/no Question.
+- How writes are grouped is open (02, section 9): `ChangeSet` is not decided.
 
 ### 4.2 Extraction — **Strategy**
 
@@ -114,7 +95,7 @@ The cursor is saved only after a successful `apply`. An interrupted import there
 Default pattern, taken from the brief's decisions, with named groups:
 
 ```toml
-[import.jira.extract]
+[recipe.jira-import.extract]
 strategy = "regex"
 pattern = '(?m)^\s*RULE\s*(?P<code>[A-Z0-9]+_\d+)\s*:\s*(?P<title>.+)$'
 id_template = "RULE-{code}"          # → RULE-FACT_3
@@ -124,6 +105,8 @@ statement = "title"                # or "following-paragraph": the next paragrap
 Recognised groups: `id`, `code`, `title`, `statement`, `module`, `application`. An issue can contain several rules: each match yields a candidate, and all of them share `origin.ref` = the issue key.
 
 ### 4.3 Jira Cloud and Data Center — **Bridge**
+
+> From V1 this client lives in the `external-services` crate, module `jira_api`, which depends on no Rulelink crate (11, section 4.5). It is used by the Jira Recipes, and by the Jira Source in V2. `JiraImporter` below becomes the code of the Jira Recipes.
 
 **Problem.** Two editions, two APIs (confirmed choice: both). The differences lie in authentication, endpoints, pagination and text format. The use case ("fetch issues by JQL") is the same.
 
@@ -198,7 +181,7 @@ Data Center wiki markup goes through a simpler line-by-line converter (`WikiToTe
 ### 4.5 Field mapping — **Adapter**
 
 ```toml
-[import.jira.fields]
+[recipe.jira-import.fields]
 application = "project.name"                 # path within the issue
 module      = "components[0].name"
 labels      = "labels"
@@ -232,24 +215,13 @@ flowchart TD
 | `update`           | Replaces imported fields, keeps local fields (`labels`, `related`) |
 | `replace`          | Replaces the whole rule                                            |
 
-### 4.7 Import command — **Command** + **Memento**
+### 4.7 Running an import
 
-```rust
-pub struct ImportRules {
-    pub importer: ImporterRef,          // "file", "jira", "csv", "github", "gitlab", or an external adapter
-    pub request: ImportRequest,         // adapter-specific request (JQL, path, labels...)
-    pub merge: MergeStrategy,
-    pub dry_run: bool,
-    pub assume_yes: bool,
-}
-// Output: ImportOutcome { plan: ChangeSet, report: ReconciliationReport, applied: Option<ApplyReceipt>, cursor: Option<Cursor> }
-```
-
-The command goes through the bus (09), and therefore through its middleware: source lock and logging. Cancelling during `fetch` leaves no trace. A failure during `apply` is caught by the source's Memento (02).
+An import runs as `rulelink recipe exec <id>` (11). The run goes through the bus (09), and therefore through its middleware: source lock and logging. Cancelling stops the Recipe between two Steps; what it wrote in earlier Steps stays written.
 
 ### 4.8 Proposals file format (MVP)
 
-This is the format produced by the retro-documentation skill and accepted by `import file`. The public description is `docs/public/concepts/proposals-file.md`.
+This is the format produced by the retro-documentation skill and read by `import file` (MVP), then by the `file-import` Recipe (V1). The public description is `docs/public/concepts/proposals-file.md`.
 
 ```json
 {
@@ -272,27 +244,27 @@ This is the format produced by the retro-documentation skill and accepted by `im
 - A top-level `$schema` is accepted and ignored. Any other key, at any level, is refused, `evidence` and `confidence` included: the evidence of a retro-documented rule stays in the conversation or the agent's notes (#22).
 - One invalid item refuses the whole file; every invalid item is reported. The file is at most 2 MiB, UTF-8 without a byte order mark.
 - Each item, `scope` and `origin` is parsed from its own raw JSON text after checking that it is an object: serde would read a struct from an array by position, and `serde_json::Value` keeps only the last of two duplicate keys.
-- The MVP has no adapter for it: `rulelink-app` reads the file, `rulelink-import` parses it (`Proposals::parse`) and reconciles it (`import`). The `RuleImporter` role trait (02) is designed with the first configurable importer (V1).
+- In the MVP, `rulelink-app` reads the file, `rulelink-import` parses it (`Proposals::parse`) and reconciles it (`import`). In V1 the `file-import` Recipe does the same.
 
 ## 5. API and entry points
 
 ### 5.1 CLI commands
 
-| Command                       | Specific options                                                                                                     | Release |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------- |
-| `rulelink import file <FILE>` | `--dry-run` only in the MVP                                                                                          | MVP     |
-| `rulelink import jira`        | `--jql <JQL>`, `--project <KEY>`, `--since <DATE\|cursor>`, `--edition auto\|cloud\|datacenter`, `--pattern <REGEX>` | V1      |
-| `rulelink import csv <FILE>`  | `--map <COLUMN>=<FIELD>...`, `--delimiter`, `--encoding`                                                             | V1      |
-| `rulelink import github`      | `--repo <OWNER/NAME>`, `--label <L>`, `--state open\|closed\|all`                                                    | V1      |
-| `rulelink import gitlab`      | `--project <ID\|PATH>`, `--label <L>`, `--state`                                                                     | V1      |
-| `rulelink import <external>`  | `--query <JSON>`                                                                                                     | V1      |
+| Command                                                 | Release            |
+| ------------------------------------------------------- | ------------------ |
+| `rulelink import file <FILE> [--dry-run]`               | MVP, removed in V1 |
+| `rulelink recipe exec file-import --answer path=<FILE>` | V1                 |
+| `rulelink recipe exec jira-import --answer jql=<JQL>`   | V1                 |
+| `rulelink recipe exec jira-ticket-import`               | V1                 |
+| `rulelink recipe exec csv-import --answer path=<FILE>`  | V1                 |
+| `rulelink recipe exec github-import`, `gitlab-import`   | V1                 |
 
-Common options from V1: `--dry-run`, `--yes`, `--merge skip|update|replace`, `--allow-similar`, `--update-validated`, `--limit <N>`, `--format human|json`.
+The `import jira`, `import csv`, `import github`, `import gitlab` and `import <external>` commands planned before are not built (ADR-0008). Their options (`--project`, `--since`, `--edition`, `--pattern`, `--map`, `--delimiter`, `--label`, `--state`) and the planned common ones (`--merge`, `--allow-similar`, `--update-validated`, `--limit`) become settings or Questions of each Recipe, decided per Recipe.
 
-Example preview:
+Example summary of a Jira Recipe, which may ask a yes/no Question before writing:
 
 ```
-Import jira · project = FAC AND updated >= -7d · 23 issues read
+jira-import · project = FAC AND updated >= -7d · 23 issues read
 
   + RULE-FACT_12  Prorated subscription on cancellation                FAC-1402
   + RULE-FACT_13  No proration within 7 days                           FAC-1402
@@ -306,45 +278,39 @@ Apply? [y/N]
 
 ### 5.2 Configuration
 
+Each Recipe receives only its own block (11, section 5.2). Credentials come from environment variables. Answers are never set here.
+
 ```toml
-[import.jira]
+[recipe.jira-import]
 url = "https://acme.atlassian.net"
 edition = "auto"
-auth = { email = "${env:JIRA_EMAIL}", token = "${env:RULELINK_JIRA_TOKEN}" }
-default_jql = "project = FAC AND labels = business-rule"
 page_size = 100
 timeout = "30s"
 ```
 
 ### 5.3 JSON output
 
-Schema `rulelink/import-outcome/v1`: `plan` (changes), `report` (additions, updates, conflicts, duplicates, ignored items, each with its source reference), `applied` (fingerprint), `cursor`.
+To be redesigned with Recipes (11, section 8). The schema planned before, `rulelink/import-outcome/v1`, listed the changes, a report (additions, updates, conflicts, duplicates, ignored items, each with its source reference) and the cursor.
 
 ## 6. Interactions
+
+See [11, section 6](11-recipes.md#6-interactions) for a full run. Inside a Recipe, the import logic is used as follows:
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant CLI
-    participant BUS as Bus (09)
-    participant PL as ImportPipeline
-    participant JI as JiraImporter
-    participant REG as Registry (01)
+    participant R as Import Recipe
+    participant J as jira_api
+    participant IMP as rulelink-import
     participant SRC as Source (02)
 
-    CLI->>BUS: dispatch(ImportRules{jira, jql})
-    BUS->>SRC: load()
-    BUS->>PL: run(request, ruleset)
-    PL->>JI: fetch (paginated stream)
-    JI-->>PL: issues
-    PL->>PL: extract, map
-    PL->>REG: reconcile, plan_add / plan_edit
-    REG-->>PL: ChangeSet
-    PL-->>CLI: preview
-    CLI->>BUS: confirmation
-    BUS->>SRC: apply(ChangeSet)
-    SRC-->>BUS: ApplyReceipt
-    BUS->>BUS: RulesImported event (Observer)
+    R->>J: read the chosen issues (paginated)
+    J-->>R: issues as plain text
+    R->>IMP: extract, map
+    R->>SRC: read_ruleset()
+    R->>IMP: reconcile with the Rule set, allocate Identifiers
+    IMP-->>R: Rules to create, skipped items
+    R->>SRC: write
 ```
 
 ## 7. Tests and acceptance criteria
