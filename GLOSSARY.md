@@ -23,11 +23,11 @@ The one Rules storage the project treats as authoritative: the single place wher
 _Avoid_: Source of truth (in prose), database, rules.json (as a concept)
 
 **Import**:
-A one-shot pull of Imported items into the Source as `proposed` Rules. Never produces a `validated` Rule. An Imported item whose statement is already that of a Rule (any status) or of an earlier item is skipped, comparing statements without case, accents or extra spaces.
+A one-shot pull of Imported items into the Source as Rules, done by a Recipe. With the import logic Rulelink provides, an Import creates only `proposed` Rules, and skips an Imported item whose statement is already that of a Rule (any status) or of an earlier item, comparing statements without case, accents or extra spaces. A Recipe that writes by other means is not bound by this.
 _Avoid_: Sync, synchronisation
 
 **Proposals file**:
-The JSON file of Rulelink's own format that `rulelink import file` reads: a `proposals` list of Imported items, each with a title and a statement. Other exports (Jira, CSV) are converted into it first.
+The JSON file of Rulelink's own format from which Rulelink imports: a `proposals` list of Imported items, each with a title and a statement. Other exports (Jira, CSV) can be converted into it first.
 _Avoid_: Import file, drafts file
 
 **Publication**:
@@ -40,6 +40,23 @@ The one line-oriented, sorted layout in which a JSON Rules file is always writte
 **Identifier**:
 The permanent name of a Rule (e.g. `RULE-042`): an upper-case prefix (a letter, then upper-case letters, digits or `_`), one hyphen, then upper-case letters, digits or `_`. `RULE-042`, `BR-7` and `PRICING_V2-A1` are valid; `rule-042`, `RULE042`, `RULE-` and `1RULE-042` are not. Immutable: it is never changed, reassigned or reused, even after the Rule is rejected or obsolete.
 _Avoid_: Code, key, number
+
+## Recipes
+
+**Recipe**:
+A sequence of Steps that Rulelink runs to reach a result: import Rules, export them, change them. It guides a person through the choices that cannot be written in advance, for example: the current sprint, then one of its Jira issues. It has an identifier (e.g. `jira-ticket-import`) and a description that says what it does. It knows by itself which services and adapters it uses. Anyone can write one. It never talks to the person directly: Rulelink asks its Questions.
+_Avoid_: Import recipe, import method, workflow, pipeline
+
+**Step**:
+One stage of a Recipe, such as listing the issues of a sprint. A Step may run on its own or ask a Question.
+_Avoid_: Stage, phase
+
+**Question**:
+A Step that needs an Answer from the person running the Recipe, such as "which issue?". It has an identifier, which its Recipe gives it, and it says whether one or several choices are allowed. Rulelink describes it the same way everywhere; each tool (command line, editor, web page) asks it in its own way.
+_Avoid_: Prompt
+
+**Answer**:
+What is given to a Question, either by the person when asked, or in advance by naming the Question's identifier (e.g. `issue=FAC-1402`), so a Recipe can run with nobody to ask. Rulelink passes it on as given: the Recipe decides whether it is acceptable (e.g. whether an issue belongs to the sprint).
 
 ## Rule lifecycle
 
@@ -79,6 +96,10 @@ _Avoid_: Plugin, prompt, agent (for the instructions themselves)
 **Storage adapter**:
 What connects Rulelink to a place where it reads or writes Rules, Imported items or Publications. That place is not always a Rules storage. It has nothing to do with finding Annotations.
 _Avoid_: Adapter (alone, where the difference matters)
+
+**External service adapter**:
+What talks to an outside service or tool (an API, a command), for example to list the sprints of a Jira board. Recipes use it; a Storage adapter may use the same one to reach that service. It handles its own authentication. It does not read or write Rules, Imported items or Publications, and it has nothing to do with finding Annotations.
+_Avoid_: Storage adapter, connector, client
 
 **Scanner adapter**:
 What finds Annotations in code. It does not store or load Rules.

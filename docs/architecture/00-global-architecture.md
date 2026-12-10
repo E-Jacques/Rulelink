@@ -14,12 +14,13 @@
 | 02  | [`02-sources-of-truth.md`](02-sources-of-truth.md)           | Persistence, adapter contract, external adapters                    | MVP           |
 | 03  | [`03-code-linking.md`](03-code-linking.md)                   | Annotations, code scanning, `explain`, `where`                      | MVP           |
 | 04  | [`04-checks.md`](04-checks.md)                               | `check`, severities, reports, CI integration                        | MVP           |
-| 05  | [`05-import.md`](05-import.md)                               | File, Jira, CSV, GitHub/GitLab issues import                        | MVP (file)    |
+| 05  | [`05-import.md`](05-import.md)                               | Import logic for Recipes, Proposals file, Jira client               | MVP (file)    |
 | 06  | [`06-publishing-export.md`](06-publishing-export.md)         | File export, Confluence publishing                                  | V1            |
 | 07  | [`07-agent-integration.md`](07-agent-integration.md)         | Skills, agent context                                               | MVP           |
 | 08  | [`08-ide-integration.md`](08-ide-integration.md)             | LSP server, VS Code and IntelliJ extensions                         | V1            |
 | 09  | [`09-project-configuration.md`](09-project-configuration.md) | `init`, configuration, wiring, command bus                          | MVP           |
 | 10  | [`10-runtime-lifecycle.md`](10-runtime-lifecycle.md)         | Cross-cutting: process bootstrap, signals, server states, resources | MVP           |
+| 11  | [`11-recipes.md`](11-recipes.md)                             | Recipes: Steps driven by the core, Questions, `recipe exec`         | V1            |
 
 Related documentation outside this folder:
 
@@ -129,7 +130,7 @@ flowchart TB
         REG["rulelink-registry<br/>lifecycle, queries"]
         LNK["rulelink-link<br/>annotation index"]
         CHK["rulelink-check<br/>check engine"]
-        IMP["rulelink-import<br/>import pipeline"]
+        IMP["rulelink-import<br/>import logic"]
         PUB["rulelink-publish<br/>document, renderers"]
     end
 
@@ -211,17 +212,18 @@ A single `rulelink` binary exposes the LSP server: `rulelink lsp` is a subcomman
 
 ## 6. Business component responsibilities
 
-| Component                    | Responsibility                                                                                                                      | Does not                            | Crates                                                                                       |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| 01 Rule registry             | Defines the rule, its lifecycle (`proposed`, `validated`, `obsolete`), identifier allocation, rule set validation and search        | Any I/O                             | `rulelink-model`, `rulelink-registry`                                                        |
-| 02 Sources of truth          | Reads and writes the rule set in the configured source. Publishes the adapter contract and the external protocol                    | Decide status transitions           | `rulelink-adapter-sdk`, `adapters/json`, `adapters/external`                                 |
-| 03 Code linking              | Finds `@rule` annotations in the code, builds the rule ↔ location index, answers `explain` and `where`, inserts annotations         | Judge whether the code is correct   | `rulelink-link`, `adapters/scan-fs`                                                          |
-| 04 Checks                    | Cross-references registry and index, produces findings with severities, renders CI reports                                          | Any network call or AI              | `rulelink-check`, `adapters/git`                                                             |
-| 05 Import                    | Fetches external items, extracts candidate rules, reconciles them with existing rules and produces a change set of `proposed` rules | Write a `validated` rule            | `rulelink-import`, `adapters/jira`, `adapters/csv`, `adapters/github`, `adapters/gitlab`     |
-| 06 Publishing and export     | Builds a readable document (application, module, scope, status, links to code) and renders it as Markdown, HTML, CSV or Confluence  | Read a publication back as a source | `rulelink-publish`, `adapters/confluence`                                                    |
-| 07 Agent integration         | Serves context to agents (`rulelink context`), the skills, their installation                                                       | Embed an LLM                        | `skills/` folder of the monorepo ([repository/01](../repository/01-repository-structure.md)) |
-| 08 IDE integration           | LSP server: hover, diagnostics, completion, navigation. VS Code and IntelliJ extensions                                             | Duplicate logic in the extension    | `rulelink-lsp`, `vscode-rulelink`, `intellij-rulelink`                                       |
-| 09 Project and configuration | Discovers the workspace, loads layered configuration, wires adapters, exposes the facade and the command bus, `init` and `doctor`   | Any business rule logic             | `rulelink-config`, `rulelink-app`, `rulelink-cli`                                            |
+| Component                    | Responsibility                                                                                                                     | Does not                            | Crates                                                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
+| 01 Rule registry             | Defines the rule, its lifecycle (`proposed`, `validated`, `obsolete`), identifier allocation, rule set validation and search       | Any I/O                             | `rulelink-model`, `rulelink-registry`                                                        |
+| 02 Sources of truth          | Reads and writes the rule set in the configured source. Publishes the adapter contract and the external protocol                   | Decide status transitions           | `rulelink-adapter-sdk`, `adapters/json`, `adapters/external`                                 |
+| 03 Code linking              | Finds `@rule` annotations in the code, builds the rule ↔ location index, answers `explain` and `where`, inserts annotations        | Judge whether the code is correct   | `rulelink-link`, `adapters/scan-fs`                                                          |
+| 04 Checks                    | Cross-references registry and index, produces findings with severities, renders CI reports                                         | Any network call or AI              | `rulelink-check`, `adapters/git`                                                             |
+| 05 Import                    | Gives import Recipes the logic to extract candidate rules, reconcile them with existing rules and create `proposed` rules          | Write a `validated` rule            | `rulelink-import`, `external-services`                                                       |
+| 11 Recipes                   | Runs Recipes Step by Step, passes their Questions to the application and their Answers back                                        | Talk to the person directly         | `rulelink-adapter-sdk` (`recipe`), `rulelink-app`, built-in Recipe crates                    |
+| 06 Publishing and export     | Builds a readable document (application, module, scope, status, links to code) and renders it as Markdown, HTML, CSV or Confluence | Read a publication back as a source | `rulelink-publish`, `adapters/confluence`                                                    |
+| 07 Agent integration         | Serves context to agents (`rulelink context`), the skills, their installation                                                      | Embed an LLM                        | `skills/` folder of the monorepo ([repository/01](../repository/01-repository-structure.md)) |
+| 08 IDE integration           | LSP server: hover, diagnostics, completion, navigation. VS Code and IntelliJ extensions                                            | Duplicate logic in the extension    | `rulelink-lsp`, `vscode-rulelink`, `intellij-rulelink`                                       |
+| 09 Project and configuration | Discovers the workspace, loads layered configuration, wires adapters, exposes the facade and the command bus, `init` and `doctor`  | Any business rule logic             | `rulelink-config`, `rulelink-app`, `rulelink-cli`                                            |
 
 ## 7. Interactions between components
 
@@ -229,15 +231,15 @@ A single `rulelink` binary exposes the LSP server: `rulelink lsp` is a subcomman
 
 ### 7.1 Matrix
 
-| Caller ↓ / Callee → | 01 Registry                       | 02 Source             | 03 Linking                   | 04 Checks               | 05 Import   | 06 Publishing | 07 Agents |
-| ------------------- | --------------------------------- | --------------------- | ---------------------------- | ----------------------- | ----------- | ------------- | --------- |
-| 02 Source           | validates the loaded model        |                       |                              |                         |             |               |           |
-| 03 Linking          | reads ID patterns                 |                       |                              |                         |             |               |           |
-| 04 Checks           | validates the set, reads statuses | loads                 | reads the index              |                         |             |               |           |
-| 05 Import           | reconciles, creates `proposed`    | writes the change set |                              |                         |             |               |           |
-| 06 Publishing       | reads and groups                  | loads                 | reads locations              | reads the latest report |             |               |           |
-| 07 Agents (skills)  | searches                          | loads, proposes       | `explain`, `where`           | runs `check`            | file import |               |           |
-| 08 IDE (LSP)        | hover, completion                 | loads, watches        | incremental index            | diagnostics             |             |               |           |
+| Caller ↓ / Callee → | 01 Registry                       | 02 Source             | 03 Linking         | 04 Checks               | 05 Import   | 06 Publishing | 07 Agents |
+| ------------------- | --------------------------------- | --------------------- | ------------------ | ----------------------- | ----------- | ------------- | --------- |
+| 02 Source           | validates the loaded model        |                       |                    |                         |             |               |           |
+| 03 Linking          | reads ID patterns                 |                       |                    |                         |             |               |           |
+| 04 Checks           | validates the set, reads statuses | loads                 | reads the index    |                         |             |               |           |
+| 05 Import           | reconciles, creates `proposed`    | writes the change set |                    |                         |             |               |           |
+| 06 Publishing       | reads and groups                  | loads                 | reads locations    | reads the latest report |             |               |           |
+| 07 Agents (skills)  | searches                          | loads, proposes       | `explain`, `where` | runs `check`            | file import |               |           |
+| 08 IDE (LSP)        | hover, completion                 | loads, watches        | incremental index  | diagnostics             |             |               |           |
 
 ### 7.2 MVP flow: pull request check
 
@@ -318,19 +320,20 @@ sequenceDiagram
     autonumber
     actor Dev
     participant CLI as rulelink
-    participant JI as Jira adapter
-    participant IMP as Import pipeline
+    participant R as jira-import Recipe (11)
+    participant J as jira_api
     participant SRC as rules.json
     participant PUB as Publishing
     participant CF as Confluence
 
-    Dev->>CLI: rulelink import jira --jql "project = FAC AND updated >= -7d"
-    CLI->>JI: fetch(query, cursor)
-    JI-->>IMP: raw issues (ADF or wiki markup)
-    IMP->>IMP: regex extraction, mapping, reconciliation
-    IMP-->>Dev: preview: 4 new, 1 conflict
-    Dev->>CLI: confirms
-    CLI->>SRC: apply(ChangeSet) - status proposed
+    Dev->>CLI: rulelink recipe exec jira-import --answer jql="project = FAC AND updated >= -7d"
+    CLI->>R: create, prepare, next(history)
+    R->>J: search (paginated)
+    J-->>R: issues as plain text (ADF or wiki markup converted)
+    R->>R: regex extraction, mapping, reconciliation (05)
+    R-->>Dev: Question: apply 4 new, 1 conflict?
+    Dev->>CLI: yes
+    R->>SRC: write - status proposed
     Note over Dev,SRC: review in a PR, then rulelink rules approve
     Dev->>CLI: rulelink publish confluence
     CLI->>PUB: build(RuleSet, LinkIndex, latest report)
@@ -342,28 +345,28 @@ sequenceDiagram
 
 ### 8.1 GoF patterns used
 
-| Pattern                 | Category   | Where                                                                                               | Why                                                          |
-| ----------------------- | ---------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Adapter                 | Structural | 02, 05, 06: `JsonAdapter`, `JiraImporter`, `ConfluencePublisher`                                    | Translate each tool to the rule model and the domain ports   |
-| Proxy                   | Structural | 02: `ExternalAdapterProxy`                                                                          | Represent an out-of-process adapter behind the same trait    |
-| Decorator               | Structural | 02: `CachedSource`; 09: bus middleware                                                              | Add caching, tracing or locking without touching the classes |
-| Facade                  | Structural | 09: `Rulelink`                                                                                      | A single entry point for CLI and LSP                         |
-| Bridge                  | Structural | 05, 06: Atlassian client × Cloud or Data Center edition                                             | Vary the use case and the remote API independently           |
-| Composite               | Structural | 04: `CheckSuite`; 06: document sections; 01: filter expression                                      | Treat a check or a group, a section or a rule, uniformly     |
-| Flyweight               | Structural | 03: `LanguageProfile` shared per extension                                                          | Thousands of files share a handful of comment profiles       |
-| Command                 | Behavioral | 09: every action (`RunCheck`, `ImportRules`, `PublishRules`...)                                     | Same action from CLI and LSP; preview, logging               |
-| Chain of Responsibility | Behavioral | 09: configuration layers                                                                            | Each link completes or handles, then passes on               |
-| Strategy                | Behavioral | 01: ID allocation; 03: comment syntax; 04: reporters; 05: extraction and merge; 07: skill installer | Choose an algorithm through configuration                    |
-| Template Method         | Behavioral | 05: `ImportPipeline`; 06: `PublishPipeline`; 07: managed `AGENTS.md` section                        | Fixed skeleton, steps specialised per adapter                |
-| State                   | Behavioral | 01: rule lifecycle                                                                                  | Allowed transitions carried by the state                     |
-| Observer                | Behavioral | 09: event bus; 08: LSP refresh                                                                      | Decouple reactions (diagnostics) from actions                |
-| Visitor                 | Behavioral | 06: document rendering; 05: ADF conversion; 04: index traversal                                     | Add an output format without changing the structure          |
-| Interpreter             | Behavioral | 01: filter language `status:validated module:vat`; 03: `@rule` grammar                              | Small, documented, testable domain languages                 |
-| Memento                 | Behavioral | 02 (`json-dir`, V1), 05: snapshot before writing, rollback                                          | Restore what a failed write of several files had changed     |
-| Iterator                | Behavioral | 03: annotation stream; 05: Jira pagination                                                          | Traverse large volumes without loading everything            |
-| Builder                 | Creational | 01: `RuleQuery`; 06: `DocumentBuilder`; 09: `ConfigBuilder`                                         | Build rich, immutable objects step by step                   |
-| Factory Method          | Creational | 03: language profile per extension                                                                  | Instantiate without knowing the concrete class               |
-| Prototype               | Creational | 09: `init` templates (legacy, greenfield, business application)                                     | Copy a reference configuration, then adjust it               |
+| Pattern                 | Category   | Where                                                                                                             | Why                                                          |
+| ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Adapter                 | Structural | 02, 06, 11: `JsonAdapter`, `ConfluencePublisher`, `Asker`                                                         | Translate each tool to the rule model and the domain ports   |
+| Proxy                   | Structural | 02: `ExternalAdapterProxy`; 11: out-of-process Recipe                                                             | Represent an out-of-process adapter behind the same trait    |
+| Decorator               | Structural | 02: `CachedSource`; 09: bus middleware; 11: `PresetAnswers`                                                       | Add caching, tracing or locking without touching the classes |
+| Facade                  | Structural | 09: `Rulelink`                                                                                                    | A single entry point for CLI and LSP                         |
+| Bridge                  | Structural | 05, 06: Atlassian client × Cloud or Data Center edition                                                           | Vary the use case and the remote API independently           |
+| Composite               | Structural | 04: `CheckSuite`; 06: document sections; 01: filter expression                                                    | Treat a check or a group, a section or a rule, uniformly     |
+| Flyweight               | Structural | 03: `LanguageProfile` shared per extension                                                                        | Thousands of files share a handful of comment profiles       |
+| Command                 | Behavioral | 09: every action (`RunCheck`, `ImportRules`, `PublishRules`...)                                                   | Same action from CLI and LSP; preview, logging               |
+| Chain of Responsibility | Behavioral | 09: configuration layers                                                                                          | Each link completes or handles, then passes on               |
+| Strategy                | Behavioral | 01: ID allocation; 03: comment syntax; 04: reporters; 05: extraction and merge; 07: skill installer; 11: `Recipe` | Choose an algorithm through configuration                    |
+| Template Method         | Behavioral | 06: `PublishPipeline`; 07: managed `AGENTS.md` section                                                            | Fixed skeleton, steps specialised per adapter                |
+| State                   | Behavioral | 01: rule lifecycle                                                                                                | Allowed transitions carried by the state                     |
+| Observer                | Behavioral | 09: event bus; 08: LSP refresh                                                                                    | Decouple reactions (diagnostics) from actions                |
+| Visitor                 | Behavioral | 06: document rendering; 05: ADF conversion; 04: index traversal                                                   | Add an output format without changing the structure          |
+| Interpreter             | Behavioral | 01: filter language `status:validated module:vat`; 03: `@rule` grammar                                            | Small, documented, testable domain languages                 |
+| Memento                 | Behavioral | 02 (`json-dir`, V1), 05: snapshot before writing, rollback                                                        | Restore what a failed write of several files had changed     |
+| Iterator                | Behavioral | 03: annotation stream; 05: Jira pagination                                                                        | Traverse large volumes without loading everything            |
+| Builder                 | Creational | 01: `RuleQuery`; 06: `DocumentBuilder`; 09: `ConfigBuilder`                                                       | Build rich, immutable objects step by step                   |
+| Factory Method          | Creational | 03: language profile per extension                                                                                | Instantiate without knowing the concrete class               |
+| Prototype               | Creational | 09: `init` templates (legacy, greenfield, business application)                                                   | Copy a reference configuration, then adjust it               |
 
 The **Singleton** pattern is deliberately rejected: shared state (configuration, adapters) goes through an explicit, injected `AppContext`. This keeps tests parallel and lets the LSP server handle several workspaces.
 
@@ -381,19 +384,20 @@ The **Singleton** pattern is deliberately rejected: shared state (configuration,
 
 Binary name: `rulelink`. Noun or verb tree, in the style of `cargo` and `gh`.
 
-| Group    | Commands                                                                                                                                                | Release                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Project  | `init`, `config`, `doctor`, `migrate`, `completions`, `version`, `schema`                                                                               | MVP                    |
-| Rules    | `rules list`, `rules show`, `rules search`, `rules add`, `rules edit`, `rules approve`, `rules obsolete`, `rules reject`, `rules next-id`                 | MVP                    |
-| Labels   | `labels list`, `labels add`, `labels remove`                                                                                                            | V1                     |
-| Code     | `explain`, `where`, `context`, `scan`                                                                                                                   | MVP                    |
-| Checks   | `check`, `status`, `baseline`                                                                                                                           | MVP (`baseline` in V1) |
-| Import   | `import file`, `import csv`, `import jira`, `import github`, `import gitlab`, `import <external>`                                                       | MVP for `file`         |
-| Output   | `export`, `publish confluence`, `publish <external>`                                                                                                    | V1                     |
-| Source   | `source info`, `source pull`, `source migrate`                                                                                                          | V1                     |
-| Agents   | `context` (MVP), `skills install`, `skills list`, `skills update` (V1)                                                                                  | MVP                    |
-| IDE      | `lsp`                                                                                                                                                   | V1                     |
-| Adapters | `adapters list`, `adapters check`                                                                                                                       | V1                     |
+| Group    | Commands                                                                                                                                   | Release                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Project  | `init`, `config`, `doctor`, `migrate`, `completions`, `version`, `schema`                                                                  | MVP                    |
+| Rules    | `rules list`, `rules show`, `rules search`, `rules add`, `rules edit`, `rules approve`, `rules obsolete`, `rules reject`, `rules next-id`  | MVP                    |
+| Labels   | `labels list`, `labels add`, `labels remove`                                                                                               | V1                     |
+| Code     | `explain`, `where`, `context`, `scan`                                                                                                      | MVP                    |
+| Checks   | `check`, `status`, `baseline`                                                                                                              | MVP (`baseline` in V1) |
+| Import   | `import file` (removed in V1)                                                                                                              | MVP                    |
+| Recipes  | `recipe exec` (V1: `file-import`, `jira-import`, `jira-ticket-import`, `csv-import`, `github-import`, `gitlab-import`), `recipe list` (V2) | V1                     |
+| Output   | `export`, `publish confluence`, `publish <external>`                                                                                       | V1                     |
+| Source   | `source info`, `source pull`, `source migrate`                                                                                             | V1                     |
+| Agents   | `context` (MVP), `skills install`, `skills list`, `skills update` (V1)                                                                     | MVP                    |
+| IDE      | `lsp`                                                                                                                                      | V1                     |
+| Adapters | `adapters list`, `adapters check`                                                                                                          | V1                     |
 
 Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <human|json|...>`, `--color <auto|always|never>`, `-q`, `-v` (repeatable), `--log-format <text|json>`, `--no-input` (never prompt; implied in CI).
 
