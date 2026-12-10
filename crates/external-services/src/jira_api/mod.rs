@@ -15,6 +15,7 @@
 //! ```
 
 mod adf;
+mod agile;
 mod error;
 mod http;
 mod search;
@@ -24,6 +25,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+pub use agile::{Sprint, SprintState};
 pub use error::JiraError;
 
 use http::{Auth, Http};
@@ -169,6 +171,11 @@ impl JiraClient {
             Edition::DataCenter => 2,
         };
         format!("{}/rest/api/{version}/{path}", self.base)
+    }
+
+    /// The Agile API (boards and sprints): the same on both editions.
+    fn agile(&self, path: &str) -> String {
+        format!("{}/rest/agile/1.0/{path}", self.base)
     }
 
     /// Asks who the credentials belong to. Here, and only here, a `403` also means the

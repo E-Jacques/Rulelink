@@ -82,17 +82,26 @@ impl JiraClient {
     }
 
     async fn search_data_center(&self, jql: &str) -> Result<Vec<RawIssue>, JiraError> {
-        let url = self.api("search");
+        self.issues_by_offset(&self.api("search"), &[("jql", jql)])
+            .await
+    }
+
+    /// Every issue of an endpoint paged by `startAt` and `total` (Data Center search, issues
+    /// of a sprint), with `query` added to each request.
+    pub(super) async fn issues_by_offset(
+        &self,
+        url: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Vec<RawIssue>, JiraError> {
         let mut issues: Vec<RawIssue> = Vec::new();
         loop {
             let start = issues.len().to_string();
-            let request = self.http.get(&url).query(&[
-                ("jql", jql),
-                ("startAt", &start),
+            let request = self.http.get(url).query(query).query(&[
+                ("startAt", start.as_str()),
                 ("maxResults", &self.page_size.to_string()),
                 ("fields", &FIELDS.join(",")),
             ]);
-            let page: DataCenterPage = self.http.json(request, &self.auth, &url).await?;
+            let page: DataCenterPage = self.http.json(request, &self.auth, url).await?;
             let empty = page.issues.is_empty();
             issues.extend(page.issues);
             let read = u64::try_from(issues.len()).unwrap_or(u64::MAX);
