@@ -1,0 +1,173 @@
+//! `file-import`: imports the proposals of a proposals file.
+
+use std::path::Path;
+
+use async_trait::async_trait;
+use rulelink_adapter_sdk::{
+    ConfigResult, History, Next, Preparation, Question, QuestionId, QuestionKind, RawTable, Recipe,
+    RecipeContext, RecipeError, Step, TableParser, WithWarnings,
+};
+
+use crate::import::{import, summary};
+
+/// The identifier of the only Question.
+const PATH: &str = "path";
+
+/// Imports a proposals file as `proposed` Rules, skipping known statements. One Question,
+/// `path`; no settings.
+#[derive(Debug)]
+pub struct FileImport {
+    context: RecipeContext,
+}
+
+impl FileImport {
+    /// The identifier of the Recipe.
+    pub const ID: &'static str = "file-import";
+
+    fn path_question() -> Question {
+        Question {
+            id: PATH.into(),
+            text: "Path of the proposals file, relative to the project root (at most 2 MiB)"
+                .to_owned(),
+            kind: QuestionKind::Text,
+        }
+    }
+}
+
+#[async_trait]
+impl Recipe for FileImport {
+    fn create(settings: RawTable, context: &RecipeContext) -> ConfigResult<Self> {
+        let WithWarnings { warnings, .. } = TableParser::new(settings).finish()?;
+        Ok(WithWarnings {
+            value: Self {
+                context: context.clone(),
+            },
+            warnings,
+        })
+    }
+
+    fn id(&self) -> &'static str {
+        Self::ID
+    }
+
+    fn description(&self) -> &'static str {
+        "Imports the proposals of a proposals file as proposed Rules, skipping known statements."
+    }
+
+    async fn prepare(&self) -> Result<Preparation, RecipeError> {
+        Ok(Preparation::Ready)
+    }
+
+    async fn next(&self, history: &History) -> Result<Next, RecipeError> {
+        let id = QuestionId::from(PATH);
+        let Some(answer) = history.answer(&id) else {
+            return Ok(Step::Ask(Self::path_question()).into());
+        };
+        let Some(path) = answer.single() else {
+            let reason = format!("give one value, not {}", answer.values().len());
+            return Ok(Step::Reject {
+                question: id,
+                reason,
+            }
+            .into());
+        };
+        let proposals = rulelink_import::read_file(&self.context.project_root, Path::new(path))
+            .map_err(|err| {
+                if err.kind.is_input() {
+                    RecipeError::Input(Box::new(err))
+                } else {
+                    RecipeError::Internal(err.to_string())
+                }
+            })?;
+        let outcomes = import(&self.context, proposals).await?;
+        Ok(Step::Done(summary(&outcomes)).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rulelink_adapter_json::JsonAdapter;
+    use rulelink_adapter_sdk::{
+        AdapterContext, Answer, Entry, Event, RawValue, RuleWriter, StorageAdapter, Summary,
+    };
+
+    use super::*;
+
+    async fn recipe(dir: &Path) -> FileImport {
+        let adapter_context = AdapterContext {
+            project_root: dir.to_path_buf(),
+            cancel: rulelink_adapter_sdk::CancellationToken::default(),
+        };
+        let settings = RawTable::new(
+            "source",
+            [("path".to_owned(), RawValue::String("rules.json".to_owned()))].into(),
+        );
+        let source = JsonAdapter::create(settings, &adapter_context)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .value;
+        source.init().await.unwrap_or_else(|e| panic!("{e}"));
+        let context = RecipeContext {
+            project_root: dir.to_path_buf(),
+            cancel: rulelink_adapter_sdk::CancellationToken::default(),
+            source: Arc::new(source),
+            id_prefix: rulelink_model::IdPrefix::default(),
+        };
+        FileImport::create(
+            RawTable::new("recipe.file-import", std::collections::BTreeMap::new()),
+            &context,
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
+        .value
+    }
+
+    fn answered(values: &[&str]) -> History {
+        let mut history = History::default();
+        history.push(Entry {
+            event: Event::Asked {
+                question: FileImport::path_question(),
+                answer: Answer(values.iter().map(|v| (*v).to_owned()).collect()),
+            },
+            memo: None,
+        });
+        history
+    }
+
+    #[tokio::test]
+    async fn with_no_history_it_asks_for_the_path() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let next = recipe(dir.path()).await.next(&History::default()).await;
+        assert!(matches!(next, Ok(Next { step: Step::Ask(q), .. }) if q.id.as_str() == PATH));
+    }
+
+    #[tokio::test]
+    async fn with_the_path_answered_it_imports_and_is_done() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(
+            dir.path().join("p.json"),
+            r#"{"proposals": [{"title": "T", "statement": "S"}]}"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let recipe = recipe(dir.path()).await;
+        let next = recipe.next(&answered(&["p.json"])).await;
+        let expected = Summary(vec![
+            "Created RULE-001 (proposed): T".to_owned(),
+            "1 created, 0 skipped".to_owned(),
+        ]);
+        assert!(
+            matches!(&next, Ok(Next { step: Step::Done(s), .. }) if *s == expected),
+            "{next:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn several_paths_are_refused() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let next = recipe(dir.path()).await.next(&answered(&["a", "b"])).await;
+        assert!(
+            matches!(&next, Ok(Next { step: Step::Reject { question, .. }, .. }) if question.as_str() == PATH),
+            "{next:?}"
+        );
+    }
+}

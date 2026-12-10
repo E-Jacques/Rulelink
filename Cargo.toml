@@ -20,6 +20,7 @@ rulelink-publish = { path = "crates/publish", version = "0.1.0" }
 rulelink-adapter-sdk = { path = "crates/adapter-sdk", version = "0.1.0" }
 rulelink-config = { path = "crates/config", version = "0.1.0" }
 rulelink-app = { path = "crates/app", version = "0.1.0" }
+rulelink-recipes = { path = "crates/recipes", version = "0.1.0" }
 rulelink-lsp = { path = "crates/lsp", version = "0.1.0" }
 rulelink-adapter-json = { path = "adapters/json", version = "0.1.0" }
 rulelink-adapter-scan-fs = { path = "adapters/scan-fs", version = "0.1.0" }

@@ -4,6 +4,7 @@
 
 mod commands;
 mod presenter;
+mod terminal;
 
 use rulelink_app::runtime::Bootstrap;
 

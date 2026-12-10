@@ -6,6 +6,7 @@ mod error;
 pub mod import;
 pub mod init;
 pub mod links;
+pub mod recipe;
 pub mod rules;
 pub mod runtime;
 mod workspace;

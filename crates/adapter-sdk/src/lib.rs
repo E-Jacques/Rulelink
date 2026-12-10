@@ -6,10 +6,14 @@
 //! Each adapter parses and validates its own settings: it declares one [`Property`] for each
 //! and runs them through a [`TableParser`]. A Storage adapter does so in
 //! [`StorageAdapter::create`]; the scanner exposes the result as an [`AdapterConfig`].
+//!
+//! A Recipe implements [`Recipe`]: the core runs it Step by Step (module `recipe`, apart
+//! from the storage contract).
 
 mod error;
 mod map;
 mod path;
+mod recipe;
 mod report;
 mod storage;
 mod suggest;
@@ -19,6 +23,10 @@ mod value;
 pub use error::Error;
 pub use map::{ConfigMap, Property, UndeclaredProperty};
 pub use path::{OutsideProject, ProjectPath};
+pub use recipe::{
+    Answer, Choice, Entry, Event, History, Memo, Next, Preparation, Question, QuestionId,
+    QuestionKind, Recipe, RecipeContext, RecipeError, Step, Summary,
+};
 pub use report::{ConfigError, ConfigResult, Problem, Warning, WithWarnings};
 pub use storage::{
     AdapterContext, CancellationToken, RuleReader, RuleWriter, SourceStorage, StorageAdapter,

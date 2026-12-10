@@ -12,7 +12,9 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 thiserror.workspace = true
+rulelink-recipes.workspace = true
 rulelink-check.workspace = true
 rulelink-import.workspace = true
 rulelink-publish.workspace = true

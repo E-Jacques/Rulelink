@@ -18,3 +18,6 @@ serde.workspace = true
 # place of objects are refused (a `serde_json::Value` would hide both).
 serde_json = { workspace = true, features = ["raw_value"] }
 rulelink-model.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

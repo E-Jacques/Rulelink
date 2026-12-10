@@ -86,7 +86,11 @@ fn an_unknown_answer_is_a_warning_and_the_run_goes_on() {
         "rulelink: warning: --answer sprint: no Question of file-import has this identifier; \
          it asked: path\n"
     );
-    assert!(run.stdout.ends_with("1 created, 0 skipped\n"), "{}", run.stdout);
+    assert!(
+        run.stdout.ends_with("1 created, 0 skipped\n"),
+        "{}",
+        run.stdout
+    );
 }
 
 #[test]
