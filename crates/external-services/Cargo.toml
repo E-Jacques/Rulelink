@@ -1,0 +1,24 @@
+[package]
+name = "external-services"
+description = "Clients of outside services (Jira first), usable without Rulelink."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+# No Rulelink crate here: the crate must stay publishable on its own.
+[dependencies]
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
+wiremock.workspace = true
