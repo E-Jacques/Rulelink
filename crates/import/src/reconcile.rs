@@ -9,8 +9,8 @@ use crate::Proposals;
 /// What happened to one proposal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
-    /// Position of the proposal in the file, from 1.
-    pub number: usize,
+    /// What output names the proposal by: `proposal 2`, `FAC-12`.
+    pub label: String,
     /// Its title, as stored or as it would have been.
     pub title: String,
     /// Created or skipped.
@@ -39,8 +39,8 @@ impl Outcome {
 pub enum SameStatement {
     /// A Rule of the Source, in any status.
     Rule(RuleId),
-    /// An earlier proposal of the same file, by its number.
-    Proposal(usize),
+    /// An earlier proposal of the same import, by its label.
+    Proposal(String),
 }
 
 /// Adds each proposal to `set` as a `proposed` Rule under a newly allocated Identifier of
@@ -59,7 +59,7 @@ pub enum SameStatement {
 /// let mut set = RuleSet::empty();
 /// let outcomes = import(&mut set, &IdPrefix::default(), Proposals::parse(text).unwrap()).unwrap();
 /// assert!(matches!(outcomes[0].result, Imported::Created(_)));
-/// assert_eq!(outcomes[1].result, Imported::Skipped(SameStatement::Proposal(1)));
+/// assert_eq!(outcomes[1].result, Imported::Skipped(SameStatement::Proposal("proposal 1".into())));
 /// assert_eq!(set.rules.len(), 1);
 /// ```
 ///
@@ -79,18 +79,17 @@ pub fn import(
             .or_insert_with(|| SameStatement::Rule(rule.id.clone()));
     }
     let mut outcomes = Vec::with_capacity(proposals.len());
-    for (index, draft) in proposals.0.into_iter().enumerate() {
-        let number = index + 1;
+    for (label, draft) in proposals.0 {
         let title = draft.title().to_owned();
         let key = StatementKey::of(draft.statement());
         let result = if let Some(same) = known.get(&key) {
             Imported::Skipped(same.clone())
         } else {
-            known.insert(key, SameStatement::Proposal(number));
+            known.insert(key, SameStatement::Proposal(label.clone()));
             Imported::Created(next.add(prefix, draft)?)
         };
         outcomes.push(Outcome {
-            number,
+            label,
             title,
             result,
         });
@@ -169,7 +168,7 @@ mod tests {
             [
                 Imported::Created(id("RULE-001")),
                 Imported::Created(id("RULE-002")),
-                Imported::Skipped(SameStatement::Proposal(1))
+                Imported::Skipped(SameStatement::Proposal("proposal 1".to_owned()))
             ]
         );
     }

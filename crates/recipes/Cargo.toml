@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+external-services.workspace = true
 rulelink-adapter-sdk.workspace = true
 rulelink-import.workspace = true
 rulelink-model.workspace = true

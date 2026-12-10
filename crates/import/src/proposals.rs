@@ -13,11 +13,13 @@ pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// `origin.kind` of a proposal that names no origin.
 const DEFAULT_ORIGIN_KIND: &str = "import";
 
-/// The proposals of a file, every one valid and with an origin, in file order.
+/// The proposals to import, every one valid and with an origin, in order, each with the
+/// label output names it by (`proposal 2` for a file, an issue key for Jira).
 ///
-/// Only [`Proposals::parse`] builds it, so nothing unchecked reaches [`crate::import`].
+/// Only [`Proposals::parse`] and [`Proposals::from_candidates`] build it, so nothing
+/// unchecked reaches [`crate::import`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Proposals(pub(crate) Vec<RuleDraft>);
+pub struct Proposals(pub(crate) Vec<(String, RuleDraft)>);
 
 /// The top level of the file. `$schema` is a JSON annotation: accepted, never read.
 #[derive(Deserialize)]
@@ -103,7 +105,7 @@ impl Proposals {
         let mut invalid = Vec::new();
         for (index, raw) in file.proposals.into_iter().enumerate() {
             match draft(raw) {
-                Ok(draft) => drafts.push(draft),
+                Ok(draft) => drafts.push((format!("proposal {}", index + 1), draft)),
                 Err(problem) => invalid.push(InvalidProposal {
                     number: index + 1,
                     problem,
@@ -229,7 +231,7 @@ mod tests {
     fn single(text: &str) -> RuleDraft {
         let mut parsed = Proposals::parse(text).unwrap_or_else(|e| panic!("{e}")).0;
         assert_eq!(parsed.len(), 1);
-        parsed.remove(0)
+        parsed.remove(0).1
     }
 
     #[test]

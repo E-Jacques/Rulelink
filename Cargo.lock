@@ -1583,6 +1583,7 @@ dependencies = [
 name = "rulelink-import"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "rulelink-input",
  "rulelink-model",
  "serde",
@@ -1644,6 +1645,7 @@ name = "rulelink-recipes"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "external-services",
  "rulelink-adapter-json",
  "rulelink-adapter-sdk",
  "rulelink-import",

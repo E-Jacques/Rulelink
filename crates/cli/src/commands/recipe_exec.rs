@@ -41,16 +41,19 @@ pub(super) async fn run(
 }
 
 /// One line per change, then the totals: `Created RULE-004 (proposed): Title`,
-/// `Skipped proposal 2 (Title): same statement as RULE-001`, `1 created, 1 skipped`.
+/// `Skipped FAC-2 (Title): same statement as RULE-001`, `Not imported FAC-7 (Title): why`,
+/// `1 created, 1 skipped, 1 not imported`. The last count is left out when it is zero.
 fn lines(summary: &Summary) -> Vec<String> {
     let mut lines: Vec<String> = summary.changes.iter().map(line).collect();
-    let created = summary
-        .changes
-        .iter()
-        .filter(|change| matches!(change, Change::Created { .. }))
-        .count();
-    let skipped = summary.changes.len() - created;
-    lines.push(format!("{created} created, {skipped} skipped"));
+    let count = |kind: fn(&Change) -> bool| summary.changes.iter().filter(|c| kind(c)).count();
+    let created = count(|c| matches!(c, Change::Created { .. }));
+    let skipped = count(|c| matches!(c, Change::Skipped { .. }));
+    let not_imported = count(|c| matches!(c, Change::NotImported { .. }));
+    lines.push(if not_imported == 0 {
+        format!("{created} created, {skipped} skipped")
+    } else {
+        format!("{created} created, {skipped} skipped, {not_imported} not imported")
+    });
     lines
 }
 
@@ -68,16 +71,21 @@ fn line(change: &Change) -> String {
         } => {
             let known = match same_as {
                 SameAs::Rule(id) => id.to_string(),
-                SameAs::Proposal(first) => format!("proposal {first}"),
+                SameAs::Proposal(first) => first.clone(),
             };
-            format!("Skipped proposal {proposal} ({title}): same statement as {known}")
+            format!("Skipped {proposal} ({title}): same statement as {known}")
         }
+        Change::NotImported {
+            proposal,
+            title,
+            reason,
+        } => format!("Not imported {proposal} ({title}): {reason}"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rulelink_app::{RuleId, RuleStatus};
+    use rulelink_app::{DraftError, RuleId, RuleStatus};
 
     use super::*;
 
@@ -95,14 +103,14 @@ mod tests {
                     title: "Refunds".to_owned(),
                 },
                 Change::Skipped {
-                    proposal: 2,
+                    proposal: "proposal 2".to_owned(),
                     title: "Again".to_owned(),
                     same_as: SameAs::Rule(id("RULE-001")),
                 },
                 Change::Skipped {
-                    proposal: 3,
+                    proposal: "FAC-3".to_owned(),
                     title: "Twice".to_owned(),
-                    same_as: SameAs::Proposal(1),
+                    same_as: SameAs::Proposal("FAC-1".to_owned()),
                 },
             ],
         };
@@ -111,10 +119,29 @@ mod tests {
             [
                 "Created RULE-004 (proposed): Refunds",
                 "Skipped proposal 2 (Again): same statement as RULE-001",
-                "Skipped proposal 3 (Twice): same statement as proposal 1",
+                "Skipped FAC-3 (Twice): same statement as FAC-1",
                 "1 created, 2 skipped",
             ]
         );
         assert_eq!(lines(&Summary::default()), ["0 created, 0 skipped"]);
+    }
+
+    #[test]
+    fn refused_candidates_are_listed_and_counted_only_when_there_are_some() {
+        let reason = DraftError::Empty { field: "title" };
+        let summary = Summary {
+            changes: vec![Change::NotImported {
+                proposal: "FAC-7".to_owned(),
+                title: " ".to_owned(),
+                reason,
+            }],
+        };
+        assert_eq!(
+            lines(&summary),
+            [
+                "Not imported FAC-7 ( ): title must not be empty or blank".to_owned(),
+                "0 created, 0 skipped, 1 not imported".to_owned(),
+            ]
+        );
     }
 }

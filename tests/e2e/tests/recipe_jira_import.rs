@@ -201,6 +201,33 @@ async fn refused_credentials_name_the_variable() {
     assert!(run.stderr.contains("RULELINK_JIRA_TOKEN"), "{}", run.stderr);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_query_jira_refuses_is_refused_with_jira_s_message() {
+    let server = MockServer::start().await;
+    ok("GET", "/rest/api/2/myself", any(), json!({}))
+        .mount(&server)
+        .await;
+    let refusal =
+        json!({"errorMessages": ["Error in the JQL Query: Expecting operator."], "errors": {}});
+    Mock::given(method("GET"))
+        .and(path("/rest/api/2/search"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(refusal))
+        .mount(&server)
+        .await;
+    let repo = initialised(&settings(&server, "edition = \"data-center\"\n"));
+    let run = repo.run_with(
+        &["recipe", "exec", "jira-import", "--answer", "jql=project ="],
+        &CREDENTIALS[1..],
+    );
+    assert_eq!(run.code, 2, "stderr: {}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("Jira refused it: Error in the JQL Query: Expecting operator."),
+        "{}",
+        run.stderr
+    );
+}
+
 #[test]
 fn invalid_settings_list_every_problem() {
     let repo = initialised("[recipe.jira-import]\nedition = \"server\"\npatern = \"x\"\n");

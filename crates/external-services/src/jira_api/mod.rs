@@ -197,6 +197,22 @@ impl JiraClient {
     }
 }
 
+/// Checks a site URL as [`JiraClient::connect`] will, without contacting it: so that a
+/// caller can refuse it with its other settings.
+///
+/// ```
+/// use external_services::jira_api::check_url;
+///
+/// assert!(check_url("https://acme.atlassian.net/").is_ok());
+/// assert!(check_url("acme.atlassian.net").is_err());
+/// ```
+///
+/// # Errors
+/// [`JiraError::InvalidUrl`] saying why.
+pub fn check_url(url: &str) -> Result<(), JiraError> {
+    base_url(url).map(|_| ())
+}
+
 /// The site URL without its trailing `/`. Only `http` and `https` are accepted.
 fn base_url(url: &str) -> Result<String, JiraError> {
     let trimmed = url.trim().trim_end_matches('/');
