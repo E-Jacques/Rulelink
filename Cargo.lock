@@ -1650,6 +1650,8 @@ dependencies = [
  "rulelink-adapter-sdk",
  "rulelink-import",
  "rulelink-model",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

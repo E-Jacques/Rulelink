@@ -79,14 +79,33 @@ impl Repo {
     /// Panics if the binary cannot be built or started.
     #[must_use]
     pub fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Run {
-        let output = Command::new(rulelink_bin())
+        self.run_with_input(args, env, "")
+    }
+
+    /// As [`Repo::run_with`], with `input` written to standard input, as a person would
+    /// type it.
+    ///
+    /// # Panics
+    /// Panics if the binary cannot be built or started.
+    #[must_use]
+    pub fn run_with_input(&self, args: &[&str], env: &[(&str, &str)], input: &str) -> Run {
+        use std::io::Write as _;
+        let mut child = Command::new(rulelink_bin())
             .args(args)
             .current_dir(self.path())
             .env_remove("RULELINK_JIRA_EMAIL")
             .env_remove("RULELINK_JIRA_TOKEN")
             .envs(env.iter().copied())
-            .output()
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
             .expect("binary runs");
+        if let Some(mut stdin) = child.stdin.take() {
+            // The command may stop before reading everything.
+            let _ = stdin.write_all(input.as_bytes());
+        }
+        let output = child.wait_with_output().expect("binary runs");
         Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),

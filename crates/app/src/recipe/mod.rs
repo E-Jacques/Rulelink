@@ -7,7 +7,7 @@ mod runner;
 use rulelink_adapter_sdk::{
     ConfigResult, Preparation, RawTable, Recipe, RecipeContext, WithWarnings,
 };
-use rulelink_recipes::{FileImport, JiraImport};
+use rulelink_recipes::{FileImport, JiraImport, JiraTicketImport};
 
 pub use asker::{Asker, Reply, yes_no};
 pub use rulelink_adapter_sdk::{
@@ -45,6 +45,10 @@ const RECIPES: &[RecipeEntry] = &[
     RecipeEntry {
         id: JiraImport::ID,
         create: create::<JiraImport>,
+    },
+    RecipeEntry {
+        id: JiraTicketImport::ID,
+        create: create::<JiraTicketImport>,
     },
 ];
 
