@@ -25,10 +25,8 @@ A Recipe writes as it runs: there is no preview. What it wrote before you stoppe
 
 ## Built-in Recipes
 
-| identifier    | what it does                                                                                                    | Questions     |
-| ------------- | --------------------------------------------------------------------------------------------------------------- | ------------- |
-| `file-import` | Imports the proposals of a [proposals file](proposals-file.md), as `proposed` Rules, skipping known statements. | `path` (text) |
+| identifier                                           | what it does                                                                                                    | Questions     |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------- |
+| [`file-import`](../reference/recipes/file-import.md) | Imports the proposals of a [proposals file](proposals-file.md), as `proposed` Rules, skipping known statements. | `path` (text) |
 
-### `file-import`
-
-Asks for `path`, the path of the proposals file relative to the project root (at most 2 MiB), and imports it as [`rulelink import file`](../cli/import-file.md) does. The file is the whole unit: if one proposal is invalid, nothing is created. It has no settings.
+Each built-in Recipe has a page in the [Recipe reference](../reference/recipes/README.md).

@@ -18,7 +18,7 @@ The command line, `rulelink`.
 - Set up a project with [`rulelink init`](cli/init.md).
 - Create, review, search and retire Rules with the [`rulelink rules`](cli/README.md) commands.
 - Keep the Source in its canonical form with [`rulelink rules format`](cli/rules-format.md).
-- Create proposed Rules from a [proposals file](concepts/proposals-file.md) with [`rulelink import file`](cli/import-file.md).
+- Create proposed Rules from a [proposals file](concepts/proposals-file.md) with the [`file-import`](reference/recipes/file-import.md) Recipe, run by [`rulelink recipe exec`](cli/recipe-exec.md).
 - List the code that cites a Rule with [`rulelink where`](cli/where.md), or show the Rule with that code with [`rulelink explain`](cli/explain.md).
 - List the Rules that some files or directories cite, for you or your AI agent, with [`rulelink context`](cli/context.md).
 - Let your AI agent read Rules, annotate code and propose Rules, with a person approving each one, with the [Rulelink Skills](guides/use-rulelink-with-an-ai-agent.md).

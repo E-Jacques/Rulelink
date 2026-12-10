@@ -40,7 +40,7 @@ Values are checked as in [`rulelink rules add`](rules-add.md): any language, lin
 
 If every value you pass is already stored, the command says so and leaves the rules file as it is.
 
-A changed statement is what [`rulelink import file`](import-file.md) compares from then on: importing the same proposals file again proposes the old statement as a new Rule.
+A changed statement is what the [`file-import`](../reference/recipes/file-import.md) Recipe compares from then on: importing the same proposals file again proposes the old statement as a new Rule.
 
 It also stops, with exit code `3`, if several Rules have the Identifier. [`rulelink check`](check.md) reports it, and [Findings](../concepts/findings.md) explains how to repair it.
 

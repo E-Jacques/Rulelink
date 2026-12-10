@@ -34,16 +34,12 @@ Show the proposals, each with its evidence. Apply the person's corrections to th
 ## 4. Import
 
 ```bash
-rulelink import file rulelink-proposals.json --dry-run
+rulelink recipe exec file-import --answer path=rulelink-proposals.json
 ```
 
-Fix the file until the dry run reports no invalid proposal, then import and delete the file:
+If the file is refused, nothing was created: fix every proposal the error lists and run it again. Then delete the file.
 
-```bash
-rulelink import file rulelink-proposals.json
-```
-
-Every created Rule is `proposed`. Give the person the created Identifiers with their titles.
+There is no preview: every created Rule is `proposed`, and the person reviews each one. Give them the created Identifiers with their titles.
 
 ## 5. Wait for approval
 

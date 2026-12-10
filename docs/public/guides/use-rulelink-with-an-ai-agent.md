@@ -66,7 +66,7 @@ The agent then:
 1. Lists the Rules you already have, so it does not propose them again.
 2. Reads the code and writes one Rule per functional requirement it finds into `rulelink-proposals.json`, a [proposals file](../concepts/proposals-file.md) at the root of your project.
 3. Shows you the file and waits. Correct it, or ask the agent to.
-4. Runs [`rulelink import file`](../cli/import-file.md), first with `--dry-run`, then for real. Every Rule it creates is `proposed`. It then deletes the file.
+4. Runs the [`file-import`](../reference/recipes/file-import.md) Recipe with [`rulelink recipe exec`](../cli/recipe-exec.md). Every Rule it creates is `proposed`: you review each one. It then deletes the file.
 5. Gives you the commands to approve or reject each Rule, and waits.
 
 Approve the Rules you agree with yourself:
@@ -79,11 +79,11 @@ Then tell the agent you are done. It writes an Annotation, `@rule RULE-004`, in 
 
 ## Do and do not
 
-| Do                                                            | Do not                                                    |
-| ------------------------------------------------------------- | --------------------------------------------------------- |
-| Approve or reject each proposed Rule yourself.                | Let the agent run `rulelink rules approve`.               |
-| Read the proposals file before the import.                    | Import a proposals file nobody read.                      |
-| Run `rulelink check` in CI, so a missing Annotation is found. | Rely on the agent alone to keep Annotations right.        |
+| Do                                                            | Do not                                             |
+| ------------------------------------------------------------- | -------------------------------------------------- |
+| Approve or reject each proposed Rule yourself.                | Let the agent run `rulelink rules approve`.        |
+| Read the proposals file before the import.                    | Import a proposals file nobody read.               |
+| Run `rulelink check` in CI, so a missing Annotation is found. | Rely on the agent alone to keep Annotations right. |
 
 ## Next steps
 

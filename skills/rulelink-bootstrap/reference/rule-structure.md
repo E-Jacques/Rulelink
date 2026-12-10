@@ -19,25 +19,25 @@ Technical choices that change nothing for the business are not Rules: a loop, a 
 
 One Rule, one criterion. Split until each statement passes all of these:
 
-| Test                                          | Passes                                                          | Fails                                                                  |
-| --------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Yes or no: a person can say if it holds.      | "A discount must not be above 30 percent of the order total."   | "Discounts must be reasonable."                                        |
-| One criterion: no "and", no list.             | "The surface field must be filled."                             | "The surface must be filled and must not be above 10,000."             |
-| Business words, not code words.               | "A staff order gets no discount."                               | "`apply_discount` returns 0 when `user.is_staff`."                     |
-| What, not how.                                | "VAT is rounded to the cent on each invoice line."              | "Use `round(x, 2)` in the loop over lines."                            |
-| True on its own, without another Rule.        | "An unpaid invoice can be cancelled."                           | "Same as the previous rule, for credit notes."                         |
+| Test                                     | Passes                                                        | Fails                                                      |
+| ---------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
+| Yes or no: a person can say if it holds. | "A discount must not be above 30 percent of the order total." | "Discounts must be reasonable."                            |
+| One criterion: no "and", no list.        | "The surface field must be filled."                           | "The surface must be filled and must not be above 10,000." |
+| Business words, not code words.          | "A staff order gets no discount."                             | "`apply_discount` returns 0 when `user.is_staff`."         |
+| What, not how.                           | "VAT is rounded to the cent on each invoice line."            | "Use `round(x, 2)` in the loop over lines."                |
+| True on its own, without another Rule.   | "An unpaid invoice can be cancelled."                         | "Same as the previous rule, for credit notes."             |
 
 When two cases of the code behave differently, write either two Rules or one Rule with `scope.covered` and `scope.excluded`.
 
 ## Fields
 
-| Field          | What to write                                                                                   |
-| -------------- | ----------------------------------------------------------------------------------------------- |
-| `title`        | A short label, up to 120 characters: "Discount is capped".                                      |
-| `statement`    | The criterion, as one sentence in the language of the business and of the existing Rules.       |
-| `module`       | The functional module, if the project groups Rules that way: "Discounts".                       |
-| `applications` | The applications it applies to, if not the whole project.                                       |
-| `scope`        | `covered` and `excluded`: the cases the statement covers and the ones it leaves out.            |
-| `origin`       | Leave it out: the import records `{"kind": "import"}`.                                          |
+| Field          | What to write                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `title`        | A short label, up to 120 characters: "Discount is capped".                                |
+| `statement`    | The criterion, as one sentence in the language of the business and of the existing Rules. |
+| `module`       | The functional module, if the project groups Rules that way: "Discounts".                 |
+| `applications` | The applications it applies to, if not the whole project.                                 |
+| `scope`        | `covered` and `excluded`: the cases the statement covers and the ones it leaves out.      |
+| `origin`       | Leave it out: the import records `{"kind": "import"}`.                                    |
 
-The Identifier and the status are not yours to choose: `rulelink import file` allocates the Identifier, and every imported Rule is `proposed`.
+The Identifier and the status are not yours to choose: `rulelink recipe exec file-import` allocates the Identifier, and every imported Rule is `proposed`.
