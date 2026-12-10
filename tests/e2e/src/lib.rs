@@ -69,9 +69,22 @@ impl Repo {
     /// Panics if the binary cannot be built or started.
     #[must_use]
     pub fn run(&self, args: &[&str]) -> Run {
+        self.run_with(args, &[])
+    }
+
+    /// Runs `rulelink <args>` in the repository root with the environment variables `env`
+    /// set. The Jira credentials of the machine running the tests are never passed on.
+    ///
+    /// # Panics
+    /// Panics if the binary cannot be built or started.
+    #[must_use]
+    pub fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Run {
         let output = Command::new(rulelink_bin())
             .args(args)
             .current_dir(self.path())
+            .env_remove("RULELINK_JIRA_EMAIL")
+            .env_remove("RULELINK_JIRA_TOKEN")
+            .envs(env.iter().copied())
             .output()
             .expect("binary runs");
         Run {
