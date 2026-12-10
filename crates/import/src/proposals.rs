@@ -19,7 +19,14 @@ const DEFAULT_ORIGIN_KIND: &str = "import";
 /// Only [`Proposals::parse`] and [`Proposals::from_candidates`] build it, so nothing
 /// unchecked reaches [`crate::import`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Proposals(pub(crate) Vec<(String, RuleDraft)>);
+pub struct Proposals(pub(crate) Vec<Labelled>);
+
+/// A proposal and what output names it by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Labelled {
+    pub(crate) label: String,
+    pub(crate) draft: RuleDraft,
+}
 
 /// The top level of the file. `$schema` is a JSON annotation: accepted, never read.
 #[derive(Deserialize)]
@@ -105,7 +112,10 @@ impl Proposals {
         let mut invalid = Vec::new();
         for (index, raw) in file.proposals.into_iter().enumerate() {
             match draft(raw) {
-                Ok(draft) => drafts.push((format!("proposal {}", index + 1), draft)),
+                Ok(draft) => drafts.push(Labelled {
+                    label: format!("proposal {}", index + 1),
+                    draft,
+                }),
                 Err(problem) => invalid.push(InvalidProposal {
                     number: index + 1,
                     problem,
@@ -231,7 +241,7 @@ mod tests {
     fn single(text: &str) -> RuleDraft {
         let mut parsed = Proposals::parse(text).unwrap_or_else(|e| panic!("{e}")).0;
         assert_eq!(parsed.len(), 1);
-        parsed.remove(0).1
+        parsed.remove(0).draft
     }
 
     #[test]

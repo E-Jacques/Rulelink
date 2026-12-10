@@ -52,11 +52,11 @@ Skipped FAC-12 (Every invoice has a number): same statement as RULE-001
 
 The `[recipe.jira-import]` section of `rulelink.toml`. An unknown key, or a wrong value, stops the run before anything is asked, with every problem listed.
 
-| Key       | Type | Required | Default                                                            |
-| --------- | ---- | -------- | ------------------------------------------------------------------ |
-| `url`     | text | yes      | none                                                               |
-| `edition` | text | no       | `"auto"`                                                           |
-| `pattern` | text | no       | `(?m)^\s*RULE\s+(?P<code>[A-Za-z0-9_-]+)\s*:\s*(?P<title>.+?)\s*$` |
+| Key       | Type | Required | Default                                                                           |
+| --------- | ---- | -------- | --------------------------------------------------------------------------------- |
+| `url`     | text | yes      | none                                                                              |
+| `edition` | text | no       | `"auto"`                                                                          |
+| `pattern` | text | no       | `(?m)^[ \t]*RULE[ \t]+(?P<code>[A-Za-z0-9_-]+)[ \t]*:[ \t]*(?P<title>.+?)[ \t]*$` |
 
 ### url
 

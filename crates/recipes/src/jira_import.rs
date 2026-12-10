@@ -8,7 +8,7 @@ use rulelink_adapter_sdk::{
 use rulelink_import::Proposals;
 
 use crate::import::{import, summary};
-use crate::jira::{self, Settings, jira_settings};
+use crate::jira::{self, JiraSource, jira_settings};
 
 jira_settings!("recipe.jira-import");
 
@@ -20,7 +20,7 @@ const JQL: &str = "jql";
 #[derive(Debug)]
 pub struct JiraImport {
     context: RecipeContext,
-    jira: Settings,
+    jira: JiraSource,
 }
 
 impl JiraImport {
@@ -39,11 +39,14 @@ impl JiraImport {
 #[async_trait]
 impl Recipe for JiraImport {
     fn create(table: RawTable, context: &RecipeContext) -> ConfigResult<Self> {
-        let WithWarnings { value, warnings } = settings(table)?;
+        let WithWarnings {
+            value: (jira, _),
+            warnings,
+        } = settings(table)?;
         Ok(WithWarnings {
             value: Self {
                 context: context.clone(),
-                jira: value,
+                jira,
             },
             warnings,
         })

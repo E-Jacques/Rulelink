@@ -109,12 +109,13 @@ impl Workspace {
         })
     }
 
-    /// The `[recipe.<id>]` table of the Recipe `id`, as written; empty if the file has none.
-    pub(crate) fn recipe_settings(&self, id: &str) -> RawTable {
+    /// The `[recipe.<id>]` table of the Recipe `id`, as written. The configuration gives one,
+    /// empty if absent, for every Recipe it was told of.
+    pub(crate) fn recipe_settings(&self, id: &str) -> Result<RawTable, Error> {
         self.recipes
             .get(id)
             .cloned()
-            .unwrap_or_else(|| RawTable::new(format!("recipe.{id}"), BTreeMap::new()))
+            .ok_or_else(|| Error::Internal(format!("no settings were read for the Recipe {id}")))
     }
 
     /// The rules file, as `rulelink.toml` names it (relative to the project root), for output.

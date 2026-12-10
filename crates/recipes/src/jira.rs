@@ -1,4 +1,4 @@
-//! What the Jira Recipes share: their settings (`url`, `edition`, `pattern`), the
+//! What the Jira Recipes share: their common settings (`url`, `edition`, `pattern`), the
 //! connection checked by `prepare`, and the Rules found in issues.
 
 use std::sync::OnceLock;
@@ -18,10 +18,15 @@ pub(crate) const TOKEN_VARIABLE: &str = "RULELINK_JIRA_TOKEN";
 /// `origin.kind` of a Rule found in a Jira issue.
 const ORIGIN_KIND: &str = "jira";
 
-/// Declares the settings of a Jira Recipe, under `[recipe.<id>]`: `Url`, `Edition`,
-/// `Pattern`, each a [`Property`](rulelink_adapter_sdk::Property) named after the section.
+/// Declares the common settings of a Jira Recipe under `[recipe.<id>]` — `Url`, `Edition`,
+/// `Pattern`, each a [`Property`](rulelink_adapter_sdk::Property) — and `fn settings`, which
+/// reads them together with the Recipe's own properties listed after the section. A
+/// property's key is a constant, hence one declaration per Recipe.
+///
+/// `settings(table)` gives the [`JiraSource`] and the parsed map, from which the Recipe
+/// reads its own properties.
 macro_rules! jira_settings {
-    ($section:literal) => {
+    ($section:literal $(, $own:ty)* $(,)?) => {
         /// `url`: the Jira site.
         #[derive(Debug)]
         pub(crate) struct Url(pub(crate) String);
@@ -67,29 +72,27 @@ macro_rules! jira_settings {
             }
         }
 
-        /// Reads `[recipe.<id>]`: every problem, or the connection and the extractor.
+        /// Reads `[recipe.<id>]`: every problem, or the Jira source and the parsed map.
         fn settings(
             table: rulelink_adapter_sdk::RawTable,
-        ) -> rulelink_adapter_sdk::ConfigResult<$crate::jira::Settings> {
+        ) -> rulelink_adapter_sdk::ConfigResult<(
+            $crate::jira::JiraSource,
+            rulelink_adapter_sdk::ConfigMap,
+        )> {
             let parsed = rulelink_adapter_sdk::TableParser::new(table)
                 .property::<Url>()
                 .property::<Edition>()
                 .property::<Pattern>()
+                $(.property::<$own>())*
                 .finish()?;
-            let read = |error: rulelink_adapter_sdk::UndeclaredProperty| {
-                rulelink_adapter_sdk::ConfigError::new(rulelink_adapter_sdk::Problem::new(
-                    error.key,
-                    error.to_string(),
-                ))
-            };
             let map = &parsed.value;
-            let settings = $crate::jira::Settings::new(
-                &map.get::<Url>().map_err(read)?.0,
-                map.get::<Edition>().map_err(read)?.0,
-                map.get::<Pattern>().map_err(read)?.0.clone(),
+            let source = $crate::jira::JiraSource::new(
+                &$crate::jira::read::<Url>(map)?.0,
+                $crate::jira::read::<Edition>(map)?.0,
+                $crate::jira::read::<Pattern>(map)?.0.clone(),
             );
             Ok(rulelink_adapter_sdk::WithWarnings {
-                value: settings,
+                value: (source, parsed.value),
                 warnings: parsed.warnings,
             })
         }
@@ -98,15 +101,26 @@ macro_rules! jira_settings {
 
 pub(crate) use jira_settings;
 
-/// The accepted settings of a Jira Recipe, and the client once `prepare` connected.
+/// A property the parser declared, read back from `map`.
+pub(crate) fn read<P: rulelink_adapter_sdk::Property>(
+    map: &rulelink_adapter_sdk::ConfigMap,
+) -> Result<&P, ConfigError> {
+    map.get::<P>()
+        .map_err(|error| ConfigError::new(Problem::new(error.key, error.to_string())))
+}
+
+/// A Jira site to read issues from, with how Rules are written in them.
+///
+/// The client is connected by [`JiraSource::prepare`] and kept for the Steps: the Recipe
+/// contract gives `prepare` and `next` only `&self`, so it lives in a [`OnceLock`].
 #[derive(Debug)]
-pub(crate) struct Settings {
+pub(crate) struct JiraSource {
     config: JiraConfig,
     extractor: RegexExtractor,
     client: OnceLock<JiraClient>,
 }
 
-impl Settings {
+impl JiraSource {
     pub(crate) fn new(url: &str, edition: EditionChoice, extractor: RegexExtractor) -> Self {
         let mut config = JiraConfig::new(url, EMAIL_VARIABLE, TOKEN_VARIABLE);
         config.edition = edition;
@@ -125,7 +139,7 @@ impl Settings {
         }
         match JiraClient::connect(self.config.clone()).await {
             Ok(client) => {
-                // Only `prepare` sets it, and only once.
+                // Only `prepare` sets it; a second call returned above.
                 let _ = self.client.set(client);
                 Ok(Preparation::Ready)
             }
@@ -136,14 +150,16 @@ impl Settings {
         }
     }
 
-    /// The client `prepare` connected.
+    /// The client `prepare` connected. The core always prepares a Recipe before its Steps,
+    /// so a missing one is a bug.
     pub(crate) fn client(&self) -> Result<&JiraClient, RecipeError> {
         self.client
             .get()
             .ok_or_else(|| RecipeError::Internal("the Jira Recipe was not prepared".to_owned()))
     }
 
-    /// The Rules written in each issue, in order, and the issues whose origin is refused.
+    /// The Rules written in each issue, in order. Those of an issue whose key or address
+    /// cannot be an origin are refused one by one; an issue holding no Rule gives nothing.
     pub(crate) fn candidates(&self, issues: &[Issue]) -> (Vec<Candidate>, Vec<Refused>) {
         let mut found = Vec::new();
         let mut refused = Vec::new();
@@ -155,11 +171,20 @@ impl Settings {
                             .extract(&issue.key, &issue.description, &origin),
                     );
                 }
-                Err(reason) => refused.push(Refused {
-                    label: issue.key.clone(),
-                    title: issue.summary.clone(),
-                    reason,
-                }),
+                Err(reason) => {
+                    // Extracted with a bare origin only to name the Rules refused.
+                    let Ok(bare) = Origin::new(ORIGIN_KIND, None, None) else {
+                        continue;
+                    };
+                    let rules = self
+                        .extractor
+                        .extract(&issue.key, &issue.description, &bare);
+                    refused.extend(rules.into_iter().map(|rule| Refused {
+                        label: rule.label,
+                        title: rule.title,
+                        reason: reason.clone(),
+                    }));
+                }
             }
         }
         (found, refused)
@@ -225,6 +250,7 @@ pub(crate) fn pattern(
         .map_err(|err| refuse(key, &format!("the pattern is refused: {err}")))
 }
 
-fn refuse(key: &'static str, why: &str) -> ConfigError {
+/// A refusal of `key`, naming it.
+pub(crate) fn refuse(key: &'static str, why: &str) -> ConfigError {
     ConfigError::new(Problem::new(key, format!("`{key}`: {why}")))
 }

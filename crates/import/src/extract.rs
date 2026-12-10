@@ -5,6 +5,7 @@ use regex::Regex;
 use rulelink_model::{DraftError, Origin, RuleDraft};
 
 use crate::Proposals;
+use crate::proposals::Labelled;
 
 /// A Rule found in an item, not checked yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,9 +64,10 @@ pub struct RegexExtractor {
 }
 
 impl RegexExtractor {
-    /// `RULE <code> : <title>`, one per line; the title is also the statement.
+    /// `RULE <code> : <title>`, one per line; the title is also the statement. Spaces are
+    /// matched as `[ \t]`, never `\s`, so that a match cannot run on to the next line.
     pub const DEFAULT_PATTERN: &'static str =
-        r"(?m)^\s*RULE\s+(?P<code>[A-Za-z0-9_-]+)\s*:\s*(?P<title>.+?)\s*$";
+        r"(?m)^[ \t]*RULE[ \t]+(?P<code>[A-Za-z0-9_-]+)[ \t]*:[ \t]*(?P<title>.+?)[ \t]*$";
 
     /// An extractor for `pattern`. The `regex` crate matches in linear time and limits the
     /// size of a compiled pattern, so no pattern can hang a run.
@@ -124,7 +126,10 @@ impl Proposals {
                 &[],
             );
             match draft {
-                Ok(draft) => drafts.push((candidate.label, draft.with_origin(candidate.origin))),
+                Ok(draft) => drafts.push(Labelled {
+                    label: candidate.label,
+                    draft: draft.with_origin(candidate.origin),
+                }),
                 Err(reason) => refused.push(Refused {
                     label: candidate.label,
                     title: candidate.title,
@@ -157,6 +162,19 @@ mod tests {
         assert_eq!(found[0].title, "Capped");
         assert_eq!(found[0].statement, "A discount is capped.");
         assert_eq!(found[0].module.as_deref(), Some("billing"));
+    }
+
+    #[test]
+    fn the_default_pattern_never_takes_the_next_line_as_a_title() {
+        let extractor =
+            RegexExtractor::new(RegexExtractor::DEFAULT_PATTERN).unwrap_or_else(|e| panic!("{e}"));
+        let text = "RULE FACT_4 :\nA paragraph that is no Rule.\nRULE FACT_5 : Real";
+        let titles: Vec<String> = extractor
+            .extract("FAC-1", text, &origin())
+            .into_iter()
+            .map(|c| c.title)
+            .collect();
+        assert_eq!(titles, ["Real"]);
     }
 
     #[test]

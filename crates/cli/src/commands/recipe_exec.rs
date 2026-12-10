@@ -71,7 +71,14 @@ fn line(change: &Change) -> String {
         } => {
             let known = match same_as {
                 SameAs::Rule(id) => id.to_string(),
-                SameAs::Proposal(first) => first.clone(),
+                // Several Rules of one issue share its name: the title tells them apart.
+                SameAs::Proposal {
+                    proposal: first,
+                    title: first_title,
+                } if first == proposal => format!("{first} ({first_title})"),
+                SameAs::Proposal {
+                    proposal: first, ..
+                } => first.clone(),
             };
             format!("Skipped {proposal} ({title}): same statement as {known}")
         }
@@ -93,6 +100,14 @@ mod tests {
         RuleId::parse(raw, "id").unwrap_or_else(|e| panic!("{e}"))
     }
 
+    fn skipped(proposal: &str, title: &str, same_as: SameAs) -> Change {
+        Change::Skipped {
+            proposal: proposal.to_owned(),
+            title: title.to_owned(),
+            same_as,
+        }
+    }
+
     #[test]
     fn each_change_is_a_line_then_the_totals() {
         let summary = Summary {
@@ -102,16 +117,7 @@ mod tests {
                     status: RuleStatus::Proposed,
                     title: "Refunds".to_owned(),
                 },
-                Change::Skipped {
-                    proposal: "proposal 2".to_owned(),
-                    title: "Again".to_owned(),
-                    same_as: SameAs::Rule(id("RULE-001")),
-                },
-                Change::Skipped {
-                    proposal: "FAC-3".to_owned(),
-                    title: "Twice".to_owned(),
-                    same_as: SameAs::Proposal("FAC-1".to_owned()),
-                },
+                skipped("proposal 2", "Again", SameAs::Rule(id("RULE-001"))),
             ],
         };
         assert_eq!(
@@ -119,11 +125,32 @@ mod tests {
             [
                 "Created RULE-004 (proposed): Refunds",
                 "Skipped proposal 2 (Again): same statement as RULE-001",
-                "Skipped FAC-3 (Twice): same statement as FAC-1",
-                "1 created, 2 skipped",
+                "1 created, 1 skipped",
             ]
         );
         assert_eq!(lines(&Summary::default()), ["0 created, 0 skipped"]);
+    }
+
+    #[test]
+    fn an_earlier_proposal_of_the_same_issue_is_told_apart_by_its_title() {
+        let earlier = |proposal: &str, title: &str| SameAs::Proposal {
+            proposal: proposal.to_owned(),
+            title: title.to_owned(),
+        };
+        let summary = Summary {
+            changes: vec![
+                skipped("FAC-3", "Twice", earlier("FAC-1", "Once")),
+                skipped("FAC-3", "Thrice", earlier("FAC-3", "Twice")),
+            ],
+        };
+        assert_eq!(
+            lines(&summary),
+            [
+                "Skipped FAC-3 (Twice): same statement as FAC-1",
+                "Skipped FAC-3 (Thrice): same statement as FAC-3 (Twice)",
+                "0 created, 2 skipped",
+            ]
+        );
     }
 
     #[test]

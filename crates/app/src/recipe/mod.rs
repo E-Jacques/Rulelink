@@ -93,7 +93,7 @@ async fn prepared(
     entry: &RecipeEntry,
     asker: &mut dyn Asker,
 ) -> Result<Box<dyn Recipe>, Error> {
-    let settings = project.recipe_settings(entry.id);
+    let settings = project.recipe_settings(entry.id)?;
     let created = (entry.create)(settings, &project.recipe_context()?).map_err(|cause| {
         ConfigError::Recipe {
             id: entry.id,

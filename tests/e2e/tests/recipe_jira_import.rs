@@ -126,6 +126,16 @@ async fn documented_example_creates_new_rules_and_skips_known_ones() {
          Skipped FAC-12 (Every invoice has a number): same statement as RULE-001\n\
          2 created, 1 skipped\n"
     );
+    // Jira is only read: every request is a GET, but the search.
+    for request in server.received_requests().await.unwrap_or_default() {
+        let search = request.url.path() == "/rest/api/3/search/jql";
+        assert!(
+            request.method.as_str() == "GET" || search,
+            "{} {}",
+            request.method,
+            request.url
+        );
+    }
     let rules = rules(&repo);
     assert_eq!(rules.len(), 3);
     assert_eq!(rules[1]["status"], "proposed");
@@ -179,10 +189,11 @@ async fn missing_credentials_stop_before_any_question_naming_the_variable() {
     let run = repo.run_with(&["recipe", "exec", "jira-import"], &CREDENTIALS[..1]);
     assert_eq!(run.code, 4, "stderr: {}", run.stderr);
     assert!(run.stderr.contains("RULELINK_JIRA_TOKEN"), "{}", run.stderr);
+    // Questions are asked on standard error.
     assert!(
-        !run.stdout.contains("JQL"),
+        !run.stderr.contains("jql:"),
         "a Question was asked: {}",
-        run.stdout
+        run.stderr
     );
     assert!(repo.read(SOURCE).is_some_and(|s| !s.contains("proposed")));
 }
@@ -250,6 +261,19 @@ fn a_pattern_without_a_title_group_is_refused() {
     let run = import(&repo, CREDENTIALS);
     assert_eq!(run.code, 2, "stderr: {}", run.stderr);
     assert!(run.stderr.contains("title"), "{}", run.stderr);
+}
+
+#[test]
+fn settings_that_are_not_a_table_are_refused() {
+    let repo = initialised("[recipe]\njira-import = 1\n");
+    let run = import(&repo, CREDENTIALS);
+    assert_eq!(run.code, 2, "stderr: {}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("`recipe.jira-import` must be a section"),
+        "{}",
+        run.stderr
+    );
 }
 
 #[test]

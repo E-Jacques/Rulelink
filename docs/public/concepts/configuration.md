@@ -45,6 +45,7 @@ Rulelink does not check the settings of an adapter. The adapter that you choose 
 
 - The Storage adapter named by `source.kind` checks the other keys of `[source]`. With `kind = "json"`, the [JSON adapter](../reference/configuration/adapters/json.md) checks `path`.
 - The scanner checks the keys of `[scan]`.
+- Each Recipe checks its own table, `[recipe.<id>]`, when you run it with [`rulelink recipe exec`](../cli/recipe-exec.md). A wrong setting of one Recipe stops only that Recipe. Rulelink itself only refuses a table whose name is no Recipe.
 
 Each adapter decides what is valid in its section and what the message says. Rulelink only reports what the adapter finds, together with the other problems. If `source.kind` is wrong, no adapter is chosen, so the other keys of `[source]` are not checked.
 

@@ -68,7 +68,10 @@ fn change(outcome: Outcome) -> Change {
             title,
             same_as: match same {
                 SameStatement::Rule(id) => SameAs::Rule(id),
-                SameStatement::Proposal(first) => SameAs::Proposal(first),
+                SameStatement::Proposal { label, title } => SameAs::Proposal {
+                    proposal: label,
+                    title,
+                },
             },
         },
     }

@@ -92,17 +92,16 @@ classDiagram
 | `FieldExtractor`       | Structured fields                  | 1 candidate per item       | CSV, a custom Jira "Business rule" field               |
 | `PassthroughExtractor` | Drafts already in Rulelink format  | 1 candidate per draft      | Proposals file (retro-documentation, skills)           |
 
-Default pattern, taken from the brief's decisions, with named groups:
+Default pattern of V1, a flat `pattern` setting of each Jira Recipe (`[recipe.jira-import]`), with named groups:
 
 ```toml
-[recipe.jira-import.extract]
-strategy = "regex"
-pattern = '(?m)^\s*RULE\s*(?P<code>[A-Z0-9]+_\d+)\s*:\s*(?P<title>.+)$'
-id_template = "RULE-{code}"          # → RULE-FACT_3
-statement = "title"                # or "following-paragraph": the next paragraph becomes the statement
+[recipe.jira-import]
+pattern = '(?m)^[ \t]*RULE[ \t]+(?P<code>[A-Za-z0-9_-]+)[ \t]*:[ \t]*(?P<title>.+?)[ \t]*$'
 ```
 
-Recognised groups: `id`, `code`, `title`, `statement`, `module`, `application`. An issue can contain several rules: each match yields a candidate, and all of them share `origin.ref` = the issue key.
+Recognised groups: `title` (required), `statement` (else the title is the statement) and `module`. Other groups, such as `code`, are allowed and unused: Rulelink allocates the Identifiers, so there is no `id_template`. Spaces inside a line are `[ \t]`, never `\s`, so that a match never runs on to the next line. An issue can contain several rules: each match yields a candidate, and all of them share the issue as origin (`kind = "jira"`, `ref` = the issue key, `url`).
+
+Set aside for later: a `strategy` key choosing among the strategies above, and a `statement = "following-paragraph"` mode.
 
 ### 4.3 Jira Cloud and Data Center — **Bridge**
 
@@ -284,9 +283,10 @@ Each Recipe receives only its own block (11, section 5.2). Credentials come from
 [recipe.jira-import]
 url = "https://acme.atlassian.net"
 edition = "auto"
-page_size = 100
-timeout = "30s"
+pattern = '(?m)^[ \t]*RULE[ \t]+(?P<code>[A-Za-z0-9_-]+)[ \t]*:[ \t]*(?P<title>.+?)[ \t]*$'
 ```
+
+V1 settings of `jira-import` and `jira-ticket-import`: `url`, `edition` and `pattern`, plus `board` for `jira-ticket-import`. The page size, timeout and retries of `jira_api` keep their defaults and are not settings.
 
 ### 5.3 JSON output
 

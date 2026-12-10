@@ -188,8 +188,13 @@ pub enum Change {
 pub enum SameAs {
     /// A Rule of the Source, in any status.
     Rule(RuleId),
-    /// An earlier proposal of the same run, by what its source names it.
-    Proposal(String),
+    /// An earlier proposal of the same run.
+    Proposal {
+        /// What its source names it by. Several Rules of one issue share it.
+        proposal: String,
+        /// Its title, which tells apart the Rules of one issue.
+        title: String,
+    },
 }
 
 /// What the Recipe wants the core to do next.

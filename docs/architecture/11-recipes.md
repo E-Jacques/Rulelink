@@ -164,7 +164,9 @@ url = "https://acme.atlassian.net"
 board = 12
 ```
 
-A Recipe receives only its own block. Answers are never set here.
+A Recipe receives only its own block, unchecked by the configuration: the Recipe checks it in `create`, when it runs, so that a wrong block stops no other command. A block named after no Recipe is refused when the file is read. Answers are never set here.
+
+Each Recipe has its own block, even where two need the same value: `jira-import` and `jira-ticket-import` each set `url`. A shared block was set aside: it would make one Recipe's settings depend on another's.
 
 ## 6. Interactions
 
@@ -214,5 +216,4 @@ sequenceDiagram
 - **Preview**: `--dry-run` for Recipes is set aside. A Recipe writes as it runs.
 - **Nobody to ask**: with no terminal (an agent, CI), a Question with no Answer is not handled; whoever runs the command gives every Answer. The global `--no-input` option (00, section 9.1) is not yet wired to Recipes.
 - **Incremental cursor** of the planned Jira import (05): where a Recipe keeps it between runs.
-- **Shared settings**: several Jira Recipes need the same URL; whether they share a block.
 - **JSON output** of a run (`--format json`). Exit codes reuse 00, section 9.2: `2` for an unknown Recipe, a malformed or refused `--answer` and refused input, `3` for the Source, `4` for an outside service or `NeedsAuthentication`, `130` when the person stops the run.
