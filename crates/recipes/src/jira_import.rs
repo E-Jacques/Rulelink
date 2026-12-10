@@ -5,9 +5,7 @@ use rulelink_adapter_sdk::{
     ConfigResult, History, Next, Preparation, Question, QuestionId, QuestionKind, RawTable, Recipe,
     RecipeContext, RecipeError, Step, WithWarnings,
 };
-use rulelink_import::Proposals;
 
-use crate::import::{import, summary};
 use crate::jira::{self, JiraSource, jira_settings};
 
 jira_settings!("recipe.jira-import");
@@ -93,10 +91,6 @@ impl Recipe for JiraImport {
                 };
             }
         };
-        let (candidates, mut refused) = self.jira.candidates(&issues);
-        let (proposals, invalid) = Proposals::from_candidates(candidates);
-        refused.extend(invalid);
-        let outcomes = import(&self.context, proposals).await?;
-        Ok(Step::Done(summary(outcomes, refused)).into())
+        Ok(self.jira.import(&self.context, &issues).await?.into())
     }
 }

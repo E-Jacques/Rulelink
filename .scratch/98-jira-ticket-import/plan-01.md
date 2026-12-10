@@ -13,6 +13,27 @@ next(history)
 
 The memos hold what Jira returned, so each list is read once per run, also when a Question is asked again after a Reject (the runner keeps the first memo, #93).
 
+## One sentence
+
+`jira-ticket-import` asks a sprint of the configured board, then issues of that sprint, and imports the Rules written in them as `jira-import` does.
+
+## Interface
+
+`JiraTicketImport` implements `Recipe`; nothing else is public. Questions: `sprint` (choice, one, id = the sprint number), `issue` (choice, several, id = the issue key).
+
+## Misuse
+
+- An Answer naming something not offered is refused by the Recipe, never trusted: the memo is the list it is checked against.
+- The issue memo names its sprint, so issues of one sprint can never be checked against another.
+
+## Ownership
+
+The Recipe owns the memos (their JSON shape is private to it); `JiraSource` owns the connection and the extraction; the runner owns the history.
+
+## Smells watched
+
+Duplication with `jira-import` (the final import Step is `JiraSource::import`); ids parsed back from text (sprint ids kept as numbers).
+
 ## Reuse
 
 From #97: `jira_settings!` (with the Recipe's own `Board`), `JiraSource` (`prepare`, `candidates`), `Proposals::from_candidates`, `import`, `summary`. From #96: `sprints`, `sprint_issues`.

@@ -55,7 +55,9 @@ rulelink recipe exec jira-ticket-import --answer sprint=41 --answer issue=FAC-14
 | `sprint`   | choice, one         | The sprint, among those of the board: active first, then future, then closed (most recent first). Its identifier is the sprint's number in Jira. | `sprint=41`      |
 | `issue`    | choice, one or more | The issues, among those of the chosen sprint, by key. Repeat `--answer issue=…` for several.                                                     | `issue=FAC-1402` |
 
-An issue that is not in the chosen sprint is refused: typed in the terminal, the reason is shown and the Question asked again; given with `--answer`, the run stops with the reason (exit code `2`). The sprints and the issues are read from Jira once per run.
+In the terminal you choose by number, among the options listed. Given with `--answer`, a sprint of another board or an issue that is not in the chosen sprint stops the run with the reason (exit code `2`). An issue given twice is read once. A sprint with no issue is refused: in the terminal, choose another one. The sprints and the issues are read from Jira once per run.
+
+A `board` Jira does not know, or a board without sprints (a Kanban board), stops the run with Jira's message and the exit code `2`: fix `board` in `rulelink.toml`.
 
 ## Settings
 

@@ -141,7 +141,7 @@ async fn a_sprint_of_another_board_given_in_advance_stops_the_run() {
     assert_eq!(run.code, 2, "stderr: {}", run.stderr);
     assert!(
         run.stderr
-            .contains("choose one sprint of board 12 by its number: 41"),
+            .contains("7 is not a sprint of board 12; choose one by its number: 41"),
         "{}",
         run.stderr
     );
@@ -182,4 +182,78 @@ fn a_missing_board_is_a_configuration_error() {
         "{}",
         run.stderr
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_given_twice_is_read_once_and_an_empty_one_is_named() {
+    let server = jira().await;
+    let repo = initialised(&server);
+    let run = exec(&repo, &["sprint=41", "issue=FAC-1402", "issue=FAC-1402"]);
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    assert!(
+        run.stdout.ends_with("1 created, 0 skipped\n"),
+        "{}",
+        run.stdout
+    );
+
+    let server = jira().await;
+    let repo = initialised(&server);
+    let run = exec(&repo, &["sprint=41", "issue="]);
+    assert_eq!(run.code, 2, "stderr: {}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("an empty value is not an issue of Sprint 41"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_board_jira_does_not_know_is_an_input_error_naming_the_setting() {
+    let server = MockServer::start().await;
+    once("/rest/api/2/myself", json!({})).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/rest/agile/1.0/board/12/sprint"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(
+            json!({"errorMessages": ["Board does not exist or you do not have permission to see it."]}),
+        ))
+        .mount(&server)
+        .await;
+    let repo = initialised(&server);
+    let run = exec(&repo, &[]);
+    assert_eq!(run.code, 2, "stderr: {}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("`recipe.jira-ticket-import.board` = 12")
+            && run.stderr.contains("Board does not exist"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_board_without_sprints_is_said_and_nothing_is_imported() {
+    let server = MockServer::start().await;
+    once("/rest/api/2/myself", json!({})).mount(&server).await;
+    once(
+        "/rest/agile/1.0/board/12/sprint",
+        json!({"isLast": true, "values": []}),
+    )
+    .mount(&server)
+    .await;
+    let repo = initialised(&server);
+    let run = exec(&repo, &[]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("Board 12 has no sprint: nothing to import"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stdout.contains("0 created, 0 skipped"),
+        "{}",
+        run.stdout
+    );
+    assert!(rules(&repo).is_empty());
 }

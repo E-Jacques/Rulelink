@@ -2,19 +2,20 @@
 //! board.
 
 use async_trait::async_trait;
-use external_services::jira_api::{Issue, Sprint, SprintState};
+use external_services::jira_api::{Issue, JiraError, Sprint, SprintState};
 use rulelink_adapter_sdk::{
-    Answer, Choice, ConfigError, ConfigResult, History, Memo, Next, Preparation, Problem, Property,
-    Question, QuestionId, QuestionKind, RawTable, RawValue, Recipe, RecipeContext, RecipeError,
-    Step, Summary, WithWarnings,
+    Answer, Choice, ConfigError, ConfigResult, Event, History, Memo, Next, Preparation, Problem,
+    Property, Question, QuestionId, QuestionKind, RawTable, RawValue, Recipe, RecipeContext,
+    RecipeError, Step, Summary, WithWarnings,
 };
-use rulelink_import::Proposals;
 use serde::{Deserialize, Serialize};
 
-use crate::import::{import, summary};
 use crate::jira::{self, JiraSource, jira_settings};
 
 jira_settings!("recipe.jira-ticket-import", Board);
+
+/// The memo of the warning that the board has no sprint: the run ends at the next Step.
+const NO_SPRINT: &str = "no-sprint";
 
 /// `board`: the number of the Scrum board whose sprints are offered.
 #[derive(Debug)]
@@ -50,11 +51,18 @@ const ISSUE: &str = "issue";
 /// A sprint as kept in the memo of the `sprint` Question.
 #[derive(Serialize, Deserialize)]
 struct KeptSprint {
-    id: String,
+    id: u64,
     name: String,
 }
 
-/// An issue as kept in the memo of the `issue` Question, so that it is read once per run.
+/// What the memo of the `issue` Question keeps, so that the issues are read once per run:
+/// the sprint they belong to, and each issue with its text.
+#[derive(Serialize, Deserialize)]
+struct KeptIssues {
+    sprint: u64,
+    issues: Vec<KeptIssue>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct KeptIssue {
     key: String,
@@ -101,20 +109,34 @@ impl JiraTicketImport {
 
     /// Asks the sprint, keeping the sprints offered in the memo.
     async fn ask_sprint(&self) -> Result<Next, RecipeError> {
-        let sprints = self
-            .jira
-            .client()?
-            .sprints(self.board)
-            .await
-            .map_err(|err| RecipeError::Service(format!("board {}: {err}", self.board)))?;
+        let sprints = match self.jira.client()?.sprints(self.board).await {
+            Ok(sprints) => sprints,
+            // An unknown board (404) or one without sprints (400) is a wrong `board`.
+            Err(
+                err @ JiraError::Rejected {
+                    status: 400 | 404, ..
+                },
+            ) => {
+                return Err(RecipeError::Input(
+                    format!("`{}` = {}: {err}", Board::KEY, self.board).into(),
+                ));
+            }
+            Err(err) => return Err(jira::service(&err)),
+        };
         if sprints.is_empty() {
-            return Ok(nothing(&format!("Board {} has no sprint", self.board)));
+            return Ok(Next {
+                step: Step::Warn(format!(
+                    "Board {} has no sprint: nothing to import",
+                    self.board
+                )),
+                memo: Some(Memo(NO_SPRINT.to_owned())),
+            });
         }
         let options = sprints.iter().map(sprint_option).collect();
         let kept: Vec<KeptSprint> = sprints
             .into_iter()
             .map(|sprint| KeptSprint {
-                id: sprint.id.to_string(),
+                id: sprint.id,
                 name: sprint.name,
             })
             .collect();
@@ -122,19 +144,20 @@ impl JiraTicketImport {
         ask(SPRINT, text, options, false, &kept)
     }
 
-    /// Asks the issues of `sprint`, keeping them, descriptions included, in the memo.
+    /// Asks the issues of `sprint`, keeping them, descriptions included, in the memo. A
+    /// sprint with no issue is refused, so that another one is chosen.
     async fn ask_issues(&self, sprint: &KeptSprint) -> Result<Next, RecipeError> {
-        let id = sprint.id.parse::<u64>().map_err(|err| {
-            RecipeError::Internal(format!("sprint {} kept in the memo: {err}", sprint.id))
-        })?;
         let issues = self
             .jira
             .client()?
-            .sprint_issues(id)
+            .sprint_issues(sprint.id)
             .await
             .map_err(|err| jira::service(&err))?;
         if issues.is_empty() {
-            return Ok(nothing(&format!("{} has no issue", sprint.name)));
+            return Ok(reject(
+                SPRINT,
+                format!("{} has no issue; choose another sprint", sprint.name),
+            ));
         }
         let options = issues
             .iter()
@@ -143,7 +166,10 @@ impl JiraTicketImport {
                 label: format!("{}: {}", issue.key, issue.summary),
             })
             .collect();
-        let kept: Vec<KeptIssue> = issues.into_iter().map(KeptIssue::from).collect();
+        let kept = KeptIssues {
+            sprint: sprint.id,
+            issues: issues.into_iter().map(KeptIssue::from).collect(),
+        };
         let text = format!("Issues of {} to read", sprint.name);
         ask(ISSUE, text, options, true, &kept)
     }
@@ -155,17 +181,22 @@ impl JiraTicketImport {
         memo: Option<&Memo>,
     ) -> Result<Result<KeptSprint, String>, RecipeError> {
         let sprints: Vec<KeptSprint> = kept(memo)?;
-        let offered: Vec<String> = sprints.iter().map(|s| s.id.clone()).collect();
-        let chosen = answer
-            .single()
-            .and_then(|chosen| sprints.into_iter().find(|sprint| sprint.id == chosen));
-        Ok(chosen.ok_or_else(|| {
+        let offered: Vec<String> = sprints.iter().map(|s| s.id.to_string()).collect();
+        let refused = |given: &str| {
             format!(
-                "choose one sprint of board {} by its number: {}",
+                "{given} is not a sprint of board {}; choose one by its number: {}",
                 self.board,
                 offered.join(", ")
             )
-        }))
+        };
+        let given = match chosen(answer)? {
+            [one] => one,
+            several => return Ok(Err(format!("choose one sprint, not {}", several.len()))),
+        };
+        let chosen = sprints
+            .into_iter()
+            .find(|sprint| sprint.id.to_string() == *given);
+        Ok(chosen.ok_or_else(|| refused(&quoted(given))))
     }
 }
 
@@ -203,6 +234,9 @@ impl Recipe for JiraTicketImport {
     async fn next(&self, history: &History) -> Result<Next, RecipeError> {
         let sprint_id = QuestionId::from(SPRINT);
         let Some(answer) = history.answer(&sprint_id) else {
+            if warned_no_sprint(history) {
+                return Ok(Step::Done(Summary::default()).into());
+            }
             return self.ask_sprint().await;
         };
         let sprint = match self.chosen_sprint(answer, history.memo(&sprint_id))? {
@@ -213,46 +247,70 @@ impl Recipe for JiraTicketImport {
         let Some(answer) = history.answer(&issue_id) else {
             return self.ask_issues(&sprint).await;
         };
-        let issues: Vec<KeptIssue> = kept(history.memo(&issue_id))?;
-        let chosen = match chosen_issues(answer, &issues, &sprint) {
+        let kept: KeptIssues = kept(history.memo(&issue_id))?;
+        // Issues listed for another sprint, had the sprint been chosen again.
+        if kept.sprint != sprint.id {
+            return self.ask_issues(&sprint).await;
+        }
+        let chosen = match chosen_issues(chosen(answer)?, &kept.issues, &sprint) {
             Ok(chosen) => chosen,
             Err(reason) => return Ok(reject(ISSUE, reason)),
         };
-        let (candidates, mut refused) = self.jira.candidates(&chosen);
-        let (proposals, invalid) = Proposals::from_candidates(candidates);
-        refused.extend(invalid);
-        let outcomes = import(&self.context, proposals).await?;
-        Ok(Step::Done(summary(&outcomes, &refused)).into())
+        Ok(self.jira.import(&self.context, &chosen).await?.into())
     }
 }
 
-/// The issues answered, each one of those offered; or why the Answer is refused.
+/// Whether the last Step warned that the board has no sprint.
+fn warned_no_sprint(history: &History) -> bool {
+    history.entries().last().is_some_and(|entry| {
+        matches!(entry.event, Event::Warned(_))
+            && entry.memo.as_ref().is_some_and(|memo| memo.0 == NO_SPRINT)
+    })
+}
+
+/// The option identifiers of an Answer to a choice Question.
+fn chosen(answer: &Answer) -> Result<&[String], RecipeError> {
+    answer.chosen().ok_or_else(|| {
+        RecipeError::Internal(format!("the core gave {answer:?} to a choice Question"))
+    })
+}
+
+/// The issues answered, each one of those offered and each once, in the order given; or
+/// why the Answer is refused.
 fn chosen_issues(
-    answer: &Answer,
+    given: &[String],
     issues: &[KeptIssue],
     sprint: &KeptSprint,
 ) -> Result<Vec<Issue>, String> {
-    if answer.values().is_empty() {
+    if given.is_empty() {
         return Err("choose at least one issue".to_owned());
     }
-    answer
-        .values()
-        .iter()
-        .map(|key| {
-            issues
-                .iter()
-                .find(|issue| issue.key == *key)
-                .map(Issue::from)
-                .ok_or_else(|| {
-                    let offered: Vec<&str> = issues.iter().map(|i| i.key.as_str()).collect();
-                    format!(
-                        "{key} is not an issue of {}; choose among: {}",
-                        sprint.name,
-                        offered.join(", ")
-                    )
-                })
-        })
-        .collect()
+    let mut chosen: Vec<Issue> = Vec::new();
+    for given in given {
+        if chosen.iter().any(|issue| issue.key == *given) {
+            continue;
+        }
+        let Some(issue) = issues.iter().find(|issue| issue.key == *given) else {
+            let offered: Vec<&str> = issues.iter().map(|i| i.key.as_str()).collect();
+            return Err(format!(
+                "{} is not an issue of {}; choose among: {}",
+                quoted(given),
+                sprint.name,
+                offered.join(", ")
+            ));
+        };
+        chosen.push(issue.into());
+    }
+    Ok(chosen)
+}
+
+/// A value as given, escaped, and named when blank.
+fn quoted(given: &str) -> String {
+    if given.trim().is_empty() {
+        "an empty value".to_owned()
+    } else {
+        given.escape_debug().to_string()
+    }
 }
 
 /// `Sprint 41 (active)`.
@@ -286,15 +344,6 @@ fn ask<T: Serialize>(
         step: Step::Ask(question),
         memo: Some(keep(memo)?),
     })
-}
-
-/// The run ends with nothing to choose from.
-fn nothing(why: &str) -> Next {
-    Step::Done(Summary(vec![
-        format!("{why}: nothing to import"),
-        "0 created, 0 skipped".to_owned(),
-    ]))
-    .into()
 }
 
 fn reject(question: &str, reason: String) -> Next {

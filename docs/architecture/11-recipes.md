@@ -1,6 +1,6 @@
 # 11 — Recipes
 
-> A Recipe is a sequence of Steps that the core runs to reach a result: import Rules, export them, change them. It guides a person through the choices that cannot be written in advance, such as which Jira issue of the current sprint to import. Every import is a Recipe from V1.
+> A Recipe is a sequence of Steps that the core runs to reach a result: import Rules, export them, change them. It guides a person through the choices that cannot be written in advance, such as which Jira issue of a sprint to import. Every import is a Recipe from V1.
 > Crates: `rulelink-adapter-sdk` (module `recipe`: the contract), `rulelink-app` (runs Recipes), `rulelink-cli` (asks Questions in the terminal), `external-services` (clients of outside services, module `jira_api` first), `rulelink-recipes` (the built-in Recipes).
 > See also: [ADR-0008](../adr/0008-recipes-are-step-sequences-driven-by-the-core.md), [02 Sources](02-sources-of-truth.md), [05 Import](05-import.md), [09 Configuration](09-project-configuration.md).
 
@@ -139,7 +139,7 @@ A Recipe reads outside services with its own code. The `external-services` crate
 | -------------------------------- | ---------------------------------------------------------- | ------------------------------------ |
 | `file-import`                    | Imports a Proposals file (replaces `rulelink import file`) | `path` (text)                        |
 | `jira-import`                    | Imports the Rules of the issues a JQL query returns        | `jql` (text)                         |
-| `jira-ticket-import`             | Imports the Rules of issues chosen in the current sprint   | `sprint` (choice), `issue` (several) |
+| `jira-ticket-import`             | Imports the Rules of issues chosen in a sprint of a board  | `sprint` (choice), `issue` (several) |
 | `csv-import`                     | Imports the rows of a CSV file                             | `path` (text)                        |
 | `github-import`, `gitlab-import` | Imports the Rules of chosen issues                         | to be designed                       |
 
@@ -196,7 +196,7 @@ sequenceDiagram
     RUN->>CLI: ask(issue)
     Dev-->>CLI: FAC-1402
     RUN->>R: next([sprint = 42, issue = FAC-1402])
-    R->>J: read FAC-1402
+    Note over R: the memo of issue already holds FAC-1402 and its text
     R->>R: extract and reconcile (05)
     R->>SRC: write proposed Rules
     R-->>RUN: Done(2 created, 1 skipped)
@@ -208,6 +208,7 @@ sequenceDiagram
 - A Recipe given a recorded history returns the expected Step, with no outside call when the memo holds the data.
 - `--answer` given for every Question runs a Recipe with no prompt.
 - An unknown `--answer` identifier prints a warning and the run goes on.
+- An Answer the Recipe refuses stops the run (exit 2) when given with `--answer`; typed in the terminal, it is asked again with the memo it was first asked with, so nothing is read twice.
 - `file-import` creates the same Rules from a Proposals file as `import file` did.
 
 ## 8. Open points
