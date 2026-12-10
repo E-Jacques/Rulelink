@@ -59,13 +59,11 @@ pub async fn exec(
 ) -> Result<Summary, Error> {
     let entry = find(id)?;
     let mut preset = PresetAnswers::parse(answers, asker)?;
-    let result = prepared(project, entry, &mut preset).await;
-    let result = match result {
-        Ok(recipe) => runner::run(recipe.as_ref(), &mut preset, project.cancel()).await,
-        Err(err) => Err(err),
-    };
+    let recipe = prepared(project, entry, &mut preset).await?;
+    let summary = runner::run(recipe.as_ref(), &mut preset, project.cancel()).await?;
+    // Only a run that reached its end has asked every Question it was going to ask.
     warn_unused(&mut preset, entry.id)?;
-    result
+    Ok(summary)
 }
 
 fn find(id: &str) -> Result<&'static RecipeEntry, Error> {

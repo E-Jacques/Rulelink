@@ -63,22 +63,26 @@ impl Recipe for FileImport {
         let Some(answer) = history.answer(&id) else {
             return Ok(Step::Ask(Self::path_question()).into());
         };
-        let Some(path) = answer.single() else {
-            let reason = format!("give one value, not {}", answer.values().len());
-            return Ok(Step::Reject {
-                question: id,
+        let reject = |reason: String| {
+            Ok(Step::Reject {
+                question: QuestionId::from(PATH),
                 reason,
             }
-            .into());
+            .into())
         };
-        let proposals = rulelink_import::read_file(&self.context.project_root, Path::new(path))
-            .map_err(|err| {
-                if err.kind.is_input() {
-                    RecipeError::Input(Box::new(err))
-                } else {
-                    RecipeError::Internal(err.to_string())
-                }
-            })?;
+        let path = match answer.single() {
+            Some(path) if !path.trim().is_empty() => path,
+            Some(_) => return reject("give the path of a proposals file".to_owned()),
+            None => return reject(format!("give one value, not {}", answer.values().len())),
+        };
+        // A file the person named but that cannot be imported is refused, so that a typed
+        // path is asked again; a disk failure is not theirs.
+        let proposals =
+            match rulelink_import::read_file(&self.context.project_root, Path::new(path)) {
+                Ok(proposals) => proposals,
+                Err(err) if err.kind.is_input() => return reject(err.to_string()),
+                Err(err) => return Err(RecipeError::Internal(err.to_string())),
+            };
         let outcomes = import(&self.context, proposals).await?;
         Ok(Step::Done(summary(&outcomes)).into())
     }
@@ -162,12 +166,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn several_paths_are_refused() {
+    async fn several_blank_or_unimportable_paths_are_refused_so_they_can_be_asked_again() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let next = recipe(dir.path()).await.next(&answered(&["a", "b"])).await;
-        assert!(
-            matches!(&next, Ok(Next { step: Step::Reject { question, .. }, .. }) if question.as_str() == PATH),
-            "{next:?}"
-        );
+        let recipe = recipe(dir.path()).await;
+        for (values, reason) in [
+            (&["a", "b"][..], "give one value, not 2"),
+            (&[" "][..], "give the path of a proposals file"),
+            (
+                &["missing.json"][..],
+                "missing.json was not imported, nothing was changed: the file was not found",
+            ),
+        ] {
+            let next = recipe.next(&answered(values)).await;
+            assert!(
+                matches!(
+                    &next,
+                    Ok(Next { step: Step::Reject { question, reason: given }, .. })
+                        if question.as_str() == PATH && given == reason
+                ),
+                "{next:?}"
+            );
+        }
     }
 }

@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use rulelink_adapter_sdk::{
-    CancellationToken, Entry, Event, History, Next, Question, QuestionId, Recipe, Step, Summary,
+    CancellationToken, Entry, Event, History, Memo, Next, Question, QuestionId, Recipe, Step,
+    Summary,
 };
 
 use super::asker::{Asker, Reply};
@@ -78,9 +79,9 @@ impl Run {
         asker: &mut dyn Asker,
         id: QuestionId,
         reason: String,
-        memo: Option<rulelink_adapter_sdk::Memo>,
+        memo: Option<Memo>,
     ) -> Result<(), Error> {
-        let Some(question) = self.last_question(&id) else {
+        let Some((question, asked_memo)) = self.last_question(&id) else {
             return Err(Error::Internal(format!(
                 "a Recipe refused an Answer to {id}, which it never asked"
             )));
@@ -100,18 +101,26 @@ impl Run {
             },
             memo,
         });
+        // The Question asked again keeps the memo it was first asked with, such as the
+        // options the Recipe listed, so the Recipe never fetches them twice.
         let event = self.ask(asker, question).await?;
-        self.history.push(Entry { event, memo: None });
+        self.history.push(Entry {
+            event,
+            memo: asked_memo,
+        });
         Ok(())
     }
 
-    fn last_question(&self, id: &QuestionId) -> Option<Question> {
+    /// The last time `id` was asked, with the memo kept then.
+    fn last_question(&self, id: &QuestionId) -> Option<(Question, Option<Memo>)> {
         self.history
             .entries()
             .iter()
             .rev()
             .find_map(|entry| match &entry.event {
-                Event::Asked { question, .. } if question.id == *id => Some(question.clone()),
+                Event::Asked { question, .. } if question.id == *id => {
+                    Some((question.clone(), entry.memo.clone()))
+                }
                 _ => None,
             })
     }
@@ -165,7 +174,7 @@ mod tests {
                 }
                 .into());
             }
-            let memo = history.entries().first().and_then(|e| e.memo.clone());
+            let memo = history.memo(&QuestionId::from("name")).cloned();
             let line = format!("{} {:?}", answer.values().join(","), memo.map(|m| m.0));
             Ok(Step::Done(Summary(vec![line])).into())
         }

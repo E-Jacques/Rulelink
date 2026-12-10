@@ -49,10 +49,18 @@ impl Asker for TerminalAsker<'_, '_> {
     async fn ask(&mut self, question: &Question) -> Result<Reply, Error> {
         loop {
             self.show(question)?;
-            let Some(line) = read_line().await? else {
-                // Leave the person's terminal on a new line.
-                self.out.prompt_line("")?;
-                return Ok(Reply::Cancelled);
+            let line = match read_line().await? {
+                Typed::Line(line) => line,
+                Typed::TooLong => {
+                    self.out
+                        .notice("the line is longer than 64 KiB: type a shorter Answer")?;
+                    continue;
+                }
+                Typed::Nothing => {
+                    // Leave the person's terminal on a new line.
+                    self.out.prompt_line("")?;
+                    return Ok(Reply::Cancelled);
+                }
             };
             match parse(&question.kind, &line) {
                 Ok(answer) => {
@@ -66,31 +74,64 @@ impl Asker for TerminalAsker<'_, '_> {
         }
     }
 
+    /// A message may hold several lines, such as every invalid proposal of a file: each is
+    /// shown on its own line.
     fn warn(&mut self, message: &str) -> Result<(), Error> {
-        self.out.notice(message)
+        message.lines().try_for_each(|line| self.out.notice(line))
     }
 }
 
-/// One line of the standard input without its line break, or `None` at the end of input or
-/// on Ctrl-C. The line is read on its own thread so that Ctrl-C is heard meanwhile; the
-/// process ends soon after, so the thread is not joined.
-async fn read_line() -> Result<Option<String>, Error> {
+/// What the person typed.
+enum Typed {
+    /// One line, without its line break.
+    Line(String),
+    /// A line longer than [`MAX_LINE_BYTES`], read to its end and dropped.
+    TooLong,
+    /// End of input, or Ctrl-C.
+    Nothing,
+}
+
+/// One line of the standard input. It is read on its own thread so that Ctrl-C is heard
+/// meanwhile; the process ends soon after, so the thread is not joined.
+async fn read_line() -> Result<Typed, Error> {
     let (send, receive) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = std::io::stdin()
-            .lock()
-            .take(MAX_LINE_BYTES)
-            .read_until(b'\n', &mut bytes);
-        let _ = send.send(read.map(|count| (count > 0).then_some(bytes)));
+        let _ = send.send(read_bounded(&mut std::io::stdin().lock()));
     });
     tokio::select! {
         read = receive => match read {
-            Ok(Ok(Some(bytes))) => Ok(Some(text(&bytes))),
-            Ok(Ok(None)) | Err(_) => Ok(None),
+            Ok(Ok(typed)) => Ok(typed),
+            Err(_) => Ok(Typed::Nothing),
             Ok(Err(err)) => Err(Error::Internal(format!("cannot read the terminal: {err}"))),
         },
-        _ = tokio::signal::ctrl_c() => Ok(None),
+        _ = tokio::signal::ctrl_c() => Ok(Typed::Nothing),
+    }
+}
+
+/// One line of `input`, at most [`MAX_LINE_BYTES`] long. The rest of a longer line is read
+/// and dropped, so it is not taken for the next Answer.
+fn read_bounded(input: &mut impl BufRead) -> std::io::Result<Typed> {
+    let mut bytes = Vec::new();
+    let count = input
+        .by_ref()
+        .take(MAX_LINE_BYTES)
+        .read_until(b'\n', &mut bytes)?;
+    if count == 0 {
+        return Ok(Typed::Nothing);
+    }
+    if bytes.ends_with(b"\n") || u64::try_from(count).is_ok_and(|n| n < MAX_LINE_BYTES) {
+        return Ok(Typed::Line(text(&bytes)));
+    }
+    let mut rest = Vec::new();
+    loop {
+        rest.clear();
+        let read = input
+            .by_ref()
+            .take(MAX_LINE_BYTES)
+            .read_until(b'\n', &mut rest)?;
+        if read == 0 || rest.ends_with(b"\n") {
+            return Ok(Typed::TooLong);
+        }
     }
 }
 
@@ -186,6 +227,15 @@ mod tests {
             parse(&QuestionKind::YesNo, "Y"),
             Ok(Answer(vec!["yes".to_owned()]))
         );
+    }
+
+    #[test]
+    fn the_rest_of_an_over_long_line_is_not_the_next_answer() {
+        let long = "x".repeat(usize::try_from(MAX_LINE_BYTES).unwrap_or(0) * 2);
+        let mut input = std::io::Cursor::new(format!("{long}\nnext\n"));
+        assert!(matches!(read_bounded(&mut input), Ok(Typed::TooLong)));
+        assert!(matches!(read_bounded(&mut input), Ok(Typed::Line(l)) if l == "next"));
+        assert!(matches!(read_bounded(&mut input), Ok(Typed::Nothing)));
     }
 
     #[test]
