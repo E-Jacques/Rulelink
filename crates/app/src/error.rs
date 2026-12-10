@@ -1,7 +1,6 @@
 //! The one error of the application layer. This module says which category, and so which
 //! exit code, each library error belongs to. A use case classifies a failure
-//! itself only where its context changes the meaning (`init`) or the failure is its own I/O
-//! (`import file`).
+//! itself only where its context changes the meaning (`init`).
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +17,7 @@ use rulelink_model::{
 
 /// Application-level failure. The variant is the category; `Input`, `Config` and `Source`
 /// keep the typed cause. Read the cause by matching the variants: for these three the message
-/// already holds it, so `source()` does not repeat it. `Import` still returns its cause there.
+/// already holds it, so `source()` does not repeat it.
 ///
 /// ```
 /// use rulelink_app::{Error, InputError, RuleId};
@@ -36,9 +35,6 @@ pub enum Error {
     /// Invalid input: a value the user supplied is refused.
     #[error("invalid input: {0}")]
     Input(InputError),
-    /// The proposals file named for `import file` is refused.
-    #[error("invalid input: {0}")]
-    Import(crate::import::ImportError),
     /// Invalid configuration.
     #[error("configuration error: {0}")]
     Config(ConfigError),
@@ -61,20 +57,11 @@ impl Error {
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Input(_) | Self::Import(_) | Self::Config(_) => 2,
+            Self::Input(_) | Self::Config(_) => 2,
             Self::Source(_) => 3,
             Self::Remote(_) => 4,
             Self::Internal(_) => 10,
             Self::Interrupted(_) => 130,
-        }
-    }
-
-    /// A refused proposals file; a failure to read it that is not the user's is internal.
-    pub(crate) fn import(err: crate::import::ImportError) -> Self {
-        if err.kind.is_input() {
-            Self::Import(err)
-        } else {
-            Self::Internal(err.to_string())
         }
     }
 
