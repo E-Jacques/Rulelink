@@ -20,10 +20,11 @@ url = "https://acme.atlassian.net"
 
 The settings of each Recipe are on its page:
 
-| Recipe                                     | Settings                    |
-| ------------------------------------------ | --------------------------- |
-| [`file-import`](../recipes/file-import.md) | none                        |
-| [`jira-import`](../recipes/jira-import.md) | `url`, `edition`, `pattern` |
+| Recipe                                                   | Settings                             |
+| -------------------------------------------------------- | ------------------------------------ |
+| [`file-import`](../recipes/file-import.md)               | none                                 |
+| [`jira-import`](../recipes/jira-import.md)               | `url`, `edition`, `pattern`          |
+| [`jira-ticket-import`](../recipes/jira-ticket-import.md) | `url`, `board`, `edition`, `pattern` |
 
 ## Related
 
