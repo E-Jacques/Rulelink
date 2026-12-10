@@ -55,6 +55,7 @@ impl SprintState {
 struct SprintPage {
     #[serde(default)]
     values: Vec<RawSprint>,
+    /// Missing on some servers: the end is then the first empty page.
     #[serde(default)]
     is_last: bool,
 }
@@ -66,16 +67,37 @@ struct RawSprint {
     state: String,
 }
 
+/// Active, future, closed (most recent first: Jira lists them oldest first), unknown.
+fn ordered(sprints: Vec<Sprint>) -> Vec<Sprint> {
+    let mut ranked: Vec<(u8, usize, Sprint)> = sprints
+        .into_iter()
+        .enumerate()
+        .map(|(index, sprint)| {
+            let order = if sprint.state == SprintState::Closed {
+                usize::MAX - index
+            } else {
+                index
+            };
+            (sprint.state.rank(), order, sprint)
+        })
+        .collect();
+    ranked.sort_by_key(|(rank, order, _)| (*rank, *order));
+    ranked.into_iter().map(|(_, _, sprint)| sprint).collect()
+}
+
 impl JiraClient {
-    /// Every sprint of the board `board`, active first, then future, then closed, each group
-    /// in Jira's order.
+    /// Every sprint of the board `board`: active, then future in Jira's order, then closed
+    /// with the most recent first, then any state this version does not know.
     ///
     /// # Errors
-    /// [`JiraError::Rejected`] with status `404` for a board that does not exist or that the
-    /// credentials cannot see; any failure to reach or read Jira.
+    /// [`JiraError::Rejected`] with Jira's message: status `404` for a board that does not
+    /// exist or that the credentials cannot see, `400` for a board without sprints (Kanban),
+    /// `403` without permission on it. [`JiraError::InvalidResponse`] if a page repeats
+    /// sprints already read. Any failure to reach or read Jira.
     pub async fn sprints(&self, board: u64) -> Result<Vec<Sprint>, JiraError> {
         let url = self.agile(&format!("board/{board}/sprint"));
         let mut sprints = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         loop {
             let start = sprints.len().to_string();
             let request = self.http.get(&url).query(&[
@@ -83,16 +105,24 @@ impl JiraClient {
                 ("maxResults", &self.page_size.to_string()),
             ]);
             let page: SprintPage = self.http.json(request, &self.auth, &url).await?;
-            // An empty page that is not the last would loop for ever.
-            let done = page.is_last || page.values.is_empty();
+            if page.values.is_empty() {
+                return Ok(ordered(sprints));
+            }
+            // A server that ignores `startAt` would send the same page for ever.
+            if page.values.iter().all(|raw| !seen.insert(raw.id)) {
+                return Err(JiraError::InvalidResponse {
+                    url,
+                    cause: format!("the page at {start} repeats sprints already read"),
+                });
+            }
+            let last = page.is_last;
             sprints.extend(page.values.into_iter().map(|raw| Sprint {
                 id: raw.id,
                 name: raw.name,
                 state: SprintState::parse(&raw.state),
             }));
-            if done {
-                sprints.sort_by_key(|sprint| sprint.state.rank());
-                return Ok(sprints);
+            if last {
+                return Ok(ordered(sprints));
             }
         }
     }
@@ -100,8 +130,9 @@ impl JiraClient {
     /// Every issue of the sprint `sprint`, with its description as plain text.
     ///
     /// # Errors
-    /// [`JiraError::Rejected`] with status `404` for an unknown sprint; any failure to reach
-    /// or read Jira.
+    /// [`JiraError::Rejected`] with Jira's message and status `404` for an unknown sprint;
+    /// [`JiraError::InvalidResponse`] if a page repeats issues already read; any failure to
+    /// reach or read Jira.
     pub async fn sprint_issues(&self, sprint: u64) -> Result<Vec<Issue>, JiraError> {
         let url = self.agile(&format!("sprint/{sprint}/issue"));
         let raw = self.issues_by_offset(&url, &[]).await?;

@@ -39,42 +39,47 @@ async fn page(server: &MockServer, route: &str, start: &str, body: Value) {
         .await;
 }
 
-/// Board 12 has a closed sprint, a future one and the active one, over two pages.
+/// Board 12 has two closed sprints, a future one, the active one and one in a state this
+/// version does not know, over three pages; the last has no `isLast`, so an empty page ends.
 async fn board(server: &MockServer) {
     let route = "/rest/agile/1.0/board/12/sprint";
-    page(
-        server,
-        route,
-        "0",
-        json!({"maxResults": 2, "startAt": 0, "isLast": false, "values": [
-            {"id": 40, "name": "Sprint 40", "state": "closed"},
-            {"id": 42, "name": "Sprint 42", "state": "future"}
-        ]}),
-    )
-    .await;
-    page(
-        server,
-        route,
-        "2",
-        json!({"maxResults": 2, "startAt": 2, "isLast": true, "values": [
-            {"id": 41, "name": "Sprint 41", "state": "active"}
-        ]}),
-    )
-    .await;
+    let sprint =
+        |id: u64, state: &str| json!({"id": id, "name": format!("Sprint {id}"), "state": state});
+    let pages = [
+        (
+            "0",
+            json!({"isLast": false, "values": [sprint(39, "closed"), sprint(40, "closed")]}),
+        ),
+        (
+            "2",
+            json!({"isLast": false, "values": [sprint(42, "future"), sprint(43, "archived")]}),
+        ),
+        ("4", json!({"values": [sprint(41, "active")]})),
+        ("5", json!({"values": []})),
+    ];
+    for (start, body) in pages {
+        page(server, route, start, body).await;
+    }
 }
 
-/// Sprint 41 holds three issues, over two pages.
-async fn sprint(server: &MockServer, description: &Value) {
+/// Sprint 41 holds three issues, over two pages, with or without `total`.
+async fn sprint(server: &MockServer, description: &Value, total: bool) {
     let route = "/rest/agile/1.0/sprint/41/issue";
     let issue = |key: &str| json!({"key": key, "fields": {"summary": format!("Summary of {key}"), "description": description}});
-    page(server, route, "0", json!({"startAt": 0, "maxResults": 2, "total": 3, "issues": [issue("FAC-1"), issue("FAC-2")]})).await;
-    page(
-        server,
-        route,
-        "2",
-        json!({"startAt": 2, "maxResults": 2, "total": 3, "issues": [issue("FAC-3")]}),
-    )
-    .await;
+    let mut pages = vec![
+        ("0", json!({"issues": [issue("FAC-1"), issue("FAC-2")]})),
+        ("2", json!({"issues": [issue("FAC-3")]})),
+        ("3", json!({"issues": []})),
+    ];
+    if total {
+        for (_, body) in &mut pages {
+            body["total"] = json!(3);
+        }
+        pages.pop();
+    }
+    for (start, body) in pages {
+        page(server, route, start, body).await;
+    }
 }
 
 fn sprint_of(id: u64, state: SprintState) -> Sprint {
@@ -85,8 +90,19 @@ fn sprint_of(id: u64, state: SprintState) -> Sprint {
     }
 }
 
+async fn rejected(server: &MockServer, route: &str, status: u16, message: &str) {
+    Mock::given(method("GET"))
+        .and(path(route.to_owned()))
+        .respond_with(
+            ResponseTemplate::new(status)
+                .set_body_json(json!({"errorMessages": [message], "errors": {}})),
+        )
+        .mount(server)
+        .await;
+}
+
 #[tokio::test]
-async fn sprints_are_read_page_by_page_active_first() {
+async fn sprints_are_read_page_by_page_active_first_and_recent_closed_first() {
     for edition in [EditionChoice::Cloud, EditionChoice::DataCenter] {
         let server = MockServer::start().await;
         board(&server).await;
@@ -98,6 +114,8 @@ async fn sprints_are_read_page_by_page_active_first() {
                 sprint_of(41, SprintState::Active),
                 sprint_of(42, SprintState::Future),
                 sprint_of(40, SprintState::Closed),
+                sprint_of(39, SprintState::Closed),
+                sprint_of(43, SprintState::Other("archived".to_owned())),
             ]
         );
     }
@@ -105,13 +123,16 @@ async fn sprints_are_read_page_by_page_active_first() {
 
 #[tokio::test]
 async fn the_issues_of_a_sprint_are_read_page_by_page_with_their_text() {
-    let cloud_text = json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "RULE BR-1 : Capped"}]}]});
-    for (edition, description) in [
-        (EditionChoice::Cloud, cloud_text),
-        (EditionChoice::DataCenter, json!("h2. RULE BR-1 : Capped")),
-    ] {
+    let document = json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "RULE BR-1 : Capped"}]}]});
+    let markup = json!("h2. RULE BR-1 : Capped");
+    let cases = [
+        (EditionChoice::Cloud, markup.clone(), true),
+        (EditionChoice::Cloud, document, false),
+        (EditionChoice::DataCenter, markup, true),
+    ];
+    for (edition, description, total) in cases {
         let server = MockServer::start().await;
-        sprint(&server, &description).await;
+        sprint(&server, &description, total).await;
         let jira = connected(&server, edition).await;
         let issues = jira
             .sprint_issues(41)
@@ -125,21 +146,73 @@ async fn the_issues_of_a_sprint_are_read_page_by_page_with_their_text() {
     }
 }
 
+/// A board or sprint Jira refuses: edition, route, status, message.
+const REFUSED: &[(EditionChoice, &str, u16, &str)] = &[
+    (
+        EditionChoice::Cloud,
+        "/rest/agile/1.0/board/99/sprint",
+        404,
+        "Board does not exist or you do not have permission to see it.",
+    ),
+    (
+        EditionChoice::DataCenter,
+        "/rest/agile/1.0/board/99/sprint",
+        404,
+        "Board does not exist or you do not have permission to see it.",
+    ),
+    (
+        EditionChoice::DataCenter,
+        "/rest/agile/1.0/board/99/sprint",
+        400,
+        "The board does not support sprints",
+    ),
+    (
+        EditionChoice::Cloud,
+        "/rest/agile/1.0/board/99/sprint",
+        403,
+        "You do not have permission to view this board.",
+    ),
+    (
+        EditionChoice::Cloud,
+        "/rest/agile/1.0/sprint/99/issue",
+        404,
+        "Sprint with id 99 does not exist.",
+    ),
+];
+
 #[tokio::test]
-async fn an_unknown_board_is_rejected_with_jira_s_message() {
+async fn a_refused_board_or_sprint_is_rejected_with_jira_s_message() {
+    for &(edition, route, status, message) in REFUSED {
+        let server = MockServer::start().await;
+        rejected(&server, route, status, message).await;
+        let jira = connected(&server, edition).await;
+        let err = if route.contains("board") {
+            jira.sprints(99).await.err()
+        } else {
+            jira.sprint_issues(99).await.err()
+        };
+        assert!(
+            matches!(&err, Some(JiraError::Rejected { status: s, messages, .. })
+                if *s == status && messages[0] == message),
+            "{route} {status}: {err:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_ignores_start_at_does_not_loop_for_ever() {
     let server = MockServer::start().await;
+    let same =
+        json!({"isLast": false, "values": [{"id": 1, "name": "Sprint 1", "state": "active"}]});
     Mock::given(method("GET"))
-        .and(path("/rest/agile/1.0/board/99/sprint"))
-        .respond_with(ResponseTemplate::new(404).set_body_json(
-            json!({"errorMessages": ["Board does not exist or you do not have permission to see it."], "errors": {}}),
-        ))
+        .and(path("/rest/agile/1.0/board/12/sprint"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(same))
         .mount(&server)
         .await;
-    let jira = connected(&server, EditionChoice::DataCenter).await;
-    let err = jira.sprints(99).await.err();
+    let jira = connected(&server, EditionChoice::Cloud).await;
+    let err = jira.sprints(12).await.err();
     assert!(
-        matches!(&err, Some(JiraError::Rejected { status: 404, messages, .. })
-            if messages[0].starts_with("Board does not exist")),
+        matches!(err, Some(JiraError::InvalidResponse { .. })),
         "{err:?}"
     );
 }

@@ -20,9 +20,9 @@ The `startAt`/`total` loop of the Data Center search becomes `issues_by_offset`,
 
 ## Dependent tickets
 
-| ticket | reuses | missing here |
-| --- | --- | --- |
-| #98 `jira-ticket-import` | `sprints`, `sprint_issues` (with descriptions, so the memo can hold them) | — |
+| ticket                   | reuses                                                                    | missing here |
+| ------------------------ | ------------------------------------------------------------------------- | ------------ |
+| #98 `jira-ticket-import` | `sprints`, `sprint_issues` (with descriptions, so the memo can hold them) | —            |
 
 ## input-boundaries
 

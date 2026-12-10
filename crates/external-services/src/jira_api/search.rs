@@ -38,7 +38,9 @@ struct CloudPage {
 struct DataCenterPage {
     #[serde(default)]
     issues: Vec<RawIssue>,
-    total: u64,
+    // Some Cloud endpoints leave it out.
+    #[serde(default)]
+    total: Option<u64>,
 }
 
 impl JiraClient {
@@ -86,7 +88,7 @@ impl JiraClient {
             .await
     }
 
-    /// Every issue of an endpoint paged by `startAt` and `total` (Data Center search, issues
+    /// Every issue of an endpoint paged by `startAt` (Data Center search, issues
     /// of a sprint), with `query` added to each request.
     pub(super) async fn issues_by_offset(
         &self,
@@ -94,6 +96,7 @@ impl JiraClient {
         query: &[(&str, &str)],
     ) -> Result<Vec<RawIssue>, JiraError> {
         let mut issues: Vec<RawIssue> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         loop {
             let start = issues.len().to_string();
             let request = self.http.get(url).query(query).query(&[
@@ -102,10 +105,24 @@ impl JiraClient {
                 ("fields", &FIELDS.join(",")),
             ]);
             let page: DataCenterPage = self.http.json(request, &self.auth, url).await?;
-            let empty = page.issues.is_empty();
+            if page.issues.is_empty() {
+                return Ok(issues);
+            }
+            // A server that ignores `startAt` would send the same page for ever.
+            if page
+                .issues
+                .iter()
+                .all(|issue| !seen.insert(issue.key.clone()))
+            {
+                return Err(JiraError::InvalidResponse {
+                    url: url.to_owned(),
+                    cause: format!("the page at {start} repeats issues already read"),
+                });
+            }
             issues.extend(page.issues);
             let read = u64::try_from(issues.len()).unwrap_or(u64::MAX);
-            if empty || read >= page.total {
+            // Without `total`, the end is the first empty page.
+            if page.total.is_some_and(|total| read >= total) {
                 return Ok(issues);
             }
         }
