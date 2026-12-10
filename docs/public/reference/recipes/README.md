@@ -8,3 +8,4 @@ description: Find the page of every Recipe built into Rulelink.
 One page per Recipe built into Rulelink. Run a Recipe with [`rulelink recipe exec`](../../cli/recipe-exec.md); [Recipes](../../concepts/recipes.md) explains Questions and Answers.
 
 - [`file-import`](file-import.md): imports a proposals file.
+- [`jira-import`](jira-import.md): imports the Rules written in the Jira issues a JQL query returns.
