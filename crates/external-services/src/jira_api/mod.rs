@@ -133,11 +133,7 @@ impl JiraClient {
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, JiraError> {
         let base = base_url(&config.url)?;
-        let http =
-            Http::new(config.timeout, config.retries).map_err(|reason| JiraError::InvalidUrl {
-                url: config.url.clone(),
-                reason,
-            })?;
+        let http = Http::new(config.timeout, config.retries)?;
         let edition = match config.edition {
             EditionChoice::Cloud => Edition::Cloud,
             EditionChoice::DataCenter => Edition::DataCenter,
@@ -175,12 +171,22 @@ impl JiraClient {
         format!("{}/rest/api/{version}/{path}", self.base)
     }
 
+    /// Asks who the credentials belong to. Here, and only here, a `403` also means the
+    /// credentials are refused.
     async fn check_credentials(&self) -> Result<(), JiraError> {
         let url = self.api("myself");
-        self.http
+        let checked = self
+            .http
             .json::<serde_json::Value>(self.http.get(&url), &self.auth, &url)
-            .await
-            .map(|_| ())
+            .await;
+        match checked {
+            Ok(_) => Ok(()),
+            Err(JiraError::Rejected { status: 403, .. }) => Err(JiraError::CredentialsRefused {
+                variable: self.auth.variable().unwrap_or_default().to_owned(),
+                status: 403,
+            }),
+            Err(err) => Err(err),
+        }
     }
 }
 
@@ -195,6 +201,9 @@ fn base_url(url: &str) -> Result<String, JiraError> {
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))
         .ok_or_else(|| invalid("it must start with https:// or http://"))?;
+    if rest.contains(['?', '#']) {
+        return Err(invalid("it must not hold a query or a fragment"));
+    }
     if rest.is_empty() || rest.contains(char::is_whitespace) {
         return Err(invalid("it names no host"));
     }
@@ -207,14 +216,37 @@ struct ServerInfo {
     deployment_type: Option<String>,
 }
 
-/// `Cloud` if the server says so; any other deployment type is Data Center or Server.
+/// What to do when the edition cannot be detected.
+const DETECTION_HINT: &str = "set the edition explicitly to skip detection";
+
+/// The edition the server names: `Cloud`, or `Server` and `DataCenter` for Data Center.
 async fn detect(http: &Http, base: &str) -> Result<Edition, JiraError> {
     let url = format!("{base}/rest/api/2/serverInfo");
-    let info: ServerInfo = http.json(http.get(&url), &Auth::Anonymous, &url).await?;
-    Ok(match info.deployment_type.as_deref() {
-        Some("Cloud") => Edition::Cloud,
-        _ => Edition::DataCenter,
-    })
+    let info: ServerInfo = match http.json(http.get(&url), &Auth::Anonymous, &url).await {
+        Ok(info) => info,
+        // Some sites refuse anonymous requests, even for the server information.
+        Err(JiraError::Rejected {
+            status,
+            url,
+            mut messages,
+        }) => {
+            messages.push(DETECTION_HINT.to_owned());
+            return Err(JiraError::Rejected {
+                status,
+                url,
+                messages,
+            });
+        }
+        Err(err) => return Err(err),
+    };
+    match info.deployment_type.as_deref() {
+        Some("Cloud") => Ok(Edition::Cloud),
+        Some("Server" | "DataCenter") => Ok(Edition::DataCenter),
+        other => Err(JiraError::InvalidResponse {
+            url,
+            cause: format!("unknown deploymentType {other:?}; {DETECTION_HINT}"),
+        }),
+    }
 }
 
 fn credentials(
@@ -253,7 +285,14 @@ mod tests {
             base_url(" https://acme.atlassian.net/ ").ok().as_deref(),
             Some("https://acme.atlassian.net")
         );
-        for bad in ["acme.atlassian.net", "https://", "ftp://x", "https://a b"] {
+        for bad in [
+            "acme.atlassian.net",
+            "https://",
+            "ftp://x",
+            "https://a b",
+            "https://x?a",
+            "https://x#a",
+        ] {
             assert!(base_url(bad).is_err(), "{bad}");
         }
     }

@@ -234,3 +234,68 @@ async fn an_invalid_query_gives_jira_s_message() {
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn a_server_error_that_outlasts_the_retries_is_reported_after_retries_plus_one_requests() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/api/2/myself"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let mut config = config(&server, EditionChoice::DataCenter);
+    config.retries = 1;
+    let failed = JiraClient::connect_with(config, env).await;
+    assert!(
+        matches!(failed, Err(JiraError::Rejected { status: 503, .. })),
+        "{failed:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_403_refuses_credentials_only_when_checking_them() {
+    let server = MockServer::start().await;
+    let forbidden = |route: &str| {
+        Mock::given(method("GET"))
+            .and(path(route.to_owned()))
+            .respond_with(ResponseTemplate::new(403))
+    };
+    forbidden("/rest/api/2/myself").mount(&server).await;
+    let refused = JiraClient::connect_with(config(&server, EditionChoice::DataCenter), env).await;
+    assert!(
+        matches!(
+            refused,
+            Err(JiraError::CredentialsRefused { status: 403, .. })
+        ),
+        "{refused:?}"
+    );
+
+    let server = MockServer::start().await;
+    answer(&server, "GET", "/rest/api/2/myself", json!({})).await;
+    forbidden("/rest/api/2/search").mount(&server).await;
+    let jira = JiraClient::connect_with(config(&server, EditionChoice::DataCenter), env)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let err = jira.search("project = FAC").await.err();
+    assert!(
+        matches!(err, Some(JiraError::Rejected { status: 403, .. })),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_page_token_sent_twice_stops_the_search() {
+    let server = MockServer::start().await;
+    answer(&server, "GET", "/rest/api/3/myself", json!({})).await;
+    let page = json!({"issues": [], "nextPageToken": "same"});
+    answer(&server, "POST", "/rest/api/3/search/jql", page).await;
+    let jira = JiraClient::connect_with(config(&server, EditionChoice::Cloud), env)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let err = jira.search("project = FAC").await.err();
+    assert!(
+        matches!(err, Some(JiraError::InvalidResponse { .. })),
+        "{err:?}"
+    );
+}

@@ -45,6 +45,12 @@ pub enum JiraError {
         /// The error messages Jira gave, if any.
         messages: Vec<String>,
     },
+    /// The HTTP client itself failed, before any request reached Jira.
+    #[error("the Jira client cannot work: {cause}")]
+    Client {
+        /// What failed.
+        cause: String,
+    },
     /// Jira answered something this client cannot read.
     #[error("Jira sent an unexpected answer to {url}: {cause}")]
     InvalidResponse {

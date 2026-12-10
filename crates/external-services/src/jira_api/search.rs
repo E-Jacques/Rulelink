@@ -38,7 +38,6 @@ struct CloudPage {
 struct DataCenterPage {
     #[serde(default)]
     issues: Vec<RawIssue>,
-    #[serde(default)]
     total: u64,
 }
 
@@ -104,10 +103,12 @@ impl JiraClient {
     }
 
     pub(super) fn issue(&self, raw: RawIssue) -> Issue {
-        let description = match (self.edition, &raw.fields.description) {
-            (Edition::Cloud, document) => adf::to_text(document),
-            (Edition::DataCenter, Value::String(markup)) => wiki::to_text(markup),
-            (Edition::DataCenter, _) => String::new(),
+        // The shape of the value decides, not the edition: some endpoints of Jira Cloud send
+        // wiki markup too.
+        let description = match &raw.fields.description {
+            Value::String(markup) => wiki::to_text(markup),
+            document @ Value::Object(_) => adf::to_text(document),
+            _ => String::new(),
         };
         Issue {
             url: self.issue_url(&raw.key),

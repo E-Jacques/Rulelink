@@ -10,14 +10,35 @@ const HEADINGS: &[&str] = &["h1. ", "h2. ", "h3. ", "h4. ", "h5. ", "h6. "];
 /// Macros that only frame text.
 const MACROS: &[&str] = &["code", "noformat", "quote", "panel", "color"];
 
+/// Macros whose content is kept verbatim: no marker inside them is removed.
+const VERBATIM: &[&str] = &["{code", "{noformat"];
+
 /// The plain text of wiki markup, with Windows line breaks read as line feeds.
 pub(crate) fn to_text(markup: &str) -> String {
-    markup
-        .lines()
-        .map(line)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut verbatim = false;
+    let mut lines = Vec::new();
+    for raw in markup.lines() {
+        // A line holding an opening or closing `{code}` switches the mode; its text is read
+        // as markup with the macro removed.
+        let toggles = VERBATIM
+            .iter()
+            .map(|open| raw.matches(open).count())
+            .sum::<usize>()
+            % 2
+            == 1;
+        let text = if verbatim && !toggles {
+            raw.trim().to_owned()
+        } else {
+            line(raw)
+        };
+        if toggles {
+            verbatim = !verbatim;
+        }
+        if !text.is_empty() {
+            lines.push(text);
+        }
+    }
+    lines.join("\n")
 }
 
 fn line(raw: &str) -> String {
@@ -88,10 +109,10 @@ mod tests {
 
     #[test]
     fn markers_are_removed_and_lines_kept() {
-        let markup = "h2. Rules\r\n* RULE BR-1 : *Discount* is capped\r\n{code:java}\r\nint x;\r\n{code}\r\n\r\n# second";
+        let markup = "h2. Rules\r\n* RULE BR-1 : *Discount* is capped\r\n{code:java}\r\n* x = *p;\r\n{code}\r\n\r\n# second";
         assert_eq!(
             to_text(markup),
-            "Rules\nRULE BR-1 : Discount is capped\nint x;\nsecond"
+            "Rules\nRULE BR-1 : Discount is capped\n* x = *p;\nsecond"
         );
     }
 

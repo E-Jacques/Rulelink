@@ -18,6 +18,8 @@ pub(crate) fn to_text(document: &Value) -> String {
 struct TextVisitor {
     lines: Vec<String>,
     current: String,
+    /// How many table cells enclose the node visited.
+    cells: usize,
 }
 
 /// Nodes whose content ends a line.
@@ -40,9 +42,18 @@ impl TextVisitor {
         match kind {
             "text" => self.text(node.get("text").and_then(Value::as_str)),
             "hardBreak" => self.end_line(),
-            "mention" | "emoji" | "status" | "date" => self.attribute(node, "text"),
-            "inlineCard" | "blockCard" | "embedCard" => self.attribute(node, "url"),
+            "mention" | "status" => self.attribute(node, &["text"]),
+            "emoji" => self.attribute(node, &["text", "shortName"]),
+            "date" => self.attribute(node, &["timestamp"]),
+            "inlineCard" | "blockCard" | "embedCard" => self.attribute(node, &["url"]),
             "tableCell" | "tableHeader" => {
+                self.separate();
+                self.cells += 1;
+                self.children(node);
+                self.cells -= 1;
+            }
+            // Inside a cell, a paragraph is part of the row's line.
+            _ if BLOCKS.contains(&kind) && self.cells > 0 => {
                 self.separate();
                 self.children(node);
             }
@@ -73,11 +84,12 @@ impl TextVisitor {
         }
     }
 
-    fn attribute(&mut self, node: &Value, name: &str) {
-        let value = node
-            .get("attrs")
-            .and_then(|attrs| attrs.get(name))
-            .and_then(Value::as_str);
+    /// The first of `names` the node's attributes hold as text.
+    fn attribute(&mut self, node: &Value, names: &[&str]) {
+        let attrs = node.get("attrs");
+        let value = names
+            .iter()
+            .find_map(|name| attrs.and_then(|a| a.get(*name)).and_then(Value::as_str));
         self.text(value);
     }
 
@@ -148,6 +160,26 @@ mod tests {
             {"type": "inlineCard", "attrs": {"url": "https://example.com"}}
         ]}]});
         assert_eq!(to_text(&doc), "@Ada\nhttps://example.com");
+    }
+
+    #[test]
+    fn a_table_row_is_one_line_and_each_node_gives_its_own_attribute() {
+        let cell = |text: &str| json!({"type": "tableCell", "content": [paragraph(text)]});
+        let doc = json!({"type": "doc", "content": [
+            {"type": "table", "content": [
+                {"type": "tableRow", "content": [cell("RULE BR-1"), cell(": Capped")]},
+                {"type": "tableRow", "content": [cell("a"), cell("b")]}
+            ]},
+            {"type": "paragraph", "content": [
+                {"type": "emoji", "attrs": {"shortName": ":tada:"}},
+                {"type": "text", "text": " "},
+                {"type": "date", "attrs": {"timestamp": "1700000000000"}}
+            ]}
+        ]});
+        assert_eq!(
+            to_text(&doc),
+            "RULE BR-1 : Capped\na b\n:tada: 1700000000000"
+        );
     }
 
     #[test]

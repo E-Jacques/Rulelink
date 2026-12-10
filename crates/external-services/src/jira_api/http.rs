@@ -50,7 +50,7 @@ impl Auth {
         }
     }
 
-    fn variable(&self) -> Option<&str> {
+    pub(crate) fn variable(&self) -> Option<&str> {
         match self {
             Self::Basic { variable, .. } | Self::Bearer { variable, .. } => Some(variable),
             Self::Anonymous => None,
@@ -66,12 +66,14 @@ pub(crate) struct Http {
 }
 
 impl Http {
-    pub(crate) fn new(timeout: Duration, retries: u32) -> Result<Self, String> {
+    pub(crate) fn new(timeout: Duration, retries: u32) -> Result<Self, JiraError> {
         let client = reqwest::Client::builder()
             .timeout(timeout)
             .user_agent(concat!("external-services/", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| JiraError::Client {
+                cause: e.to_string(),
+            })?;
         Ok(Self { client, retries })
     }
 
@@ -115,39 +117,27 @@ impl Http {
         let mut attempt = 0;
         loop {
             let Some(attempt_request) = request.try_clone() else {
-                return Err(unreachable(url, "the request cannot be repeated"));
+                return Err(JiraError::Client {
+                    cause: format!("the request to {url} cannot be repeated"),
+                });
             };
+            // The answer of the last attempt is returned whatever its status, so a `429` or
+            // `5xx` that outlasts the retries is reported as such: `retries + 1` requests.
+            let last = attempt >= self.retries;
             let wait = match auth.apply(attempt_request).send().await {
+                Ok(response) if last => return Ok(response),
                 Ok(response) if response.status() == StatusCode::TOO_MANY_REQUESTS => {
                     retry_after(&response).unwrap_or(backoff)
                 }
                 Ok(response) if response.status().is_server_error() => backoff,
                 Ok(response) => return Ok(response),
-                Err(err) if attempt >= self.retries => {
-                    return Err(unreachable(url, &err.to_string()));
-                }
+                Err(err) if last => return Err(unreachable(url, &err.to_string())),
                 Err(_) => backoff,
             };
-            if attempt >= self.retries {
-                return self.last_attempt(request, auth, url).await;
-            }
             attempt += 1;
             tokio::time::sleep(wait).await;
-            backoff = backoff.saturating_mul(2);
+            backoff = backoff.saturating_mul(2).min(MAX_RETRY_AFTER);
         }
-    }
-
-    /// The answer after the last retry, whatever its status.
-    async fn last_attempt(
-        &self,
-        request: RequestBuilder,
-        auth: &Auth,
-        url: &str,
-    ) -> Result<Response, JiraError> {
-        auth.apply(request)
-            .send()
-            .await
-            .map_err(|err| unreachable(url, &err.to_string()))
     }
 }
 
@@ -164,8 +154,11 @@ fn retry_after(response: &Response) -> Option<Duration> {
     Some(Duration::from_secs(seconds).min(MAX_RETRY_AFTER))
 }
 
+/// A `401` is a refused credential on any call. A `403` is one only when checking the
+/// credentials (see `JiraClient::check_credentials`); elsewhere it means no permission on
+/// what was asked, such as a board.
 async fn failure(status: StatusCode, response: Response, auth: &Auth, url: &str) -> JiraError {
-    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+    if status == StatusCode::UNAUTHORIZED {
         if let Some(variable) = auth.variable() {
             return JiraError::CredentialsRefused {
                 variable: variable.to_owned(),
