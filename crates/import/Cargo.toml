@@ -17,4 +17,8 @@ serde.workspace = true
 # `raw_value`: each proposal is parsed from its own text, so duplicate keys and arrays in
 # place of objects are refused (a `serde_json::Value` would hide both).
 serde_json = { workspace = true, features = ["raw_value"] }
+rulelink-input.workspace = true
 rulelink-model.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

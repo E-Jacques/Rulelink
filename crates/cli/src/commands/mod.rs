@@ -16,6 +16,7 @@ mod explain;
 mod format;
 mod import_file;
 mod init;
+mod recipe_exec;
 mod rules_add;
 mod rules_edit;
 mod rules_format;
@@ -29,6 +30,7 @@ use context::ContextArgs;
 use explain::ExplainArgs;
 use import_file::ImportFileArgs;
 use init::InitArgs;
+use recipe_exec::RecipeExecArgs;
 use rulelink_app::runtime::{
     AppContext, CancellationToken, Entrypoint, Outcome, ShutdownReason, TelemetryConfig, UsageError,
 };
@@ -76,6 +78,19 @@ pub enum Command {
         #[command(subcommand)]
         action: ImportAction,
     },
+    /// Run Recipes: guided sequences of Steps, such as an import from another tool.
+    Recipe {
+        /// What to do with Recipes.
+        #[command(subcommand)]
+        action: RecipeAction,
+    },
+}
+
+/// Subcommands of `recipe`.
+#[derive(Debug, Subcommand)]
+pub enum RecipeAction {
+    /// Run a Recipe, asking its Questions in the terminal unless answered with `--answer`.
+    Exec(RecipeExecArgs),
 }
 
 /// Subcommands of `import`.
@@ -203,6 +218,9 @@ async fn dispatch(
         CliArgs::Run(Command::Import {
             action: ImportAction::File(args),
         }) => import_file::run(&args, cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Recipe {
+            action: RecipeAction::Exec(args),
+        }) => recipe_exec::run(&args, cancel, out).await.map(succeeded),
     }
 }
 
@@ -349,6 +367,29 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(String::from_utf8_lossy(&out), "usage\n\nmore\n");
+    }
+
+    #[test]
+    fn recipe_exec_collects_repeated_answers() {
+        let parsed = parse(args(&[
+            "recipe",
+            "exec",
+            "jira-ticket-import",
+            "--answer",
+            "issue=FAC-1",
+            "--answer",
+            "issue=FAC-2",
+        ]))
+        .unwrap_or_else(|e| panic!("{e}"));
+        let CliArgs::Run(Command::Recipe {
+            action: RecipeAction::Exec(exec),
+        }) = parsed
+        else {
+            panic!("expected recipe exec");
+        };
+        assert_eq!(exec.id, "jira-ticket-import");
+        assert_eq!(exec.answers, ["issue=FAC-1", "issue=FAC-2"]);
+        assert!(parse(args(&["recipe", "exec"])).is_err());
     }
 
     #[test]

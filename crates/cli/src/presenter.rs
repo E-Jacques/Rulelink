@@ -51,6 +51,26 @@ impl<'a> Presenter<'a> {
             .map_err(|e| unwritable(&e))
     }
 
+    /// Something about the run that does not stop it, on one line.
+    pub fn notice(&mut self, message: &str) -> Result<(), Error> {
+        let message = escaped(message, &[]);
+        writeln!(self.err, "rulelink: warning: {message}").map_err(|e| unwritable(&e))
+    }
+
+    /// One line of a Question asked in the terminal. It goes to the error output, so the
+    /// standard output keeps only the result.
+    pub fn prompt_line(&mut self, line: &str) -> Result<(), Error> {
+        let line = escaped(line, &[]);
+        writeln!(self.err, "{line}").map_err(|e| unwritable(&e))
+    }
+
+    /// The mark after which the person types, without a line break.
+    pub fn prompt_mark(&mut self) -> Result<(), Error> {
+        write!(self.err, "> ")
+            .and_then(|()| self.err.flush())
+            .map_err(|e| unwritable(&e))
+    }
+
     /// Why `name` failed. A failure may list several problems, so line breaks (`\n` or
     /// `\r\n`) and tabs are kept; every other control character is escaped. A value quoted
     /// by the failure can therefore still add a line here.

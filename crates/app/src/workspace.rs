@@ -2,12 +2,13 @@
 //! configuration takes one, so it cannot run before the configuration is checked.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rulelink_adapter_json::JsonAdapter;
 use rulelink_adapter_scan_fs::{ScanExclude, ScanFsConfig};
 use rulelink_adapter_sdk::{
-    AdapterContext, CancellationToken, ConfigMap, ConfigResult, Property, RawTable, SourceStorage,
-    WithWarnings,
+    AdapterContext, CancellationToken, ConfigMap, ConfigResult, Property, RawTable, RecipeContext,
+    SourceStorage, WithWarnings,
 };
 use rulelink_check::Levels;
 use rulelink_config::{AdapterCatalog, CheckLevels, IdPrefix, RulesPrefix, SourceEntry};
@@ -40,8 +41,9 @@ const CATALOG: AdapterCatalog<'static> = AdapterCatalog {
 #[derive(Debug)]
 pub struct Workspace {
     root: PathBuf,
+    cancel: CancellationToken,
     settings: ConfigMap,
-    source: Box<dyn SourceStorage>,
+    source: Arc<dyn SourceStorage>,
     source_path: Option<PathBuf>,
 }
 
@@ -61,8 +63,9 @@ impl Workspace {
         Ok(WithWarnings {
             value: Self {
                 root: context.project_root,
+                cancel: context.cancel,
                 settings: loaded.configuration,
-                source: loaded.source,
+                source: Arc::from(loaded.source),
                 source_path: loaded.source_path.map(|path| path.as_path().to_path_buf()),
             },
             warnings: parsed.warnings,
@@ -79,6 +82,21 @@ impl Workspace {
 
     pub(crate) fn source(&self) -> &dyn SourceStorage {
         self.source.as_ref()
+    }
+
+    pub(crate) fn cancel(&self) -> &CancellationToken {
+        &self.cancel
+    }
+
+    /// What a Recipe is given: the project root, the cancellation signal, the Source and the
+    /// Identifier prefix.
+    pub(crate) fn recipe_context(&self) -> Result<RecipeContext, Error> {
+        Ok(RecipeContext {
+            project_root: self.root.clone(),
+            cancel: self.cancel.clone(),
+            source: Arc::clone(&self.source),
+            id_prefix: self.id_prefix()?.clone(),
+        })
     }
 
     /// The rules file, as `rulelink.toml` names it (relative to the project root), for output.

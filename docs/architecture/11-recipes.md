@@ -1,7 +1,7 @@
 # 11 — Recipes
 
 > A Recipe is a sequence of Steps that the core runs to reach a result: import Rules, export them, change them. It guides a person through the choices that cannot be written in advance, such as which Jira issue of the current sprint to import. Every import is a Recipe from V1.
-> Crates: `rulelink-adapter-sdk` (module `recipe`: the contract), `rulelink-app` (runs Recipes), `rulelink-cli` (asks Questions in the terminal), `external-services` (clients of outside services, module `jira_api` first), one crate per group of built-in Recipes.
+> Crates: `rulelink-adapter-sdk` (module `recipe`: the contract), `rulelink-app` (runs Recipes), `rulelink-cli` (asks Questions in the terminal), `external-services` (clients of outside services, module `jira_api` first), `rulelink-recipes` (the built-in Recipes).
 > See also: [ADR-0008](../adr/0008-recipes-are-step-sequences-driven-by-the-core.md), [02 Sources](02-sources-of-truth.md), [05 Import](05-import.md), [09 Configuration](09-project-configuration.md).
 
 ## 1. Role and scope
@@ -17,7 +17,7 @@
 
 - A Recipe never talks to the application or the person: every Question, warning and refusal goes through the core.
 - A Recipe keeps no state between two Steps: the core holds the history.
-- Rulelink does not judge Answers: the Recipe accepts or refuses them.
+- Rulelink only gives an Answer the shape of its Question (one text, `yes` or `no` as a boolean, option identifiers); the Recipe accepts or refuses it.
 - Rulelink imposes nothing on what a Recipe writes. A Recipe that imports with the import logic of [05](05-import.md) creates only `proposed` Rules and skips known statements; one that writes the Source by other means is not bound by this.
 
 ## 2. Release frame
@@ -92,7 +92,7 @@ classDiagram
 ### 4.2 Lifecycle
 
 1. **`id()` and `description()`.** The identifier names the Recipe on the command line and its settings block. The description says what it does, including whether it imports, exports or changes data; there is no separate type.
-2. **`create(settings, context)`.** The Recipe receives only its own `[recipe.<id>]` block, validates it, and returns every problem found as errors or warnings, like `StorageAdapter::create` (02, section 5.1). It contacts nothing. The context holds the project root, the cancellation signal and the project's Source, built by the core from `rulelink.toml`.
+2. **`create(settings, context)`.** The Recipe receives only its own `[recipe.<id>]` block, validates it, and returns every problem found as errors or warnings, like `StorageAdapter::create` (02, section 5.1). It contacts nothing. The context holds the project root, the cancellation signal, the project's Source, built by the core from `rulelink.toml`, and the Identifier prefix, so that an import Recipe lets Rulelink allocate Identifiers.
 3. **`prepare()`.** The Recipe checks it can work, for example that `RULELINK_JIRA_TOKEN` is set and that the Jira API accepts it. It returns `Ready`, or `NeedsAuthentication(message)`. The result is non-exhaustive so that other ways to authenticate can be added. In V1 the application shows the message and stops.
 4. **`next(history)`**, called by the core until the Recipe is done (section 4.3).
 
@@ -105,7 +105,7 @@ The Recipe keeps nothing between two calls. Each `next` receives the whole histo
 | `Ask(Question)`      | Takes the Answer from `--answer`, otherwise asks the person through the `Asker`, then appends both to the history |
 | `Warn(message)`      | Passes it on to the application                                                                                   |
 | `Reject(id, reason)` | Shows the reason and asks the Question again; stops if the refused Answer came from `--answer`                    |
-| `Done(summary)`      | Ends the run; the summary (for example the Rules created and skipped) is passed on to the application             |
+| `Done(summary)`      | Ends the run; the summary is passed on to the application, which shows it in its own way                          |
 
 Each Step may carry a **memo**: opaque data, such as the issues already listed, that the core keeps in the history without reading it, so the Recipe does not fetch it again.
 
@@ -119,13 +119,15 @@ next([milestone = v1.3, issue = #42])     → reads #42, writes its Rules → Do
 
 A Recipe does its work inside a Step: it reads outside services with its own code, and writes through the Source it was given. Replaying a history on a Recipe gives the same Questions, which makes a Recipe testable with a plain history as input.
 
-### 4.4 Questions and Answers
+### 4.4 Questions, Answers and the summary
 
 - Three kinds: a choice in a list, one or several as the Recipe decides; free text; yes/no. A choice has an identifier and a label.
 - Each Question has an identifier, given by the Recipe and unique within it.
-- `--answer <id>=<value>` gives an Answer in advance. The core only splits at the first `=`; the Recipe reads the value. Several choices repeat the flag (`--answer issue=FAC-1402 --answer issue=FAC-1410`), since an outside identifier may contain a comma. Yes/no takes `yes` or `no`.
+- An Answer has the kind of its Question: `Text(String)`, `YesNo(bool)` or `Choice(option identifiers)`. The application turns what the person typed into it (`y` into `YesNo(true)`, an option's number into its identifier), so a Recipe never reads `yes` as text.
+- `--answer <id>=<value>` gives an Answer in advance. The core splits at the first `=` and, when the Question is asked, shapes the values to its kind: a text or yes/no Question takes exactly one value, and yes/no takes `yes`, `no`, `y` or `n` in any case. A value that does not fit is a refused `--answer`. Several choices repeat the flag (`--answer issue=FAC-1402 --answer issue=FAC-1410`), since an outside identifier may contain a comma; the Recipe judges the identifiers.
 - An `--answer` whose identifier no Question of the Recipe uses is a warning that names the unknown identifier and the ones the Recipe uses. The run goes on.
 - The person cancels (Ctrl-C, refusing to choose): the run stops. What the Recipe wrote in earlier Steps stays written.
+- The summary is data, not text: a list of changes, each `Created { rule, status, title }` or `Skipped { proposal, title, same_as }`, where `same_as` is a Rule or an earlier proposal. The CLI writes one sentence per change and the totals (`Created RULE-004 (proposed): Title`, `1 created, 1 skipped`); a machine-readable output (section 8) only needs another renderer.
 
 ### 4.5 External services
 
@@ -213,4 +215,4 @@ sequenceDiagram
 - **Nobody to ask**: with no terminal (an agent, CI), a Question with no Answer is not handled; whoever runs the command gives every Answer. The global `--no-input` option (00, section 9.1) is not yet wired to Recipes.
 - **Incremental cursor** of the planned Jira import (05): where a Recipe keeps it between runs.
 - **Shared settings**: several Jira Recipes need the same URL; whether they share a block.
-- **JSON output** of a run (`--format json`) and the exit codes of a Recipe.
+- **JSON output** of a run (`--format json`). Exit codes reuse 00, section 9.2: `2` for an unknown Recipe, a malformed or refused `--answer` and refused input, `3` for the Source, `4` for an outside service or `NeedsAuthentication`, `130` when the person stops the run.

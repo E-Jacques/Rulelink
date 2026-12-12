@@ -6,7 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use rulelink_adapter_scan_fs::{Error as ScanError, TargetError};
-use rulelink_adapter_sdk::{StorageError, StorageErrorKind, UndeclaredProperty};
+use rulelink_adapter_sdk::{
+    ConfigError as SettingsError, QuestionId, RecipeError, StorageError, StorageErrorKind,
+    UndeclaredProperty,
+};
 use rulelink_config::Error as LoadError;
 use rulelink_model::{
     AddError, BlankRuleId, BlankSearchText, DraftError, EditError, InvalidIdPrefix, LifecycleError,
@@ -35,13 +38,19 @@ pub enum Error {
     Input(InputError),
     /// The proposals file named for `import file` is refused.
     #[error("invalid input: {0}")]
-    Import(#[from] crate::import::ImportError),
+    Import(crate::import::ImportError),
     /// Invalid configuration.
     #[error("configuration error: {0}")]
     Config(ConfigError),
     /// Source unreadable, invalid or not found.
     #[error("source error: {0}")]
     Source(SourceError),
+    /// An outside service a Recipe reads failed or refused the credentials.
+    #[error("remote service error: {0}")]
+    Remote(String),
+    /// The person stopped the run (Ctrl-C, or no Answer to a Question).
+    #[error("interrupted: {0}")]
+    Interrupted(String),
     /// Unexpected internal error.
     #[error("internal error: {0}")]
     Internal(String),
@@ -54,7 +63,18 @@ impl Error {
         match self {
             Self::Input(_) | Self::Import(_) | Self::Config(_) => 2,
             Self::Source(_) => 3,
+            Self::Remote(_) => 4,
             Self::Internal(_) => 10,
+            Self::Interrupted(_) => 130,
+        }
+    }
+
+    /// A refused proposals file; a failure to read it that is not the user's is internal.
+    pub(crate) fn import(err: crate::import::ImportError) -> Self {
+        if err.kind.is_input() {
+            Self::Import(err)
+        } else {
+            Self::Internal(err.to_string())
         }
     }
 
@@ -142,6 +162,28 @@ pub enum InputError {
     /// An Identifier the Source does not know.
     #[error("{0} is not a Rule of this project")]
     UnknownRule(RuleId),
+    /// A Recipe identifier no Recipe has.
+    #[error("no Recipe is named `{id}`; the Recipes are: {}", .known.join(", "))]
+    UnknownRecipe {
+        /// The identifier, as typed.
+        id: String,
+        /// The identifiers of the Recipes.
+        known: Vec<&'static str>,
+    },
+    /// An `--answer` that is not `<id>=<value>`.
+    #[error("--answer `{0}` must be written <id>=<value>, with a non-empty <id>")]
+    MalformedAnswer(String),
+    /// The Recipe refused an Answer given with `--answer`.
+    #[error("--answer {question}: {reason}")]
+    RefusedAnswer {
+        /// The Question.
+        question: QuestionId,
+        /// Why the Recipe refused it.
+        reason: String,
+    },
+    /// What a Recipe was given, or what it names, is refused.
+    #[error(transparent)]
+    Recipe(Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// Why the configuration is refused.
@@ -165,6 +207,14 @@ pub enum ConfigError {
     /// The exclusion patterns of `scan.exclude`.
     #[error(transparent)]
     Exclude(ScanError),
+    /// The settings of a Recipe, in `[recipe.<id>]`.
+    #[error("[recipe.{id}]: {cause}")]
+    Recipe {
+        /// The Recipe.
+        id: &'static str,
+        /// Every problem found.
+        cause: SettingsError,
+    },
 }
 
 /// Why the Source cannot be used.
@@ -277,6 +327,19 @@ impl From<StorageError> for Error {
             | Kind::WriteFailed => SourceError::Storage(err).into(),
             Kind::AlreadyExists => ConfigError::Storage(err).into(),
             Kind::Refused => InputError::Storage(err).into(),
+        }
+    }
+}
+
+/// Each cause of a Recipe failure has its own category.
+impl From<RecipeError> for Error {
+    fn from(err: RecipeError) -> Self {
+        match err {
+            RecipeError::Input(cause) => InputError::Recipe(cause).into(),
+            RecipeError::Storage(cause) => cause.into(),
+            RecipeError::IdentifiersExhausted(cause) => cause.into(),
+            RecipeError::Service(message) => Self::Remote(message),
+            RecipeError::Internal(message) => Self::Internal(message),
         }
     }
 }

@@ -93,6 +93,7 @@ rulelink/
 │   ├── link/                   # rulelink-link
 │   ├── check/                  # rulelink-check
 │   ├── import/                 # rulelink-import
+│   ├── input/                  # rulelink-input (internal: bounded reading of outside input)
 │   ├── publish/                # rulelink-publish
 │   ├── adapter-sdk/            # rulelink-adapter-sdk (published)
 │   ├── config/                 # rulelink-config
@@ -205,6 +206,7 @@ A Rust package is a **library** when it has a `src/lib.rs` only, and an **applic
 | `rulelink-link`                                                                                              | 03        | Library                              | None                                                           | crates.io from V1           | MVP            |
 | `rulelink-check`                                                                                             | 04        | Library                              | None                                                           | crates.io from V1           | MVP            |
 | `rulelink-import`                                                                                            | 05        | Library                              | None                                                           | crates.io from V1           | MVP (file), V1 |
+| `rulelink-input`                                                                                             | Shared    | Library, internal                    | None                                                           | crates.io from V1           | V1             |
 | `rulelink-publish`                                                                                           | 06        | Library                              | None                                                           | crates.io from V1           | V1             |
 | `rulelink-adapter-sdk`                                                                                       | 02        | Library                              | None                                                           | crates.io from V1           | MVP            |
 | `rulelink-config`                                                                                            | 09        | Library                              | None                                                           | crates.io from V1           | MVP            |
@@ -314,15 +316,15 @@ Test conventions:
 
 ## 8. Non-Rust packages
 
-| Package                | Location                        | Tooling                                                              | Built and tested by                | Release |
-| ---------------------- | ------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | ------- |
-| VS Code extension      | `editors/vscode`                | pnpm, `vsce`, `ovsx`                                                 | moon `node` tasks                  | V1      |
-| TypeScript adapter SDK | `sdks/typescript`               | pnpm                                                                 | moon `node` tasks                  | V1      |
-| Python adapter SDK     | `sdks/python`                   | uv                                                                   | moon task wrapping `uv run pytest` | V1      |
-| IntelliJ plugin        | `editors/intellij`              | Gradle wrapper, IntelliJ Platform Gradle Plugin                      | moon task wrapping `./gradlew`     | V2      |
-| Skills                 | `skills/<name>/SKILL.md`        | `cargo xtask skills-lint` (front matter, links, shipped commands)   | moon task                          | MVP     |
-| GitHub Action          | `ci/github-action`              | Composite action, no build                                           | Mirror job (section 10)            | V2      |
-| GitLab CI component    | `ci/gitlab-component/templates` | YAML                                                                 | Mirror job (section 10)            | V2      |
+| Package                | Location                        | Tooling                                                           | Built and tested by                | Release |
+| ---------------------- | ------------------------------- | ----------------------------------------------------------------- | ---------------------------------- | ------- |
+| VS Code extension      | `editors/vscode`                | pnpm, `vsce`, `ovsx`                                              | moon `node` tasks                  | V1      |
+| TypeScript adapter SDK | `sdks/typescript`               | pnpm                                                              | moon `node` tasks                  | V1      |
+| Python adapter SDK     | `sdks/python`                   | uv                                                                | moon task wrapping `uv run pytest` | V1      |
+| IntelliJ plugin        | `editors/intellij`              | Gradle wrapper, IntelliJ Platform Gradle Plugin                   | moon task wrapping `./gradlew`     | V2      |
+| Skills                 | `skills/<name>/SKILL.md`        | `cargo xtask skills-lint` (front matter, links, shipped commands) | moon task                          | MVP     |
+| GitHub Action          | `ci/github-action`              | Composite action, no build                                        | Mirror job (section 10)            | V2      |
+| GitLab CI component    | `ci/gitlab-component/templates` | YAML                                                              | Mirror job (section 10)            | V2      |
 
 ## 9. Tasks and CI
 
