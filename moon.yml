@@ -25,7 +25,7 @@ tasks:
       cache: false
   # Reference of the reusable crates (the application crates are excluded), warnings denied.
   api-docs:
-    command: 'cargo doc --no-deps -p rulelink-model -p rulelink-registry -p rulelink-link -p rulelink-check -p rulelink-import -p rulelink-config -p rulelink-adapter-sdk -p external-services'
+    command: 'cargo doc --no-deps -p rulelink-model -p rulelink-registry -p rulelink-link -p rulelink-check -p rulelink-import -p rulelink-config -p rulelink-adapter-sdk'
     env:
       RUSTDOCFLAGS: '-D warnings'
     inputs:

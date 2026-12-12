@@ -1,6 +1,6 @@
 [package]
 name = "external-services"
-description = "Clients of outside services (Jira first), usable without Rulelink."
+description = "Clients of outside services (Jira first), internal to Rulelink."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ readme = "README.md"
 [lints]
 workspace = true
 
-# No Rulelink crate here: the crate must stay publishable on its own.
+# No Rulelink crate here: the clients know nothing of Rules, so any Rulelink crate can use them.
 [dependencies]
 reqwest.workspace = true
 serde.workspace = true

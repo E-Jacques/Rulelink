@@ -86,7 +86,7 @@ fn check_forbidden(meta: &Value, errors: &mut Vec<String>) {
     }
 }
 
-/// Crates meant to be published on their own: they reach no Rulelink crate.
+/// Crates that know nothing of Rules: they reach no Rulelink crate.
 const STANDALONE: &[&str] = &["external-services"];
 
 fn check_standalone(meta: &Value, errors: &mut Vec<String>) {
@@ -100,7 +100,7 @@ fn check_standalone(meta: &Value, errors: &mut Vec<String>) {
         for dep in pkg["dependencies"].as_array().into_iter().flatten() {
             if let Some(dep_name) = dep["name"].as_str().filter(|n| n.starts_with("rulelink")) {
                 errors.push(format!(
-                    "rule `standalone`: `{name}` depends on `{dep_name}`; it must stay usable without Rulelink"
+                    "rule `standalone`: `{name}` depends on `{dep_name}`; it must know nothing of Rules"
                 ));
             }
         }

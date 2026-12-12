@@ -131,7 +131,7 @@ A Recipe does its work inside a Step: it reads outside services with its own cod
 
 ### 4.5 External services
 
-A Recipe reads outside services with its own code. The `external-services` crate holds the clients Rulelink ships, one module per service (`jira_api` first: Cloud and Data Center, see 05, sections 4.3 and 4.4). It depends on no Rulelink crate, so it can be published on its own, and Rulelink defines no trait for it: a Recipe may use any other library instead. A client handles its own authentication.
+A Recipe reads outside services with its own code. The `external-services` crate holds the clients Rulelink ships, one module per service (`jira_api` first: Cloud and Data Center, see 05, sections 4.3 and 4.4). It is internal to Rulelink: Rulelink crates use it, but it is not offered to users of the Rulelink crates. It depends on no Rulelink crate, so the clients know nothing of Rules, and Rulelink defines no trait for it: a Recipe may use any other library instead. A client handles its own authentication.
 
 ### 4.6 Built-in Recipes (V1)
 
