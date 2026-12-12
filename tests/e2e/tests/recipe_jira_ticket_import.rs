@@ -255,5 +255,5 @@ async fn a_board_without_sprints_is_said_and_nothing_is_imported() {
         "{}",
         run.stdout
     );
-    assert!(rules(&repo).is_empty());
+    assert_eq!(rules(&repo), Vec::<Value>::new());
 }
