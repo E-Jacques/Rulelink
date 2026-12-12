@@ -1,7 +1,5 @@
 //! Reading a proposals file from disk, bounded in size, with every failure naming the file.
 
-use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::{MAX_FILE_BYTES, Proposals, ProposalsError};
@@ -52,38 +50,24 @@ impl std::error::Error for FileError {
 /// Why a proposals file is refused.
 #[derive(Debug, thiserror::Error)]
 pub enum FileErrorKind {
-    /// No file at the path.
-    #[error("the file was not found")]
-    NotFound,
-    /// The file exists but cannot be opened.
-    #[error("the file cannot be read: permission denied")]
-    PermissionDenied,
-    /// The path names a directory.
-    #[error("it is a directory, not a file")]
-    Directory,
-    /// The file is larger than `max` bytes.
-    #[error("the file is larger than {} MiB ({max} bytes)", max / (1024 * 1024))]
-    TooLarge {
-        /// Largest accepted size, in bytes ([`MAX_FILE_BYTES`]).
-        max: u64,
-    },
-    /// The file is not UTF-8 text.
-    #[error("the file is not UTF-8 text")]
-    NotUtf8,
+    /// The file cannot be read as text of at most [`MAX_FILE_BYTES`]: missing, a directory,
+    /// too large, not UTF-8, or a disk failure.
+    #[error(transparent)]
+    Read(rulelink_input::FileError),
     /// The text is not a valid proposals file.
     #[error(transparent)]
     Proposals(ProposalsError),
-    /// Reading failed for another reason than the user's input, such as a disk error.
-    #[error("the file cannot be read: {0}")]
-    Io(std::io::Error),
 }
 
 impl FileErrorKind {
-    /// Whether the user can fix it by changing the file or the path they named. Only
-    /// [`Io`](Self::Io) is not theirs.
+    /// Whether the user can fix it by changing the file or the path they named. Only a disk
+    /// failure is not theirs.
     #[must_use]
     pub fn is_input(&self) -> bool {
-        !matches!(self, Self::Io(_))
+        match self {
+            Self::Read(err) => err.is_input(),
+            Self::Proposals(_) => true,
+        }
     }
 }
 
@@ -106,37 +90,9 @@ pub fn read_file(root: &Path, path: &Path) -> Result<Proposals, FileError> {
         path: path.to_owned(),
         kind,
     };
-    let text = read_bounded(&root.join(path)).map_err(refused)?;
+    let text = rulelink_input::read_file(&root.join(path), MAX_FILE_BYTES)
+        .map_err(|err| refused(FileErrorKind::Read(err)))?;
     Proposals::parse(&text).map_err(|err| refused(FileErrorKind::Proposals(err)))
-}
-
-/// The text of the file, at most [`MAX_FILE_BYTES`] long.
-fn read_bounded(path: &Path) -> Result<String, FileErrorKind> {
-    let too_large = || FileErrorKind::TooLarge {
-        max: MAX_FILE_BYTES,
-    };
-    // A file the user named but cannot open is their input; any other failure is not.
-    let unreadable = |err: std::io::Error| match err.kind() {
-        std::io::ErrorKind::NotFound => FileErrorKind::NotFound,
-        std::io::ErrorKind::PermissionDenied => FileErrorKind::PermissionDenied,
-        _ => FileErrorKind::Io(err),
-    };
-    let metadata = std::fs::metadata(path).map_err(unreadable)?;
-    if metadata.is_dir() {
-        return Err(FileErrorKind::Directory);
-    }
-    if metadata.len() > MAX_FILE_BYTES {
-        return Err(too_large());
-    }
-    // Bounded again while reading: the file may grow, or not report its size.
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(unreadable)?;
-    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_FILE_BYTES) {
-        return Err(too_large());
-    }
-    String::from_utf8(bytes).map_err(|_| FileErrorKind::NotUtf8)
 }
 
 #[cfg(test)]
@@ -160,11 +116,11 @@ mod tests {
         let root = dir.path();
         assert!(matches!(
             refusal(root, Path::new("missing.json")),
-            FileErrorKind::NotFound
+            FileErrorKind::Read(rulelink_input::FileError::NotFound)
         ));
         assert!(matches!(
             refusal(root, Path::new(".")),
-            FileErrorKind::Directory
+            FileErrorKind::Read(rulelink_input::FileError::Directory)
         ));
         std::fs::write(
             root.join("invalid.json"),

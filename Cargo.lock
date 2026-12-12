@@ -843,6 +843,7 @@ dependencies = [
  "rulelink-check",
  "rulelink-config",
  "rulelink-import",
+ "rulelink-input",
  "rulelink-link",
  "rulelink-model",
  "rulelink-publish",
@@ -902,9 +903,18 @@ dependencies = [
 name = "rulelink-import"
 version = "0.1.0"
 dependencies = [
+ "rulelink-input",
  "rulelink-model",
  "serde",
  "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "rulelink-input"
+version = "0.1.0"
+dependencies = [
  "tempfile",
  "thiserror",
 ]

@@ -1,0 +1,18 @@
+[package]
+name = "rulelink-input"
+description = "Reading outside input within a size limit: a file, or text already read. Internal to Rulelink."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

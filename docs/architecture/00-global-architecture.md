@@ -174,6 +174,7 @@ flowchart BT
     link["rulelink-link"]
     check["rulelink-check"]
     import["rulelink-import"]
+    input["rulelink-input"]
     publish["rulelink-publish"]
     config["rulelink-config"]
     app["rulelink-app"]
@@ -191,11 +192,12 @@ flowchart BT
     config --> sdk
     import --> registry
     import --> sdk
+    import --> input
     publish --> registry
     publish --> link
     publish --> sdk
     adapters --> sdk
-    app --> check & import & publish & config
+    app --> check & import & publish & config & input
     app --> adapters
     lsp --> app
     cli --> app & lsp

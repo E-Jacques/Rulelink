@@ -16,6 +16,7 @@ rulelink-registry = { path = "crates/registry", version = "0.1.0" }
 rulelink-link = { path = "crates/link", version = "0.1.0" }
 rulelink-check = { path = "crates/check", version = "0.1.0" }
 rulelink-import = { path = "crates/import", version = "0.1.0" }
+rulelink-input = { path = "crates/input", version = "0.1.0" }
 rulelink-publish = { path = "crates/publish", version = "0.1.0" }
 rulelink-adapter-sdk = { path = "crates/adapter-sdk", version = "0.1.0" }
 rulelink-config = { path = "crates/config", version = "0.1.0" }

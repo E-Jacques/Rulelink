@@ -12,6 +12,8 @@ pub mod runtime;
 mod workspace;
 
 pub use error::{ConfigError, Error, InputError, SourceError};
+/// Reading outside input within a size limit, for the applications.
+pub use rulelink_input as input;
 pub use workspace::Workspace;
 
 // The causes those errors hold, so a caller can match them.
