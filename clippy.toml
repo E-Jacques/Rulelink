@@ -1,1 +1,9 @@
 too-many-lines-threshold = 40
+# Terminal output goes through `rulelink-cli`'s Presenter, which escapes control characters
+# in text read from outside (Rule titles, Jira summaries). A stray print bypasses it.
+disallowed-macros = [
+    { path = "std::print", reason = "write through the CLI's Presenter, which escapes control characters" },
+    { path = "std::println", reason = "write through the CLI's Presenter, which escapes control characters" },
+    { path = "std::eprint", reason = "write through the CLI's Presenter, which escapes control characters" },
+    { path = "std::eprintln", reason = "write through the CLI's Presenter, which escapes control characters" },
+]
