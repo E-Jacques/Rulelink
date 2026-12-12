@@ -30,7 +30,9 @@ text=${text//[\'\"\\]/}
 start='(^|[^[:alnum:]_-])'
 end='([^[:alnum:]_-]|$)'
 [[ $text =~ ${start}git${end} ]] || exit 0
-changing=$(sed -E "s/${start}stash[[:space:]]+(list|show)${end}/\\1\\3/g" <<<"$text") ||
+# Entry references (`stash@{1}`) only name what a subcommand acts on: the subcommand decides.
+changing=$(sed -E -e 's/stash@\{[^}]*\}//g' \
+  -e "s/${start}stash[[:space:]]+(list|show)${end}/\\1\\3/g" <<<"$text") ||
   refuse "Refused: the no-shared-stash hook cannot check the command."
 [[ $changing =~ ${start}stash${end} ]] || exit 0
 
