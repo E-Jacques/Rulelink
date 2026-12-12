@@ -1,7 +1,7 @@
 ---
 title: rulelink recipe exec
 description: Run a Recipe by its identifier, answering its Questions in the terminal or in advance.
-since: 0.1.0
+since: 0.2.0
 ---
 
 # rulelink recipe exec

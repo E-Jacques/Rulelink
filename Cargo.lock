@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "external-services"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -1421,7 +1421,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-confluence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1429,7 +1429,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-csv"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1437,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-external"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-git"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-github"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-gitlab"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-jira"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "thiserror",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-json"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "rulelink-adapter-sdk",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-scan-fs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ignore",
  "rulelink-adapter-sdk",
@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-adapter-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "rulelink-model",
@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "rulelink-adapter-external",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-link",
  "rulelink-model",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "clap",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "rulelink-adapter-sdk",
@@ -1570,7 +1570,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-e2e"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde_json",
@@ -1581,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-import"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "rulelink-input",
@@ -1594,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-input"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tempfile",
  "thiserror",
@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-link"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-model",
  "schemars",
@@ -1613,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-lsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-app",
  "thiserror",
@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-publish"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-adapter-sdk",
  "rulelink-link",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-recipes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "external-services",
@@ -1658,7 +1658,7 @@ dependencies = [
 
 [[package]]
 name = "rulelink-registry"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-model",
  "thiserror",
@@ -2543,7 +2543,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rulelink-check",
  "rulelink-link",
