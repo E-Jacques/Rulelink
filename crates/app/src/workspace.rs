@@ -1,6 +1,7 @@
 //! A project whose `rulelink.toml` has been accepted. Every use case that needs the
 //! configuration takes one, so it cannot run before the configuration is checked.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -35,6 +36,8 @@ const CATALOG: AdapterCatalog<'static> = AdapterCatalog {
         create: create_source::<JsonAdapter>,
     }],
     scanner: &ScanFsConfig,
+    // Set when opening: the Recipes are listed by the `recipe` module.
+    recipes: &[],
 };
 
 /// An open project: its root, its parsed settings and its Source.
@@ -45,6 +48,7 @@ pub struct Workspace {
     settings: ConfigMap,
     source: Arc<dyn SourceStorage>,
     source_path: Option<PathBuf>,
+    recipes: BTreeMap<&'static str, RawTable>,
 }
 
 impl Workspace {
@@ -58,7 +62,12 @@ impl Workspace {
             project_root: root.to_path_buf(),
             cancel: cancel.clone(),
         };
-        let parsed = rulelink_config::load(&context, CATALOG)?;
+        let recipes = crate::recipe::identifiers();
+        let catalog = AdapterCatalog {
+            recipes: &recipes,
+            ..CATALOG
+        };
+        let parsed = rulelink_config::load(&context, catalog)?;
         let loaded = parsed.value;
         Ok(WithWarnings {
             value: Self {
@@ -67,6 +76,7 @@ impl Workspace {
                 settings: loaded.configuration,
                 source: Arc::from(loaded.source),
                 source_path: loaded.source_path.map(|path| path.as_path().to_path_buf()),
+                recipes: loaded.recipes,
             },
             warnings: parsed.warnings,
         })
@@ -97,6 +107,15 @@ impl Workspace {
             source: Arc::clone(&self.source),
             id_prefix: self.id_prefix()?.clone(),
         })
+    }
+
+    /// The `[recipe.<id>]` table of the Recipe `id`, as written. The configuration gives one,
+    /// empty if absent, for every Recipe it was told of.
+    pub(crate) fn recipe_settings(&self, id: &str) -> Result<RawTable, Error> {
+        self.recipes
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::Internal(format!("no settings were read for the Recipe {id}")))
     }
 
     /// The rules file, as `rulelink.toml` names it (relative to the project root), for output.

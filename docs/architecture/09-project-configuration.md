@@ -40,7 +40,7 @@
 - TOML format (`toml_edit` for writes: comments and ordering are preserved when `config set` changes the file).
 - The configuration is described by Rust types, from which a JSON Schema is generated (`rulelink schema config`), usable in editors through Taplo or `#:schema`. For now it cannot describe adapter settings: only the adapter's `create` validates them (02, section 5.1). It is never used to validate.
 - Unknown keys are errors (with a suggestion of the closest key), except under `[adapters.*]` and `x-*`.
-- Each setting is a type that parses itself. `[source]` apart from `kind` belongs to the source adapter, whose `create` validates it, and `[scan]` to the scanning adapter. All independent problems are reported together; invalid TOML and an unsupported `version` are reported alone, and an unknown `source.kind` leaves the other `[source]` keys unchecked. Parsing returns a map read by setting type, with warnings; a failed parse carries problems only. `Workspace::open` is how use cases get it, and only a surface (CLI, LSP) writes what it says.
+- Each setting is a type that parses itself. `[source]` apart from `kind` belongs to the source adapter, whose `create` validates it, and `[scan]` to the scanning adapter. All independent problems are reported together; invalid TOML and an unsupported `version` are reported alone, and an unknown `source.kind` leaves the other `[source]` keys unchecked. Parsing returns a map read by setting type, with warnings; a failed parse carries problems only. `[recipe.<id>]` is kept as written and checked by its Recipe when it runs (11, section 5.2); only a name that is no Recipe is refused here. `Workspace::open` is how use cases get it, and only a surface (CLI, LSP) writes what it says.
 - No plain-text secret is accepted: a `token`, `password` or `secret` key whose value is not a reference (`${env:...}`, `${keyring:...}`) makes loading fail.
 - The CLI detects CI (`CI=true` and provider-specific variables): no interactive prompts, no colour by default, and `github` format added automatically under GitHub Actions if no format is requested.
 
@@ -86,7 +86,7 @@ agents_md = true
 web_url = "https://github.com/acme/billing"
 permalink_template = "{web_url}/blob/{commit}/{path}#L{line}"
 
-[import.jira]                         # V1, see 05
+[recipe.jira-import]                  # V1, one table per Recipe, checked by the Recipe when it runs (11)
 [publish.confluence]                  # V1, see 06
 [adapters.notion]                     # V1, external adapter, see 02
 ```

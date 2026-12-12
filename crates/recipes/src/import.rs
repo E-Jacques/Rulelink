@@ -2,7 +2,7 @@
 //! the new ones as `proposed`, and say what became of each.
 
 use rulelink_adapter_sdk::{Change, RecipeContext, RecipeError, SameAs, Summary};
-use rulelink_import::{Imported, Outcome, Proposals, SameStatement};
+use rulelink_import::{Imported, Outcome, Proposals, Refused, SameStatement};
 use rulelink_model::{AddError, RuleStatus};
 
 /// Adds each proposal the Source does not know yet as a `proposed` Rule, under an Identifier
@@ -34,16 +34,26 @@ pub(crate) async fn import(
     Ok(outcomes)
 }
 
-/// What became of each proposal, as data for the application to show.
-pub(crate) fn summary(outcomes: Vec<Outcome>) -> Summary {
+/// What became of each proposal, then of each refused candidate, as data for the
+/// application to show.
+pub(crate) fn summary(outcomes: Vec<Outcome>, refused: Vec<Refused>) -> Summary {
+    let not_imported = refused.into_iter().map(|r| Change::NotImported {
+        proposal: r.label,
+        title: r.title,
+        reason: r.reason,
+    });
     Summary {
-        changes: outcomes.into_iter().map(change).collect(),
+        changes: outcomes
+            .into_iter()
+            .map(change)
+            .chain(not_imported)
+            .collect(),
     }
 }
 
 fn change(outcome: Outcome) -> Change {
     let Outcome {
-        number,
+        label,
         title,
         result,
     } = outcome;
@@ -54,11 +64,14 @@ fn change(outcome: Outcome) -> Change {
             title,
         },
         Imported::Skipped(same) => Change::Skipped {
-            proposal: number,
+            proposal: label,
             title,
             same_as: match same {
                 SameStatement::Rule(id) => SameAs::Rule(id),
-                SameStatement::Proposal(first) => SameAs::Proposal(first),
+                SameStatement::Proposal { label, title } => SameAs::Proposal {
+                    proposal: label,
+                    title,
+                },
             },
         },
     }

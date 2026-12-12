@@ -16,6 +16,7 @@ sidebar:
 | `scan`    | section | no       | `exclude = []` (skip nothing)     | [scan](scan.md)     |
 | `rules`   | section | yes      | none                              | [rules](rules.md)   |
 | `check`   | section | no       | the default level of each Finding | [check](check.md)   |
+| `recipe`  | section | no       | no settings for any Recipe        | [recipe](recipe.md) |
 
 ```toml
 version = 1

@@ -19,6 +19,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rulelink-input.workspace = true
 rulelink-model.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

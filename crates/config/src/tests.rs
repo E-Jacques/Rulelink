@@ -96,6 +96,7 @@ const CATALOG: AdapterCatalog<'static> = AdapterCatalog {
         create: create_fake,
     }],
     scanner: &NoScan,
+    recipes: &["jira-import"],
 };
 
 const VALID: &str = "version = 1\n[source]\nkind = \"json\"\n[rules]\nprefix = \"BR\"\n";
@@ -128,6 +129,29 @@ fn every_property_is_declared() {
     );
     assert!(map.get::<CheckLevels>().is_ok());
     assert!(loaded.source_path.is_none());
+}
+
+#[test]
+fn each_recipe_table_is_kept_unchecked_for_its_recipe() {
+    let text = format!("{VALID}[recipe.jira-import]\nanything = 1\n[recipe.x-mine]\na = 1\n");
+    let loaded = parsed(&text).expect("valid").value;
+    let empty = RawTable::new("recipe.jira-import", std::collections::BTreeMap::new());
+    assert_ne!(loaded.recipes.get("jira-import"), Some(&empty));
+    assert_eq!(loaded.recipes.len(), 1);
+    // Absent, it is empty: the Recipe decides what is required.
+    let absent = parsed(VALID).expect("valid").value.recipes;
+    assert_eq!(absent.get("jira-import"), Some(&empty));
+}
+
+#[test]
+fn a_table_for_an_unknown_recipe_is_refused_with_a_suggestion() {
+    let found = problems(&format!("{VALID}[recipe.jira-imprt]\nurl = 1\n"));
+    assert_eq!(
+        found,
+        ["unknown section or key `recipe.jira-imprt`; did you mean `recipe.jira-import`?"]
+    );
+    let found = problems(&format!("recipe = 1\n{VALID}"));
+    assert_eq!(found, ["`recipe` must be a section, found a number"]);
 }
 
 #[test]

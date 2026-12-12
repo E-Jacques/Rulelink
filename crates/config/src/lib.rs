@@ -7,6 +7,8 @@ mod error;
 mod properties;
 mod raw;
 
+use std::collections::BTreeMap;
+
 use rulelink_adapter_sdk::{
     AdapterConfig, AdapterContext, ConfigError, ConfigMap, ConfigResult, Problem, ProjectPath,
     Property, RawTable, SourceStorage, TableParser, WithWarnings, combine,
@@ -51,6 +53,8 @@ pub struct AdapterCatalog<'a> {
     pub sources: &'a [SourceEntry],
     /// The adapter that scans the code; it parses `[scan]`.
     pub scanner: &'a dyn AdapterConfig,
+    /// The identifier of each Recipe: `[recipe.<id>]` may hold its settings.
+    pub recipes: &'a [&'static str],
 }
 
 /// What an accepted `rulelink.toml` gives.
@@ -65,6 +69,9 @@ pub struct Loaded {
     /// `source.path` as written, for output that names the rules file. `None` if the Source
     /// has no such setting. Only its adapter decides whether it is valid.
     pub source_path: Option<ProjectPath>,
+    /// The `[recipe.<id>]` table of each Recipe that has one, unchecked: the Recipe checks
+    /// its own when it runs, so that a wrong one stops no other command.
+    pub recipes: BTreeMap<&'static str, RawTable>,
 }
 
 /// Reads `rulelink.toml` in the project root of `context`, lets each owner check its
@@ -113,6 +120,7 @@ fn parse(
     // Nothing else can be trusted in a file of another version.
     let version = parse_first::<Version>(&mut root, "version")?;
     let mut created = None;
+    let mut recipes = BTreeMap::new();
     let rest = TableParser::new(root)
         .section("source", |table| {
             parse_source(table, context, catalog, &mut created)
@@ -123,6 +131,9 @@ fn parse(
         .section("scan", |table| catalog.scanner.parse(table))
         .section("check", |table| {
             TableParser::new(table).property::<CheckLevels>().finish()
+        })
+        .section("recipe", |table| {
+            parse_recipes(table, catalog.recipes, &mut recipes)
         })
         .reserved("adapters")
         .finish();
@@ -135,9 +146,32 @@ fn parse(
             configuration: parsed.value,
             source,
             source_path,
+            recipes,
         },
         warnings: parsed.warnings,
     })
+}
+
+/// `[recipe]`: one table per Recipe of `known`, kept in `tables` as written. A name that is
+/// no Recipe is refused, with the closest identifier suggested.
+fn parse_recipes(
+    table: RawTable,
+    known: &[&'static str],
+    tables: &mut BTreeMap<&'static str, RawTable>,
+) -> ConfigResult<ConfigMap> {
+    let mut parser = TableParser::new(table);
+    for &id in known {
+        parser = parser.section(id, |table| {
+            tables.insert(id, table);
+            nothing()
+        });
+    }
+    parser.finish()
+}
+
+/// No setting: what a section read by someone else gives here.
+fn nothing() -> ConfigResult<ConfigMap> {
+    TableParser::new(RawTable::new("", BTreeMap::new())).finish()
 }
 
 /// Parses `P`, named `name` in `table`, before the rest of the table. If it is refused, the

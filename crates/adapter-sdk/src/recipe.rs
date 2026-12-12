@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rulelink_model::{AddError, IdPrefix, RuleId, RuleStatus};
+use rulelink_model::{AddError, DraftError, IdPrefix, RuleId, RuleStatus};
 
 use crate::{CancellationToken, ConfigResult, RawTable, SourceStorage, StorageError};
 
@@ -164,12 +164,22 @@ pub enum Change {
     },
     /// A proposal was not imported: its statement is already known.
     Skipped {
-        /// Its position among the proposals the Recipe found, from 1.
-        proposal: usize,
+        /// What its source names it by: its position in a file (`proposal 2`) or the key of
+        /// its issue (`FAC-12`).
+        proposal: String,
         /// Its title.
         title: String,
         /// Where the statement is already found.
         same_as: SameAs,
+    },
+    /// A candidate found in an outside source was not imported: it is not a valid Rule.
+    NotImported {
+        /// What its source names it by, as for [`Change::Skipped`].
+        proposal: String,
+        /// Its title, as found.
+        title: String,
+        /// Why it is not a valid Rule.
+        reason: DraftError,
     },
 }
 
@@ -178,8 +188,13 @@ pub enum Change {
 pub enum SameAs {
     /// A Rule of the Source, in any status.
     Rule(RuleId),
-    /// An earlier proposal of the same run, by its position.
-    Proposal(usize),
+    /// An earlier proposal of the same run.
+    Proposal {
+        /// What its source names it by. Several Rules of one issue share it.
+        proposal: String,
+        /// Its title, which tells apart the Rules of one issue.
+        title: String,
+    },
 }
 
 /// What the Recipe wants the core to do next.

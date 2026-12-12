@@ -4,12 +4,10 @@
 mod asker;
 mod runner;
 
-use std::collections::BTreeMap;
-
 use rulelink_adapter_sdk::{
     ConfigResult, Preparation, RawTable, Recipe, RecipeContext, WithWarnings,
 };
-use rulelink_recipes::FileImport;
+use rulelink_recipes::{FileImport, JiraImport};
 
 pub use asker::{Asker, Reply, yes_no};
 pub use rulelink_adapter_sdk::{
@@ -39,10 +37,21 @@ struct RecipeEntry {
 }
 
 /// The Recipes built into this version.
-const RECIPES: &[RecipeEntry] = &[RecipeEntry {
-    id: FileImport::ID,
-    create: create::<FileImport>,
-}];
+const RECIPES: &[RecipeEntry] = &[
+    RecipeEntry {
+        id: FileImport::ID,
+        create: create::<FileImport>,
+    },
+    RecipeEntry {
+        id: JiraImport::ID,
+        create: create::<JiraImport>,
+    },
+];
+
+/// The identifier of every Recipe built into this version.
+pub(crate) fn identifiers() -> Vec<&'static str> {
+    RECIPES.iter().map(|entry| entry.id).collect()
+}
 
 /// Runs the Recipe named `id` against `project` until it is done, answering its Questions
 /// from `answers` (`<id>=<value>`, as `--answer` gives them) first, then through `asker`.
@@ -84,8 +93,7 @@ async fn prepared(
     entry: &RecipeEntry,
     asker: &mut dyn Asker,
 ) -> Result<Box<dyn Recipe>, Error> {
-    // `[recipe.<id>]` is not read from `rulelink.toml` yet: every Recipe gets an empty block.
-    let settings = RawTable::new(format!("recipe.{}", entry.id), BTreeMap::new());
+    let settings = project.recipe_settings(entry.id)?;
     let created = (entry.create)(settings, &project.recipe_context()?).map_err(|cause| {
         ConfigError::Recipe {
             id: entry.id,

@@ -87,7 +87,7 @@ impl Recipe for FileImport {
                 Err(err) => return Err(RecipeError::Internal(err.to_string())),
             };
         let outcomes = import(&self.context, proposals).await?;
-        Ok(Step::Done(summary(outcomes)).into())
+        Ok(Step::Done(summary(outcomes, Vec::new())).into())
     }
 }
 
