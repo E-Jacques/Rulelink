@@ -3,13 +3,15 @@ inheritedBy:
   language: 'rust'
 fileGroups:
   sources: ['src/**/*', 'tests/**/*', 'Cargo.toml']
+  # Workspace files that change what format and lint report.
+  checkSettings: ['/clippy.toml', '/Cargo.toml', '/Cargo.lock']
 tasks:
   format:
     command: 'cargo fmt --check'
-    inputs: ['@group(sources)']
+    inputs: ['@group(sources)', '@group(checkSettings)']
   lint:
     command: 'cargo clippy --all-targets -- -D warnings'
-    inputs: ['@group(sources)']
+    inputs: ['@group(sources)', '@group(checkSettings)']
   test:
     command: 'cargo nextest run --no-tests=pass'
     inputs: ['@group(sources)']

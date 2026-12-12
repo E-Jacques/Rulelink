@@ -15,6 +15,14 @@ projects:
 vcs:
   client: 'git'
   defaultBranch: 'main'
+  # The format and lint CI runs first, before anything leaves the machine. Cargo is called
+  # directly: its incremental cache follows lint settings and dependency crates, which moon's
+  # task inputs do not.
+  hooks:
+    pre-push:
+      - 'cargo fmt --all --check'
+      - 'cargo clippy --quiet --workspace --all-targets -- -D warnings'
+  sync: true
 constraints:
   enforceLayerRelationships: false
   tagRelationships:

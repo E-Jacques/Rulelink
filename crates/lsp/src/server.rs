@@ -37,6 +37,10 @@ impl Entrypoint for LspEntrypoint {
     }
 
     /// On the error output: standard output carries protocol messages only.
+    #[expect(
+        clippy::disallowed_macros,
+        reason = "the server has no Presenter; its own failure message is not outside text"
+    )]
     fn report_failure(&self, failure: &dyn std::fmt::Display) {
         eprintln!("{}: {failure}", self.name());
     }

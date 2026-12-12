@@ -27,7 +27,13 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
-            eprintln!("xtask: {msg}");
+            #[expect(
+                clippy::disallowed_macros,
+                reason = "a maintainer tool, never shipped: it reports to its own terminal"
+            )]
+            {
+                eprintln!("xtask: {msg}");
+            }
             ExitCode::FAILURE
         }
     }
