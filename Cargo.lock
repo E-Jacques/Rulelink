@@ -1521,7 +1521,6 @@ dependencies = [
  "rulelink-adapter-sdk",
  "rulelink-check",
  "rulelink-config",
- "rulelink-import",
  "rulelink-input",
  "rulelink-link",
  "rulelink-model",

@@ -84,6 +84,7 @@ const NAVIGATION = [
       { dir: 'developers' },
       { dir: 'release-notes' },
       { tree: 'reference/configuration' },
+      { tree: 'reference/recipes' },
       { slug: 'reference/glossary' },
     ],
   },

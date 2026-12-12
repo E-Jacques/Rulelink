@@ -1,11 +1,11 @@
 ---
 title: Proposals file
-description: The JSON file that lists candidate Rules for rulelink import file, and what each field may hold.
+description: The JSON file that lists candidate Rules for the file-import Recipe, and what each field may hold.
 ---
 
 # Proposals file
 
-A proposals file lists candidate Rules, called proposals, for [`rulelink import file`](../cli/import-file.md). Each proposal that is imported becomes a `proposed` Rule. You can write the file by hand, convert it from another tool, or let an AI agent write it.
+A proposals file lists candidate Rules, called proposals, for the [`file-import`](../reference/recipes/file-import.md) Recipe. Each proposal that is imported becomes a `proposed` Rule. You can write the file by hand, convert it from another tool, or let an AI agent write it.
 
 Only this format is read. An export from another tool, such as Jira or a spreadsheet, must be converted into it first.
 
@@ -64,7 +64,7 @@ Leave out a key you do not use: `null` is not accepted in its place. Any other k
 
 ## Statements already known
 
-A proposal whose statement is already known is skipped, not imported: see [`rulelink import file`](../cli/import-file.md#what-it-creates-and-skips). Two statements are the same when they differ only by case, accents and extra spaces. `Every invoice has a number.` and `every  INVOICE has a number.` are the same statement.
+A proposal whose statement is already known is skipped, not imported: see [`file-import`](../reference/recipes/file-import.md#what-it-creates-and-skips). Two statements are the same when they differ only by case, accents and extra spaces. `Every invoice has a number.` and `every  INVOICE has a number.` are the same statement.
 
 So if you change the statement of a Rule after importing it, importing the old file again proposes the old statement as a new Rule.
 

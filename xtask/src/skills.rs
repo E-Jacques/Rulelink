@@ -493,7 +493,7 @@ mod tests {
             leaf(&["where"], &[]),
             leaf(&["rules", "approve"], &[]),
             leaf(&["rules", "list"], &["--status"]),
-            leaf(&["import", "file"], &["--dry-run"]),
+            leaf(&["recipe", "exec"], &["--answer"]),
         ]
     }
 
@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn real_commands_and_options_pass() {
-        let body = "Run `rulelink context src/a.rs --format json`, then `rulelink where RULE-1`.\n\n```bash\nrulelink import file rulelink-proposals.json --dry-run\nrulelink --version\n```\n\nCite `RL005` if needed.\n";
+        let body = "Run `rulelink context src/a.rs --format json`, then `rulelink where RULE-1`.\n\n```bash\nrulelink recipe exec file-import --answer path=rulelink-proposals.json\nrulelink --version\n```\n\nCite `RL005` if needed.\n";
         let found = problems_of("ok", body);
         assert!(found.is_empty(), "{found:?}");
     }
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn chained_commands_are_each_checked() {
-        let body = "```bash\nrulelink import file p.json && rulelink check --format json\ncd app && rulelink check --changed\n```\n";
+        let body = "```bash\nrulelink recipe exec file-import --answer path=p.json && rulelink check --format json\ncd app && rulelink check --changed\n```\n";
         let found = problems_of("chain", body);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("--changed"), "{found:?}");

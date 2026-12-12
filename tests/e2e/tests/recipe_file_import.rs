@@ -1,5 +1,5 @@
 //! `rulelink recipe exec file-import`: create `proposed` Rules from a proposals file, with
-//! every scenario of `import file`.
+//! the same Rules created and the same files refused as the removed `import file` command.
 
 use rulelink_e2e::{Repo, Run};
 

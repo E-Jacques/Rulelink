@@ -34,27 +34,12 @@ Rulelink reads one format: a [proposals file](../concepts/proposals-file.md). Co
 
 Treat the text you bring in as untrusted. It is a list of candidates, not a list of Rules. Do not copy the numbers of the other tool as Identifiers: Rulelink allocates them. Keep the other tool's reference in `origin` instead.
 
-## Preview the import
-
-See what would happen, without changing anything:
-
-```bash
-rulelink import file proposals.json --dry-run
-```
-
-```text
-Would create RULE-001 (proposed): Invoice has a number
-Would create RULE-002 (proposed): Discount is capped
-2 to create, 0 to skip
-Nothing was changed (dry run).
-```
-
-If the file is invalid, the command lists every proposal at fault and changes nothing. Fix them and run it again.
-
 ## Import the proposals
 
+Run the [`file-import`](../reference/recipes/file-import.md) Recipe with the path of the file:
+
 ```bash
-rulelink import file proposals.json
+rulelink recipe exec file-import --answer path=proposals.json
 ```
 
 ```text
@@ -62,6 +47,8 @@ Created RULE-001 (proposed): Invoice has a number
 Created RULE-002 (proposed): Discount is capped
 2 created, 0 skipped
 ```
+
+If the file is invalid, the Recipe lists every proposal at fault and changes nothing. Fix them and run it again. There is no preview: every Rule it creates is `proposed`, and you review each one below.
 
 Running the same import again creates nothing: a proposal whose statement is already in the Source is skipped. Rejected Rules count too, so a rule a person declined is not proposed again.
 
@@ -89,7 +76,7 @@ rulelink rules reject RULE-001
 
 ## What is not available yet
 
-Reading other formats directly, for example from Jira or a CSV file, is announced. It is not available in this version. The [Roadmap](../roadmap.md) lists what comes next.
+Reading other formats directly, for example from Jira or a CSV file, is announced as more Recipes. It is not available in this version. The [Roadmap](../roadmap.md) lists what comes next.
 
 ## Next steps
 
@@ -97,5 +84,6 @@ Reading other formats directly, for example from Jira or a CSV file, is announce
 - [Use Rulelink with an AI agent](use-rulelink-with-an-ai-agent.md)
 - [Write a good Rule](write-a-good-rule.md)
 - [Manage a Rule's lifecycle](manage-a-rule-lifecycle.md)
-- [`rulelink import file`](../cli/import-file.md)
+- [`rulelink recipe exec`](../cli/recipe-exec.md)
+- [Recipes](../concepts/recipes.md)
 - [`rulelink rules list`](../cli/rules-list.md)

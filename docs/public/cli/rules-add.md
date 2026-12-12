@@ -41,4 +41,4 @@ Values can be written in any language. They may hold line breaks and tabs, but n
 
 - [`rulelink rules approve`](rules-approve.md)
 - [`rulelink rules list`](rules-list.md)
-- [`rulelink import file`](import-file.md), to create several Rules from a file
+- [`rulelink recipe exec`](recipe-exec.md), to create several Rules from a proposals file with the `file-import` Recipe

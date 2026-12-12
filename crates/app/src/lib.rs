@@ -3,7 +3,6 @@
 pub mod checks;
 pub mod doctor;
 mod error;
-pub mod import;
 pub mod init;
 pub mod links;
 pub mod recipe;
