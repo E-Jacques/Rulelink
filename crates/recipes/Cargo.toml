@@ -17,6 +17,8 @@ external-services.workspace = true
 rulelink-adapter-sdk.workspace = true
 rulelink-import.workspace = true
 rulelink-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 rulelink-adapter-json.workspace = true

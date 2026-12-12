@@ -5,9 +5,9 @@ use std::sync::OnceLock;
 
 use external_services::jira_api::{self, EditionChoice, Issue, JiraClient, JiraConfig, JiraError};
 use rulelink_adapter_sdk::{
-    ConfigError, Preparation, Problem, RawValue, RecipeError, required_text,
+    ConfigError, Preparation, Problem, RawValue, RecipeContext, RecipeError, Step, required_text,
 };
-use rulelink_import::{Candidate, Refused, RegexExtractor};
+use rulelink_import::{Candidate, Proposals, Refused, RegexExtractor};
 use rulelink_model::Origin;
 
 /// The variable holding the e-mail address of the account (Cloud).
@@ -156,6 +156,20 @@ impl JiraSource {
         self.client
             .get()
             .ok_or_else(|| RecipeError::Internal("the Jira Recipe was not prepared".to_owned()))
+    }
+
+    /// Imports the Rules written in `issues` into the Source of `context`: the Step every
+    /// Jira Recipe ends with.
+    pub(crate) async fn import(
+        &self,
+        context: &RecipeContext,
+        issues: &[Issue],
+    ) -> Result<Step, RecipeError> {
+        let (candidates, mut refused) = self.candidates(issues);
+        let (proposals, invalid) = Proposals::from_candidates(candidates);
+        refused.extend(invalid);
+        let outcomes = crate::import::import(context, proposals).await?;
+        Ok(Step::Done(crate::import::summary(outcomes, refused)))
     }
 
     /// The Rules written in each issue, in order. Those of an issue whose key or address
