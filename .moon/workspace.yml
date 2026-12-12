@@ -15,6 +15,12 @@ projects:
 vcs:
   client: 'git'
   defaultBranch: 'main'
+  # Same format and lint as CI, before anything leaves the machine. moon caches each task by
+  # its inputs, so only the projects whose files changed run again.
+  hooks:
+    pre-push:
+      - 'moon run :format :lint'
+  sync: true
 constraints:
   enforceLayerRelationships: false
   tagRelationships:
