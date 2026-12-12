@@ -34,6 +34,7 @@ pub fn run() -> Result<(), String> {
     let mut errors = Vec::new();
     check_forbidden(&meta, &mut errors);
     check_main(&meta, &mut errors);
+    check_standalone(&meta, &mut errors);
     check_workspace_deps(&meta, &mut errors);
     if errors.is_empty() {
         Ok(())
@@ -80,6 +81,27 @@ fn check_forbidden(meta: &Value, errors: &mut Vec<String>) {
                     }
                     stack.push(dep);
                 }
+            }
+        }
+    }
+}
+
+/// Crates that know nothing of Rules: they reach no Rulelink crate.
+const STANDALONE: &[&str] = &["external-services"];
+
+fn check_standalone(meta: &Value, errors: &mut Vec<String>) {
+    for pkg in meta["packages"].as_array().into_iter().flatten() {
+        let Some(name) = pkg["name"].as_str() else {
+            continue;
+        };
+        if !STANDALONE.contains(&name) {
+            continue;
+        }
+        for dep in pkg["dependencies"].as_array().into_iter().flatten() {
+            if let Some(dep_name) = dep["name"].as_str().filter(|n| n.starts_with("rulelink")) {
+                errors.push(format!(
+                    "rule `standalone`: `{name}` depends on `{dep_name}`; it must know nothing of Rules"
+                ));
             }
         }
     }
