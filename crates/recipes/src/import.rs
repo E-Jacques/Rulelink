@@ -1,9 +1,9 @@
 //! The import Step the import Recipes share: reconcile candidate Rules with the Source, write
 //! the new ones as `proposed`, and say what became of each.
 
-use rulelink_adapter_sdk::{RecipeContext, RecipeError, Summary};
+use rulelink_adapter_sdk::{Change, RecipeContext, RecipeError, SameAs, Summary};
 use rulelink_import::{Imported, Outcome, Proposals, SameStatement};
-use rulelink_model::AddError;
+use rulelink_model::{AddError, RuleStatus};
 
 /// Adds each proposal the Source does not know yet as a `proposed` Rule, under an Identifier
 /// Rulelink allocates. The Source is written once, and only if a Rule was created.
@@ -34,30 +34,32 @@ pub(crate) async fn import(
     Ok(outcomes)
 }
 
-/// One line per proposal, then the totals: `Created RULE-004 (proposed): Title`,
-/// `Skipped proposal 2 (Title): same statement as RULE-001`, `1 created, 1 skipped`.
-pub(crate) fn summary(outcomes: &[Outcome]) -> Summary {
-    let mut lines: Vec<String> = outcomes.iter().map(line).collect();
-    let created = outcomes.iter().filter(|o| o.is_created()).count();
-    let skipped = outcomes.len() - created;
-    lines.push(format!("{created} created, {skipped} skipped"));
-    Summary(lines)
+/// What became of each proposal, as data for the application to show.
+pub(crate) fn summary(outcomes: Vec<Outcome>) -> Summary {
+    Summary {
+        changes: outcomes.into_iter().map(change).collect(),
+    }
 }
 
-fn line(outcome: &Outcome) -> String {
+fn change(outcome: Outcome) -> Change {
     let Outcome {
         number,
         title,
         result,
     } = outcome;
     match result {
-        Imported::Created(id) => format!("Created {id} (proposed): {title}"),
-        Imported::Skipped(same) => {
-            let known = match same {
-                SameStatement::Rule(id) => id.to_string(),
-                SameStatement::Proposal(first) => format!("proposal {first}"),
-            };
-            format!("Skipped proposal {number} ({title}): same statement as {known}")
-        }
+        Imported::Created(rule) => Change::Created {
+            rule,
+            status: RuleStatus::Proposed,
+            title,
+        },
+        Imported::Skipped(same) => Change::Skipped {
+            proposal: number,
+            title,
+            same_as: match same {
+                SameStatement::Rule(id) => SameAs::Rule(id),
+                SameStatement::Proposal(first) => SameAs::Proposal(first),
+            },
+        },
     }
 }

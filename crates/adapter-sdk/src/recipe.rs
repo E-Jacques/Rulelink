@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rulelink_model::{AddError, IdPrefix};
+use rulelink_model::{AddError, IdPrefix, RuleId, RuleStatus};
 
 use crate::{CancellationToken, ConfigResult, RawTable, SourceStorage, StorageError};
 
@@ -94,23 +94,44 @@ pub struct Choice {
     pub label: String,
 }
 
-/// The values given for a Question: one for text and yes/no, the chosen option identifiers
-/// for a choice. The core never judges them: the Recipe accepts or refuses them.
+/// The Answer to a Question, of the Question's kind. The application turns what the person
+/// typed into it (`y` into `YesNo(true)`, an option's number into its identifier); the Recipe
+/// decides whether it is acceptable.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Answer(pub Vec<String>);
+pub enum Answer {
+    /// To a [`QuestionKind::Text`] Question: the text, as typed.
+    Text(String),
+    /// To a [`QuestionKind::YesNo`] Question.
+    YesNo(bool),
+    /// To a [`QuestionKind::Choice`] Question: the identifiers of the chosen options, in the
+    /// order given.
+    Choice(Vec<String>),
+}
 
 impl Answer {
-    /// Every value, in the order given.
+    /// The text, for an Answer to a text Question.
     #[must_use]
-    pub fn values(&self) -> &[String] {
-        &self.0
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            _ => None,
+        }
     }
 
-    /// The value, when exactly one was given.
+    /// Yes or no, for an Answer to a yes/no Question.
     #[must_use]
-    pub fn single(&self) -> Option<&str> {
-        match self.0.as_slice() {
-            [one] => Some(one),
+    pub fn yes_no(&self) -> Option<bool> {
+        match self {
+            Self::YesNo(yes) => Some(*yes),
+            _ => None,
+        }
+    }
+
+    /// The chosen option identifiers, for an Answer to a choice Question.
+    #[must_use]
+    pub fn chosen(&self) -> Option<&[String]> {
+        match self {
+            Self::Choice(ids) => Some(ids),
             _ => None,
         }
     }
@@ -121,10 +142,45 @@ impl Answer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Memo(pub String);
 
-/// What a Recipe has to say when the run ends: lines for the person, such as the Rules
-/// created and skipped.
+/// What a Recipe changed, for the application to show in its own way (sentences in the
+/// terminal, records in a machine-readable output). Empty when nothing changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Summary(pub Vec<String>);
+pub struct Summary {
+    /// Each change, in the order the Recipe made or considered it.
+    pub changes: Vec<Change>,
+}
+
+/// One thing a Recipe did, or chose not to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// A Rule was created.
+    Created {
+        /// Its new Identifier.
+        rule: RuleId,
+        /// Its status.
+        status: RuleStatus,
+        /// Its title.
+        title: String,
+    },
+    /// A proposal was not imported: its statement is already known.
+    Skipped {
+        /// Its position among the proposals the Recipe found, from 1.
+        proposal: usize,
+        /// Its title.
+        title: String,
+        /// Where the statement is already found.
+        same_as: SameAs,
+    },
+}
+
+/// Where the statement of a skipped proposal is already found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SameAs {
+    /// A Rule of the Source, in any status.
+    Rule(RuleId),
+    /// An earlier proposal of the same run, by its position.
+    Proposal(usize),
+}
 
 /// What the Recipe wants the core to do next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,10 +253,10 @@ pub struct Entry {
 /// let question = Question { id: "path".into(), text: "Which file?".into(), kind: QuestionKind::Text };
 /// let mut history = History::default();
 /// history.push(Entry {
-///     event: Event::Asked { question, answer: Answer(vec!["p.json".into()]) },
+///     event: Event::Asked { question, answer: Answer::Text("p.json".into()) },
 ///     memo: None,
 /// });
-/// assert_eq!(history.answer(&"path".into()).and_then(Answer::single), Some("p.json"));
+/// assert_eq!(history.answer(&"path".into()).and_then(Answer::text), Some("p.json"));
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History(Vec<Entry>);

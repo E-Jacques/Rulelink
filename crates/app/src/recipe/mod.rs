@@ -7,12 +7,14 @@ mod runner;
 use std::collections::BTreeMap;
 
 use rulelink_adapter_sdk::{
-    ConfigResult, Preparation, RawTable, Recipe, RecipeContext, Summary, WithWarnings,
+    ConfigResult, Preparation, RawTable, Recipe, RecipeContext, WithWarnings,
 };
 use rulelink_recipes::FileImport;
 
-pub use asker::{Asker, Reply};
-pub use rulelink_adapter_sdk::{Answer, Choice, Question, QuestionId, QuestionKind};
+pub use asker::{Asker, Reply, yes_no};
+pub use rulelink_adapter_sdk::{
+    Answer, Change, Choice, Question, QuestionId, QuestionKind, SameAs, Summary,
+};
 
 use asker::PresetAnswers;
 

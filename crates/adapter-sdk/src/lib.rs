@@ -24,8 +24,8 @@ pub use error::Error;
 pub use map::{ConfigMap, Property, UndeclaredProperty};
 pub use path::{OutsideProject, ProjectPath};
 pub use recipe::{
-    Answer, Choice, Entry, Event, History, Memo, Next, Preparation, Question, QuestionId,
-    QuestionKind, Recipe, RecipeContext, RecipeError, Step, Summary,
+    Answer, Change, Choice, Entry, Event, History, Memo, Next, Preparation, Question, QuestionId,
+    QuestionKind, Recipe, RecipeContext, RecipeError, SameAs, Step, Summary,
 };
 pub use report::{ConfigError, ConfigResult, Problem, Warning, WithWarnings};
 pub use storage::{

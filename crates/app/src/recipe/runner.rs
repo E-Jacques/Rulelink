@@ -1,6 +1,6 @@
 //! Runs a Recipe Step by Step, keeping the history it is given back each time (Memento).
 
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 
 use rulelink_adapter_sdk::{
     CancellationToken, Entry, Event, History, Memo, Next, Question, QuestionId, Recipe, Step,
@@ -54,15 +54,19 @@ pub(crate) async fn run(
 #[derive(Default)]
 struct Run {
     history: History,
-    /// Whether the last Answer to each Question was given in advance.
-    in_advance: BTreeMap<QuestionId, bool>,
+    /// The Questions whose last Answer was given in advance.
+    in_advance: HashSet<QuestionId>,
 }
 
 impl Run {
     async fn ask(&mut self, asker: &mut dyn Asker, question: Question) -> Result<Event, Error> {
         match asker.ask(&question).await? {
             Reply::Answer { answer, in_advance } => {
-                self.in_advance.insert(question.id.clone(), in_advance);
+                if in_advance {
+                    self.in_advance.insert(question.id.clone());
+                } else {
+                    self.in_advance.remove(&question.id);
+                }
                 Ok(Event::Asked { question, answer })
             }
             Reply::Cancelled => Err(Error::Interrupted(format!(
@@ -86,7 +90,7 @@ impl Run {
                 "a Recipe refused an Answer to {id}, which it never asked"
             )));
         };
-        if self.in_advance.get(&id).copied().unwrap_or(false) {
+        if self.in_advance.contains(&id) {
             return Err(InputError::RefusedAnswer {
                 question: id,
                 reason,
@@ -130,13 +134,15 @@ impl Run {
 mod tests {
     use async_trait::async_trait;
     use rulelink_adapter_sdk::{
-        Answer, ConfigResult, Memo, Preparation, QuestionKind, RawTable, RecipeContext, RecipeError,
+        Answer, Change, ConfigResult, Memo, Preparation, QuestionKind, RawTable, RecipeContext,
+        RecipeError,
     };
+    use rulelink_model::{RuleId, RuleStatus};
 
     use super::*;
 
-    /// Asks `name` (with a memo), refuses `wrong`, and is done with the accepted name and the
-    /// memo it finds in the history.
+    /// Asks `name` (with a memo), refuses `wrong`, and is done creating one Rule whose title
+    /// holds the accepted name and the memo it finds in the history.
     struct Greeter;
 
     #[async_trait]
@@ -166,7 +172,7 @@ mod tests {
                     memo: Some(Memo("listed".to_owned())),
                 });
             };
-            if answer.single() == Some("wrong") {
+            if answer.text() == Some("wrong") {
                 let reason = "not that one".to_owned();
                 return Ok(Step::Reject {
                     question: id,
@@ -175,8 +181,15 @@ mod tests {
                 .into());
             }
             let memo = history.memo(&QuestionId::from("name")).cloned();
-            let line = format!("{} {:?}", answer.values().join(","), memo.map(|m| m.0));
-            Ok(Step::Done(Summary(vec![line])).into())
+            let title = format!("{} {:?}", answer.text().unwrap_or("?"), memo.map(|m| m.0));
+            let rule = RuleId::parse("RULE-001", "id")
+                .map_err(|e| RecipeError::Internal(e.to_string()))?;
+            let changes = vec![Change::Created {
+                rule,
+                status: RuleStatus::Proposed,
+                title,
+            }];
+            Ok(Step::Done(Summary { changes }).into())
         }
     }
 
@@ -199,7 +212,7 @@ mod tests {
 
     fn reply(value: &str, in_advance: bool) -> Reply {
         Reply::Answer {
-            answer: Answer(vec![value.to_owned()]),
+            answer: Answer::Text(value.to_owned()),
             in_advance,
         }
     }
@@ -221,7 +234,10 @@ mod tests {
         let replies = vec![reply("wrong", false), reply("Ada", false)];
         let (result, warnings) = run_with(replies, &CancellationToken::default()).await;
         let summary = result.unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(summary.0, ["Ada Some(\"listed\")"]);
+        assert!(
+            matches!(summary.changes.as_slice(), [Change::Created { title, .. }] if title == "Ada Some(\"listed\")"),
+            "{summary:?}"
+        );
         assert_eq!(warnings, ["not that one"]);
     }
 

@@ -70,11 +70,14 @@ impl Recipe for FileImport {
             }
             .into())
         };
-        let path = match answer.single() {
-            Some(path) if !path.trim().is_empty() => path,
-            Some(_) => return reject("give the path of a proposals file".to_owned()),
-            None => return reject(format!("give one value, not {}", answer.values().len())),
+        let Some(path) = answer.text() else {
+            return Err(RecipeError::Internal(format!(
+                "the core gave {answer:?} to the text Question {PATH}"
+            )));
         };
+        if path.trim().is_empty() {
+            return reject("give the path of a proposals file".to_owned());
+        }
         // A file the person named but that cannot be imported is refused, so that a typed
         // path is asked again; a disk failure is not theirs.
         let proposals =
@@ -84,7 +87,7 @@ impl Recipe for FileImport {
                 Err(err) => return Err(RecipeError::Internal(err.to_string())),
             };
         let outcomes = import(&self.context, proposals).await?;
-        Ok(Step::Done(summary(&outcomes)).into())
+        Ok(Step::Done(summary(outcomes)).into())
     }
 }
 
@@ -94,7 +97,7 @@ mod tests {
 
     use rulelink_adapter_json::JsonAdapter;
     use rulelink_adapter_sdk::{
-        AdapterContext, Answer, Entry, Event, RawValue, RuleWriter, StorageAdapter, Summary,
+        AdapterContext, Answer, Change, Entry, Event, RawValue, RuleWriter, StorageAdapter, Summary,
     };
 
     use super::*;
@@ -126,12 +129,12 @@ mod tests {
         .value
     }
 
-    fn answered(values: &[&str]) -> History {
+    fn answered(path: &str) -> History {
         let mut history = History::default();
         history.push(Entry {
             event: Event::Asked {
                 question: FileImport::path_question(),
-                answer: Answer(values.iter().map(|v| (*v).to_owned()).collect()),
+                answer: Answer::Text(path.to_owned()),
             },
             memo: None,
         });
@@ -154,11 +157,15 @@ mod tests {
         )
         .unwrap_or_else(|e| panic!("{e}"));
         let recipe = recipe(dir.path()).await;
-        let next = recipe.next(&answered(&["p.json"])).await;
-        let expected = Summary(vec![
-            "Created RULE-001 (proposed): T".to_owned(),
-            "1 created, 0 skipped".to_owned(),
-        ]);
+        let next = recipe.next(&answered("p.json")).await;
+        let expected = Summary {
+            changes: vec![Change::Created {
+                rule: rulelink_model::RuleId::parse("RULE-001", "id")
+                    .unwrap_or_else(|e| panic!("{e}")),
+                status: rulelink_model::RuleStatus::Proposed,
+                title: "T".to_owned(),
+            }],
+        };
         assert!(
             matches!(&next, Ok(Next { step: Step::Done(s), .. }) if *s == expected),
             "{next:?}"
@@ -166,18 +173,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn several_blank_or_unimportable_paths_are_refused_so_they_can_be_asked_again() {
+    async fn blank_or_unimportable_paths_are_refused_so_they_can_be_asked_again() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
         let recipe = recipe(dir.path()).await;
-        for (values, reason) in [
-            (&["a", "b"][..], "give one value, not 2"),
-            (&[" "][..], "give the path of a proposals file"),
+        for (path, reason) in [
+            (" ", "give the path of a proposals file"),
             (
-                &["missing.json"][..],
+                "missing.json",
                 "missing.json was not imported, nothing was changed: the file was not found",
             ),
         ] {
-            let next = recipe.next(&answered(values)).await;
+            let next = recipe.next(&answered(path)).await;
             assert!(
                 matches!(
                     &next,

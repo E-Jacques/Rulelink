@@ -5,7 +5,8 @@ use std::io::{BufRead, Read};
 
 use async_trait::async_trait;
 use rulelink_app::Error;
-use rulelink_app::recipe::{Answer, Asker, Question, QuestionKind, Reply};
+use rulelink_app::input::TextError;
+use rulelink_app::recipe::{Answer, Asker, Question, QuestionKind, Reply, yes_no};
 
 use crate::presenter::Presenter;
 
@@ -56,6 +57,11 @@ impl Asker for TerminalAsker<'_, '_> {
                         .notice("the line is longer than 64 KiB: type a shorter Answer")?;
                     continue;
                 }
+                Typed::NotText => {
+                    self.out
+                        .notice("the line is not UTF-8 text: type the Answer again")?;
+                    continue;
+                }
                 Typed::Nothing => {
                     // Leave the person's terminal on a new line.
                     self.out.prompt_line("")?;
@@ -87,6 +93,8 @@ enum Typed {
     Line(String),
     /// A line longer than [`MAX_LINE_BYTES`], read to its end and dropped.
     TooLong,
+    /// A line that is not UTF-8 text.
+    NotText,
     /// End of input, or Ctrl-C.
     Nothing,
 }
@@ -120,7 +128,7 @@ fn read_bounded(input: &mut impl BufRead) -> std::io::Result<Typed> {
         return Ok(Typed::Nothing);
     }
     if bytes.ends_with(b"\n") || u64::try_from(count).is_ok_and(|n| n < MAX_LINE_BYTES) {
-        return Ok(Typed::Line(text(&bytes)));
+        return Ok(line(bytes));
     }
     let mut rest = Vec::new();
     loop {
@@ -135,10 +143,19 @@ fn read_bounded(input: &mut impl BufRead) -> std::io::Result<Typed> {
     }
 }
 
-fn text(bytes: &[u8]) -> String {
-    let line = String::from_utf8_lossy(bytes);
-    let line = line.strip_suffix('\n').unwrap_or(&line);
-    line.strip_suffix('\r').unwrap_or(line).to_owned()
+/// The line without its line break, if it is text within [`MAX_LINE_BYTES`].
+fn line(mut bytes: Vec<u8>) -> Typed {
+    if bytes.ends_with(b"\n") {
+        bytes.pop();
+    }
+    if bytes.ends_with(b"\r") {
+        bytes.pop();
+    }
+    match rulelink_app::input::text(bytes, MAX_LINE_BYTES) {
+        Ok(text) => Typed::Line(text),
+        Err(TextError::TooLarge { .. }) => Typed::TooLong,
+        Err(TextError::NotUtf8) => Typed::NotText,
+    }
 }
 
 /// What the person typed, as an Answer: the text as typed, `yes` or `no`, or the identifiers
@@ -146,12 +163,10 @@ fn text(bytes: &[u8]) -> String {
 /// whether the Answer is acceptable is for the Recipe to decide.
 fn parse(kind: &QuestionKind, line: &str) -> Result<Answer, String> {
     match kind {
-        QuestionKind::Text => Ok(Answer(vec![line.to_owned()])),
-        QuestionKind::YesNo => match line.trim().to_ascii_lowercase().as_str() {
-            "y" | "yes" => Ok(Answer(vec!["yes".to_owned()])),
-            "n" | "no" => Ok(Answer(vec!["no".to_owned()])),
-            _ => Err(format!("`{}`: type yes or no", line.trim())),
-        },
+        QuestionKind::Text => Ok(Answer::Text(line.to_owned())),
+        QuestionKind::YesNo => yes_no(line)
+            .map(Answer::YesNo)
+            .ok_or_else(|| format!("`{}`: type yes or no", line.trim())),
         QuestionKind::Choice { options, multiple } => {
             let chosen = line
                 .split([',', ' '])
@@ -172,7 +187,7 @@ fn parse(kind: &QuestionKind, line: &str) -> Result<Answer, String> {
                 .collect::<Result<Vec<_>, _>>()?;
             match (chosen.len(), multiple) {
                 (0, _) => Err("type the number of an option".to_owned()),
-                (1, _) | (_, true) => Ok(Answer(chosen)),
+                (1, _) | (_, true) => Ok(Answer::Choice(chosen)),
                 (_, false) => Err("choose only one option".to_owned()),
             }
         }
@@ -200,11 +215,11 @@ mod tests {
     fn numbers_become_the_identifiers_of_the_options() {
         assert_eq!(
             parse(&choice(true), "1, 3"),
-            Ok(Answer(vec!["FAC-1".to_owned(), "FAC-3".to_owned()]))
+            Ok(Answer::Choice(vec!["FAC-1".to_owned(), "FAC-3".to_owned()]))
         );
         assert_eq!(
             parse(&choice(false), " 2 "),
-            Ok(Answer(vec!["FAC-2".to_owned()]))
+            Ok(Answer::Choice(vec!["FAC-2".to_owned()]))
         );
     }
 
@@ -221,12 +236,10 @@ mod tests {
     fn text_is_kept_as_typed_and_yes_no_is_normalised() {
         assert_eq!(
             parse(&QuestionKind::Text, " a = b "),
-            Ok(Answer(vec![" a = b ".to_owned()]))
+            Ok(Answer::Text(" a = b ".to_owned()))
         );
-        assert_eq!(
-            parse(&QuestionKind::YesNo, "Y"),
-            Ok(Answer(vec!["yes".to_owned()]))
-        );
+        assert_eq!(parse(&QuestionKind::YesNo, "Y"), Ok(Answer::YesNo(true)));
+        assert_eq!(parse(&QuestionKind::YesNo, "no"), Ok(Answer::YesNo(false)));
     }
 
     #[test]
@@ -240,7 +253,16 @@ mod tests {
 
     #[test]
     fn the_line_break_is_not_part_of_the_answer() {
-        assert_eq!(text(b"proposals.json\r\n"), "proposals.json");
-        assert_eq!(text(b"last line"), "last line");
+        let typed = |bytes: &[u8]| match line(bytes.to_vec()) {
+            Typed::Line(text) => text,
+            _ => panic!("expected a line"),
+        };
+        assert_eq!(typed(b"proposals.json\r\n"), "proposals.json");
+        assert_eq!(typed(b"last line"), "last line");
+    }
+
+    #[test]
+    fn a_line_that_is_not_text_is_asked_again() {
+        assert!(matches!(line(vec![b'a', 0xff, b'\n']), Typed::NotText));
     }
 }

@@ -17,7 +17,7 @@
 
 - A Recipe never talks to the application or the person: every Question, warning and refusal goes through the core.
 - A Recipe keeps no state between two Steps: the core holds the history.
-- Rulelink does not judge Answers: the Recipe accepts or refuses them.
+- Rulelink only gives an Answer the shape of its Question (one text, `yes` or `no` as a boolean, option identifiers); the Recipe accepts or refuses it.
 - Rulelink imposes nothing on what a Recipe writes. A Recipe that imports with the import logic of [05](05-import.md) creates only `proposed` Rules and skips known statements; one that writes the Source by other means is not bound by this.
 
 ## 2. Release frame
@@ -105,7 +105,7 @@ The Recipe keeps nothing between two calls. Each `next` receives the whole histo
 | `Ask(Question)`      | Takes the Answer from `--answer`, otherwise asks the person through the `Asker`, then appends both to the history |
 | `Warn(message)`      | Passes it on to the application                                                                                   |
 | `Reject(id, reason)` | Shows the reason and asks the Question again; stops if the refused Answer came from `--answer`                    |
-| `Done(summary)`      | Ends the run; the summary (for example the Rules created and skipped) is passed on to the application             |
+| `Done(summary)`      | Ends the run; the summary is passed on to the application, which shows it in its own way                          |
 
 Each Step may carry a **memo**: opaque data, such as the issues already listed, that the core keeps in the history without reading it, so the Recipe does not fetch it again.
 
@@ -119,13 +119,15 @@ next([milestone = v1.3, issue = #42])     → reads #42, writes its Rules → Do
 
 A Recipe does its work inside a Step: it reads outside services with its own code, and writes through the Source it was given. Replaying a history on a Recipe gives the same Questions, which makes a Recipe testable with a plain history as input.
 
-### 4.4 Questions and Answers
+### 4.4 Questions, Answers and the summary
 
 - Three kinds: a choice in a list, one or several as the Recipe decides; free text; yes/no. A choice has an identifier and a label.
 - Each Question has an identifier, given by the Recipe and unique within it.
-- `--answer <id>=<value>` gives an Answer in advance. The core only splits at the first `=`; the Recipe reads the value. Several choices repeat the flag (`--answer issue=FAC-1402 --answer issue=FAC-1410`), since an outside identifier may contain a comma. Yes/no takes `yes` or `no`.
+- An Answer has the kind of its Question: `Text(String)`, `YesNo(bool)` or `Choice(option identifiers)`. The application turns what the person typed into it (`y` into `YesNo(true)`, an option's number into its identifier), so a Recipe never reads `yes` as text.
+- `--answer <id>=<value>` gives an Answer in advance. The core splits at the first `=` and, when the Question is asked, shapes the values to its kind: a text or yes/no Question takes exactly one value, and yes/no takes `yes`, `no`, `y` or `n` in any case. A value that does not fit is a refused `--answer`. Several choices repeat the flag (`--answer issue=FAC-1402 --answer issue=FAC-1410`), since an outside identifier may contain a comma; the Recipe judges the identifiers.
 - An `--answer` whose identifier no Question of the Recipe uses is a warning that names the unknown identifier and the ones the Recipe uses. The run goes on.
 - The person cancels (Ctrl-C, refusing to choose): the run stops. What the Recipe wrote in earlier Steps stays written.
+- The summary is data, not text: a list of changes, each `Created { rule, status, title }` or `Skipped { proposal, title, same_as }`, where `same_as` is a Rule or an earlier proposal. The CLI writes one sentence per change and the totals (`Created RULE-004 (proposed): Title`, `1 created, 1 skipped`); a machine-readable output (section 8) only needs another renderer.
 
 ### 4.5 External services
 

@@ -13,11 +13,11 @@ Some Steps are Questions. Each has an identifier, unique within its Recipe, and 
 
 - **Text**: you type a value, such as a file path.
 - **Choice**: you pick one option in a list, or several when the Recipe allows it. In the terminal, type the number of an option; separate several numbers with commas.
-- **Yes/no**: you answer `yes` or `no`.
+- **Yes/no**: you answer `yes` or `no` (`y` and `n` work too, in any case).
 
-You can give an Answer in advance with `--answer <id>=<value>`; the Question is then not asked. For a choice, the value is the identifier of the option, and you repeat `--answer` to pick several. Answers are never read from `rulelink.toml`: the configuration describes the project, Answers describe one run.
+You can give an Answer in advance with `--answer <id>=<value>`; the Question is then not asked. A text or yes/no Question takes one value. For a choice, the value is the identifier of the option, and you repeat `--answer` to pick several. Answers are never read from `rulelink.toml`: the configuration describes the project, Answers describe one run.
 
-The Recipe decides whether an Answer is acceptable. A refused Answer typed in the terminal is asked again; a refused `--answer` stops the run.
+Rulelink refuses an `--answer` that does not fit its Question, such as `maybe` for a yes/no Question. Otherwise the Recipe decides whether an Answer is acceptable. A refused Answer typed in the terminal is asked again; a refused `--answer` stops the run.
 
 ## What a Recipe writes
 

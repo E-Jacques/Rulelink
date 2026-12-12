@@ -44,7 +44,8 @@ rulelink recipe exec file-import
 
 ## Answers
 
-- The Recipe, not Rulelink, decides whether an Answer is acceptable. When it refuses one typed in the terminal, it says why and asks again. When it refuses one given with `--answer`, the run stops with the reason.
+- A text or yes/no Question takes one value; a yes/no Question takes `yes`, `no`, `y` or `n`. Any other `--answer` for it stops the run with the reason.
+- Otherwise the Recipe, not Rulelink, decides whether an Answer is acceptable. When it refuses one typed in the terminal, it says why and asks again. When it refuses one given with `--answer`, the run stops with the reason.
 - An `--answer` whose identifier no Question of the Recipe used is not an error: a warning names it and the identifiers the Recipe used, and the run goes on.
 - To stop at a Question, press Ctrl-C or close the input (Ctrl-D). What the Recipe wrote in earlier Steps stays written.
 
