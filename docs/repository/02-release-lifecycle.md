@@ -25,7 +25,7 @@
 | Release pipeline: release-plz + dist, GitHub releases, npm package |  ●  |     |     |
 | Shell and PowerShell installers (amends ADR-0001, see ADR-0004)    |  ●  |     |     |
 | Docker image                                                       |     |  ●  |     |
-| crates.io publication of every library crate                       |     |  ●  |     |
+| crates.io publication of every crate (ADR-0009)                    |  ●  |     |     |
 | Signed artefacts, SBOM, build provenance attestations              |  ●  |     |     |
 | Homebrew, Scoop, winget                                            |     |  ●  |     |
 | VS Code extension release (per-platform VSIX)                      |     |  ●  |     |
@@ -54,11 +54,11 @@ Public contracts are versioned independently of the binary, because they evolve 
 
 | Artefact                                                                                                      | Scheme                                       | Strategy                                                                               | Published to                                                                                       |
 | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `rulelink` binary (`rulelink-cli`)                                                                            | SemVer, `0.x` until the format is frozen     | Lockstep with every internal crate (`workspace.package.version`)                       | GitHub releases (archives, shell and PowerShell installers), npm (V1: crates.io, Docker, Homebrew) |
-| Other library crates (`registry`, `link`, `check`, `import`, `publish`, `config`, `app`, `lsp`, `adapters/*`) | Same as the binary                           | Lockstep, published in dependency order by release-plz                                 | crates.io from V1                                                                                  |
+| `rulelink` binary (`rulelink-cli`)                                                                            | SemVer, `0.x` until the format is frozen     | Lockstep with every internal crate (`workspace.package.version`)                       | GitHub releases (archives, shell and PowerShell installers), npm, crates.io (V1: Docker, Homebrew) |
+| Other library crates (`registry`, `link`, `check`, `import`, `publish`, `config`, `app`, `lsp`, `adapters/*`) | Same as the binary                           | Lockstep, published in dependency order by release-plz                                 | crates.io                                                                                          |
 | `xtask`, `rulelink-e2e`                                                                                       | —                                            | `publish = false`                                                                      | —                                                                                                  |
-| `rulelink-model`                                                                                              | SemVer, `1.x` from the first public release  | Independent, checked by `cargo-semver-checks`                                          | crates.io from V1                                                                                  |
-| `rulelink-adapter-sdk`                                                                                        | SemVer                                       | Independent, checked by `cargo-semver-checks`                                          | crates.io from V1                                                                                  |
+| `rulelink-model`                                                                                              | SemVer, `1.x` from the first public release  | Independent, checked by `cargo-semver-checks`                                          | crates.io                                                                                          |
+| `rulelink-adapter-sdk`                                                                                        | SemVer                                       | Independent, checked by `cargo-semver-checks`                                          | crates.io                                                                                          |
 | Rule file format                                                                                              | Integer (`"format": 1`)                      | Bumped only on breaking change                                                         | JSON Schema in `schemas/`                                                                          |
 | External adapter protocol                                                                                     | `major.minor` (`1.0`)                        | Negotiated at `initialize` ([architecture/02](../architecture/02-sources-of-truth.md)) | JSON Schema                                                                                        |
 | JSON output schemas                                                                                           | `name/vN`                                    | One version per breaking change                                                        | JSON Schema                                                                                        |
@@ -83,7 +83,7 @@ sequenceDiagram
     Dev->>GH: merges the release PR
     GH->>RP: push on main
     RP->>GH: creates tags (rulelink-cli v0.4.0, rulelink-model v1.2.0...)
-    RP->>CH: V1: publishes changed library crates to crates.io
+    RP->>CH: publishes the crates whose version is not on crates.io yet
     GH->>DIST: tag rulelink-cli v0.4.0
     DIST->>DIST: build matrix (Linux musl x86_64 and arm64, macOS universal, Windows)
     DIST->>DIST: checksums, SBOM, signatures, provenance attestations
@@ -94,7 +94,7 @@ sequenceDiagram
 | Step                                                                  | Tool                                                                          | Release |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------- |
 | Version bumps, changelogs, tags                                       | release-plz                                                                   | MVP     |
-| crates.io publication                                                 | release-plz                                                                   | V1      |
+| crates.io publication                                                 | release-plz (`publish-crates` workflow)                                       | MVP     |
 | Cross-platform binaries, shell and PowerShell installers, npm wrapper | dist (formerly cargo-dist)                                                    | MVP     |
 | Homebrew                                                              | dist                                                                          | V1      |
 | Release dry run on every PR                                           | `dist plan` ([Repository structure](01-repository-structure.md), section 9.1) | MVP     |
@@ -114,22 +114,22 @@ sequenceDiagram
 
 ### 4.5 Compatibility, deprecation and support
 
-| Policy                    | Rule                                                                                                                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rule file format          | A binary reads every earlier format; `rulelink migrate` rewrites to the current one. Writing an older format is not supported                  |
-| External adapter protocol | A binary supports the current and the previous minor versions; a major change keeps the previous major for 12 months                           |
-| CLI flags and commands    | Deprecated items print a warning for at least one minor release before removal; removals only in a major release (or a `0.x` minor before 1.0) |
-| JSON outputs              | Stable within a schema version; a new version is opt-in (`--format json --schema-version 2`) for one minor release before becoming the default |
-| MSRV                      | Latest stable Rust minus two minor versions; raising it is a minor change, noted in the changelog                                              |
-| Support                   | Fixes on the latest minor; security fixes back-ported to the previous minor                                                                    |
-| Skills                    | A skill uses only commands of the binary with the same tag; it runs no version check ([architecture/07](../architecture/07-agent-integration.md))  |
+| Policy                    | Rule                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rule file format          | A binary reads every earlier format; `rulelink migrate` rewrites to the current one. Writing an older format is not supported                     |
+| External adapter protocol | A binary supports the current and the previous minor versions; a major change keeps the previous major for 12 months                              |
+| CLI flags and commands    | Deprecated items print a warning for at least one minor release before removal; removals only in a major release (or a `0.x` minor before 1.0)    |
+| JSON outputs              | Stable within a schema version; a new version is opt-in (`--format json --schema-version 2`) for one minor release before becoming the default    |
+| MSRV                      | Latest stable Rust minus two minor versions; raising it is a minor change, noted in the changelog                                                 |
+| Support                   | Fixes on the latest minor; security fixes back-ported to the previous minor                                                                       |
+| Skills                    | A skill uses only commands of the binary with the same tag; it runs no version check ([architecture/07](../architecture/07-agent-integration.md)) |
 
 ### 4.6 Supply-chain security
 
 - `cargo deny check` (advisories, licences, sources) on every PR and nightly.
 - GitHub Actions pinned by commit SHA; Dependabot or Renovate for updates.
 - Release binaries signed and published with checksums, SBOM and provenance attestations, so `gh attestation verify` can check them.
-- From V1, crates.io publication through trusted publishing from CI, with no long-lived token where the registry supports it (to be verified at implementation time).
+- crates.io publication through trusted publishing from CI (`.github/workflows/publish-crates.yml`), with no long-lived token. A crate that does not exist yet needs a _pending_ trusted publisher, registered on crates.io before the first run: repository `E-Jacques/rulelink`, workflow `publish-crates.yml`.
 
 ## 5. Entry points
 
@@ -156,13 +156,13 @@ Example `rulelink version --json`:
 
 ### 5.2 Maintainer commands (`xtask`)
 
-| Command                               | Effect                                                                                        | Release |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- | ------- |
-| `cargo xtask schemas`                 | Regenerates `schemas/` from the Rust types                                                    | MVP     |
-| `cargo xtask arch`                    | Checks the dependency rules ([Repository structure](01-repository-structure.md), section 6.2) | MVP     |
+| Command                               | Effect                                                                                         | Release |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------- | ------- |
+| `cargo xtask schemas`                 | Regenerates `schemas/` from the Rust types                                                     | MVP     |
+| `cargo xtask arch`                    | Checks the dependency rules ([Repository structure](01-repository-structure.md), section 6.2)  | MVP     |
 | `cargo xtask skills-lint`             | Validates skill front matter and links, and that skills use only shipped commands and Findings | MVP     |
-| `cargo xtask release-check`           | Verifies that format, protocol and schema versions in `version --json` match `schemas/`       | MVP     |
-| `cargo xtask mirror <action\|gitlab>` | Prepares the mirror repository content (used by CI)                                           | V2      |
+| `cargo xtask release-check`           | Verifies that format, protocol and schema versions in `version --json` match `schemas/`        | MVP     |
+| `cargo xtask mirror <action\|gitlab>` | Prepares the mirror repository content (used by CI)                                            | V2      |
 
 ## 6. Interactions
 
