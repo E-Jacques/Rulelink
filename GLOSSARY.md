@@ -115,6 +115,10 @@ _Avoid_: Remote source, Rulelink server, hub
 The organisation a Remote serves; it groups several projects, each with its own Rules.
 _Avoid_: Workspace, account
 
+**Session**:
+What `rulelink login` keeps on a machine to authenticate to one Remote and Tenant without signing in again; `rulelink logout` forgets it.
+_Avoid_: Login, credentials (alone)
+
 ## Documentation
 
 **Public documentation**:

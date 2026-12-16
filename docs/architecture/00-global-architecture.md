@@ -178,7 +178,7 @@ flowchart BT
     publish["rulelink-publish"]
     config["rulelink-config"]
     app["rulelink-app"]
-    adapters["adapters/*<br/>json, scan-fs, jira, confluence,<br/>csv, github, gitlab, external, git"]
+    adapters["adapters/*<br/>json, scan-fs, jira, confluence,<br/>csv, github, gitlab, external, git, remote"]
     cli["rulelink-cli (binary)"]
     lsp["rulelink-lsp"]
 
@@ -434,8 +434,8 @@ Common global options: `-C, --directory <DIR>`, `--config <FILE>`, `--format <hu
 
 | Topic             | Rule                                                                                                                                                                  |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Secrets           | Never in `rulelink.toml`. Environment variables (`RULELINK_JIRA_TOKEN`), `${env:VAR}` interpolation, or the OS keychain through `rulelink auth` (V1, `keyring` crate) |
-| Network           | Only remote adapters open connections. `check`, `explain`, `where` and `context` never call the network                                                               |
+| Secrets           | Never in `rulelink.toml`. Environment variables (`RULELINK_JIRA_TOKEN`, `RULELINK_TOKEN`), `${env:VAR}` interpolation, or the OS keychain (`keyring` crate): `rulelink login` keeps the session of a Remote there, or in a file only the user can read ([ADR-0009](../adr/0009-a-remote-holds-the-source-levels-and-results.md)) |
+| Network           | Only remote adapters open connections. Without a `[remote]`, `check`, `explain`, `where` and `context` never call the network. With one, every command reads the Remote (or its cache, offline) and `check` sends its result; a token goes only to the Remote URL, to an issuer whose endpoints are `https://`, and over `ssh` only to the host of that URL |
 | External adapters | Run only when declared in the configuration, with an explicit path or command. No automatic `PATH` discovery in CI                                                    |
 | Writes            | Atomic writes (temporary file, then rename). A file lock for the Rules storage is postponed (02, section 3)                                                           |
 | Imported content  | Text from Jira or issues is data. Skills present it to the agent as such                                                                                              |
@@ -498,6 +498,7 @@ Release frames (MVP, V1, V2), the feature-by-release table and the exit criteria
 | ADR-006 | Linking by `@rule` comment, lexical scan in the MVP, tree-sitter in V2                                                                                                          | Proposed | Works in every language from day one                                                                                                                                  |
 | ADR-007 | Identifiers never reused, thanks to sequences and the status of the rules kept in the source                                                                                    | Proposed | Guarantee required by the brief, verifiable offline                                                                                                                   |
 | ADR-008 | Remote sources read offline through a versioned snapshot                                                                                                                        | Proposed | `check` stays deterministic even with Jira as the source                                                                                                              |
+| ADR-009 | A Remote holds the Source, the levels and the results; the CLI checks locally ([ADR-0009](../adr/0009-a-remote-holds-the-source-levels-and-results.md)) | Proposed | One place for the Rules and policy of many repositories, without moving the checks off the developer's machine |
 | ADR-010 | Skills in Agent Skills format, distributed through `npx skills` and APM, with a direct copy as fallback                                                                         | Accepted | Confirmed choice: support every agent through community tooling                                                                                                       |
 | ADR-011 | Jira and Confluence: Cloud and Data Center editions behind a Bridge                                                                                                             | Accepted | Confirmed choice                                                                                                                                                      |
 | ADR-012 | MIT licence                                                                                                                                                                     | Proposed | Direction suggested by the brief                                                                                                                                      |
