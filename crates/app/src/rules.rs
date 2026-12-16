@@ -17,8 +17,7 @@ pub(crate) async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
     }
 }
 
-/// Reads the Rules, applies `change`, then saves what it changed: the whole Source once, or
-/// each changed Rule on the Remote.
+/// Reads the Rules, applies `change`, then saves them once.
 ///
 /// Any failure of `change` leaves the Rules as they were.
 async fn update_source<T>(
@@ -27,21 +26,28 @@ async fn update_source<T>(
 ) -> Result<T, Error> {
     let mut rule_set = read_source(project).await?;
     let out = change(&mut rule_set)?;
+    save(project, &rule_set).await?;
+    Ok(out)
+}
+
+/// Saves `changed`, the Rules [`read_source`] gave with a change applied: the whole Source
+/// at once, or each changed Rule on the Remote.
+async fn save(project: &Workspace, changed: &RuleSet) -> Result<(), Error> {
     match project.rules() {
         Rules::Local { source, .. } => {
-            source.write_ruleset(&rule_set).await?;
+            source.write_ruleset(changed).await?;
         }
         Rules::Remote { remote, rules, .. } => {
             // A change never adds, removes or renames a Rule: the two lists line up.
             let before = rules.select(None, None);
-            for (old, new) in before.into_iter().zip(rule_set.select(None, None)) {
+            for (old, new) in before.into_iter().zip(changed.select(None, None)) {
                 if old != new {
                     remote.replace_rule(new).await?;
                 }
             }
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Appends `draft` to the Source as a `proposed` Rule and returns its new Identifier. On a
@@ -162,11 +168,7 @@ pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bo
         .map_err(|e| Error::edit(e, project.source_path()))?;
     // Nothing to save: a hand-formatted Source keeps its layout.
     if changed {
-        update_source(project, |set| {
-            *set = rule_set;
-            Ok(())
-        })
-        .await?;
+        save(project, &rule_set).await?;
     }
     Ok(changed)
 }
