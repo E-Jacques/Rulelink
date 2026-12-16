@@ -31,8 +31,8 @@ All paths below start at the `url` of `[remote]`, such as `https://rules.acme.io
 | Key              | Required | Meaning                                                        |
 | ---------------- | -------- | -------------------------------------------------------------- |
 | `contract`       | yes      | The version of the contract the Remote follows. Only `1` exists. |
-| `ssh.address`    | no       | Where `ssh` connects to ask for a token.                       |
-| `oidc.issuer`    | no       | The OpenID Connect issuer people sign in with.                 |
+| `ssh.address`    | no       | Where `ssh` connects to ask for a token: `host` or `user@host`, where `host` is the host of `remote.url`, written with letters, digits, `.`, `-` and `_` only. Any other address is ignored. |
+| `oidc.issuer`    | no       | The OpenID Connect issuer people sign in with. Its configuration must name the same `issuer`, and every endpoint it lists must be `https://`. |
 | `oidc.client_id` | no       | The public client `rulelink login` uses. Required with `issuer`. |
 
 Rulelink reads it before it authenticates. A `contract` other than `1` stops every command with exit code `4`.

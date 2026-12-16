@@ -96,7 +96,13 @@ impl Cache {
     pub(crate) fn read(&self, url: &str) -> Option<Result<Cached, RemoteError>> {
         let text = std::fs::read_to_string(self.0.as_ref()?).ok()?;
         let kept: Value = serde_json::from_str(&text).ok()?;
-        let read_at = kept["read_at"].as_str()?.to_owned();
+        // Shown in a warning: only the form `keep` writes is read.
+        let read_at = kept["read_at"]
+            .as_str()
+            .filter(|at| {
+                at.len() == 20 && at.chars().all(|c| c.is_ascii_digit() || "-:TZ".contains(c))
+            })?
+            .to_owned();
         Some(parse(url, &kept["state"]).map(|snapshot| Cached { snapshot, read_at }))
     }
 }

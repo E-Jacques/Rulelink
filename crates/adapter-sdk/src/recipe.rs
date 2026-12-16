@@ -34,8 +34,9 @@ pub enum Destination {
         /// The prefix of the Identifiers the project allocates.
         id_prefix: IdPrefix,
     },
-    /// A Remote: it numbers the new Rules and skips the duplicates itself.
-    Remote(Arc<dyn CandidateReceiver>),
+    /// A service that numbers the new Rules and skips the duplicates itself, such as a
+    /// Remote.
+    Receiver(Arc<dyn CandidateReceiver>),
 }
 
 impl std::fmt::Debug for Destination {
@@ -45,7 +46,7 @@ impl std::fmt::Debug for Destination {
                 .debug_struct("Source")
                 .field("id_prefix", id_prefix)
                 .finish_non_exhaustive(),
-            Self::Remote(_) => f.write_str("Remote"),
+            Self::Receiver(_) => f.write_str("Receiver"),
         }
     }
 }

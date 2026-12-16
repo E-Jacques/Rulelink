@@ -30,29 +30,16 @@ impl RemoteUrl {
     /// # Errors
     /// Why `raw` cannot be the address of a Remote, as a sentence.
     pub fn parse(raw: &str) -> Result<Self, String> {
-        let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("not a URL ({e})"))?;
-        let host = url.host_str().unwrap_or_default();
-        if host.is_empty() {
-            return Err("it has no host".to_owned());
-        }
-        match url.scheme() {
-            "https" => {}
-            "http" if LOOPBACK.contains(&host) => {}
-            "http" => {
-                return Err(
-                    "it must start with https://; http:// is accepted only for localhost"
-                        .to_owned(),
-                );
-            }
-            other => return Err(format!("`{other}` is not https")),
-        }
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err("it must not hold a user or a password".to_owned());
-        }
+        let url = secure_url(raw)?;
         if url.query().is_some() || url.fragment().is_some() {
             return Err("it must not have a query (`?`) or a fragment (`#`)".to_owned());
         }
         Ok(Self(url))
+    }
+
+    /// The host of the Remote, lower case.
+    pub(crate) fn host(&self) -> String {
+        self.0.host_str().unwrap_or_default().to_ascii_lowercase()
     }
 
     /// The URL, without its trailing `/`.
@@ -193,6 +180,33 @@ impl AdapterConfig for RemoteConfig {
             .property::<ProjectSetting>()
             .finish()
     }
+}
+
+/// Checks that `raw` is a URL Rulelink may send a token to: HTTPS (HTTP only on this
+/// machine), with a host and no user or password in it.
+///
+/// # Errors
+/// Why `raw` cannot be used, as a sentence.
+pub(crate) fn secure_url(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("not a URL ({e})"))?;
+    let host = url.host_str().unwrap_or_default();
+    if host.is_empty() {
+        return Err("it has no host".to_owned());
+    }
+    match url.scheme() {
+        "https" => {}
+        "http" if LOOPBACK.contains(&host) => {}
+        "http" => {
+            return Err(
+                "it must start with https://; http:// is accepted only for localhost".to_owned(),
+            );
+        }
+        other => return Err(format!("`{other}` is not https")),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("it must not hold a user or a password".to_owned());
+    }
+    Ok(url)
 }
 
 /// The Remote, Tenant and project `[remote]` names.

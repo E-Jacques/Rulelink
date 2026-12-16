@@ -98,6 +98,29 @@ impl RuleSet {
         }
     }
 
+    /// The Rules that are not in `before` as they are now: changed or added since, in the
+    /// order of the Source. What a store that keeps each Rule apart must write.
+    ///
+    /// ```
+    /// use rulelink_model::{IdPrefix, RuleDraft, RuleSet};
+    ///
+    /// let prefix = IdPrefix::parse("RULE").unwrap();
+    /// let mut before = RuleSet::empty();
+    /// let draft = |title| RuleDraft::new(title, title, &[], None, &[], &[], &[]).unwrap();
+    /// before.add(&prefix, draft("A")).unwrap();
+    /// let mut after = before.clone();
+    /// let id = after.add(&prefix, draft("B")).unwrap();
+    /// assert_eq!(after.changed_since(&before).iter().map(|r| &r.id).collect::<Vec<_>>(), [&id]);
+    /// assert!(before.changed_since(&before).is_empty());
+    /// ```
+    #[must_use]
+    pub fn changed_since<'a>(&'a self, before: &RuleSet) -> Vec<&'a Rule> {
+        self.rules
+            .iter()
+            .filter(|rule| !before.rules.contains(rule))
+            .collect()
+    }
+
     /// The first of `ids` that names no Rule of the Source, the check behind every
     /// `--related` value. An Identifier several Rules share is known.
     pub(crate) fn first_unknown<'a>(&self, ids: &'a [RuleId]) -> Option<&'a RuleId> {

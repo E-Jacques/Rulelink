@@ -83,14 +83,26 @@ pub(crate) async fn find(
     }))
 }
 
+/// `address` if it is `[user@]host` with the host of the Remote: the Remote cannot make
+/// `ssh` connect elsewhere with the user's keys, nor pass it an option or a character a
+/// `ProxyCommand` would read.
+fn ssh_address<'a>(address: &'a str, remote_host: &str) -> Option<&'a str> {
+    let (user, host) = address.rsplit_once('@').unwrap_or(("", address));
+    let plain = |part: &str| {
+        part.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    };
+    let valid = plain(user)
+        && plain(host)
+        && !user.starts_with('-')
+        && host.eq_ignore_ascii_case(remote_host);
+    valid.then_some(address)
+}
+
 /// Asks the Remote for a token over SSH, with the user's own key and configuration. Any
 /// failure means no token: SSH is only tried.
 async fn ssh(address: Option<&str>, settings: &RemoteSettings) -> Option<Token> {
-    let address = address?;
-    // An address starting with `-` would be read as an option of ssh.
-    if address.starts_with('-') {
-        return None;
-    }
+    let address = ssh_address(address?, &settings.url.host())?;
     let mut command = tokio::process::Command::new("ssh");
     command
         .args([
@@ -113,4 +125,30 @@ async fn ssh(address: Option<&str>, settings: &RemoteSettings) -> Option<Token> 
     let answer: Value = serde_json::from_slice(&output.stdout).ok()?;
     let token = answer["token"].as_str()?.trim();
     (!token.is_empty()).then(|| Token(token.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ssh_address_must_be_plain_and_on_the_host_of_the_remote() {
+        let host = "rules.acme.io";
+        assert_eq!(
+            ssh_address("git@rules.acme.io", host),
+            Some("git@rules.acme.io")
+        );
+        assert_eq!(ssh_address("Rules.Acme.io", host), Some("Rules.Acme.io"));
+        for refused in [
+            "git@evil.io",
+            "-oProxyCommand=x@rules.acme.io",
+            "git@rules.acme.io;id",
+            "g it@rules.acme.io",
+            "git@rules.acme.io:22",
+            "a@b@rules.acme.io",
+            "",
+        ] {
+            assert_eq!(ssh_address(refused, host), None, "{refused}");
+        }
+    }
 }

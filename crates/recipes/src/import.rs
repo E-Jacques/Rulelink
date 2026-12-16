@@ -18,7 +18,7 @@ pub(crate) async fn import(
         Destination::Source { storage, id_prefix } => {
             into_source(storage.as_ref(), id_prefix, proposals).await
         }
-        Destination::Remote(receiver) => through(receiver.as_ref(), proposals).await,
+        Destination::Receiver(receiver) => through(receiver.as_ref(), proposals).await,
     }
 }
 

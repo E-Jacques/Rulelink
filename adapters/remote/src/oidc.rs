@@ -11,12 +11,19 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::http::Http;
 use crate::session::{Session, now};
+use crate::settings::secure_url;
 use crate::{RemoteError, RemoteUrl};
 
 /// The scopes asked for: an identity, and a refresh token.
 const SCOPE: &str = "openid offline_access";
 /// The grant of the device flow.
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
+/// Longest pause between two questions to the token endpoint, whatever the provider asks.
+const MAX_INTERVAL: u64 = 30;
+
+/// Longest wait for a device code to be entered, whatever the provider says, in seconds.
+const MAX_CODE_LIFETIME: u64 = 900;
+
 /// Longest wait for the person to come back from the browser.
 const BROWSER_WAIT: Duration = Duration::from_secs(300);
 
@@ -61,12 +68,29 @@ async fn provider(http: &Http, client: &Client, fail: Fail<'_>) -> Result<Provid
         .get(&url)
         .await
         .map_err(|e| fail(format!("cannot read {url}: {e}")))?;
-    let text = |key: &str| found[key].as_str().map(str::to_owned);
+    // A provider that names another issuer could send the session elsewhere (RFC 8414).
+    let named = found["issuer"].as_str().unwrap_or_default();
+    if named.trim_end_matches('/') != client.issuer.trim_end_matches('/') {
+        return Err(fail(format!(
+            "{url} names the issuer `{named}`, not `{}`",
+            client.issuer
+        )));
+    }
+    let endpoint = |key: &str| -> Result<Option<String>, RemoteError> {
+        found[key]
+            .as_str()
+            .map(|raw| {
+                secure_url(raw)
+                    .map(String::from)
+                    .map_err(|why| fail(format!("the `{key}` of {url} cannot be used: {why}")))
+            })
+            .transpose()
+    };
     Ok(Provider {
-        authorization: text("authorization_endpoint"),
-        token: text("token_endpoint")
+        authorization: endpoint("authorization_endpoint")?,
+        token: endpoint("token_endpoint")?
             .ok_or_else(|| fail(format!("{url} has no `token_endpoint`")))?,
-        device: text("device_authorization_endpoint"),
+        device: endpoint("device_authorization_endpoint")?,
     })
 }
 
@@ -191,21 +215,27 @@ async fn device(
         ("device_code", code),
         ("client_id", client.client_id.as_str()),
     ];
-    let interval = grant["interval"].as_u64().unwrap_or(5).max(1);
-    let deadline = now() + grant["expires_in"].as_u64().unwrap_or(600);
-    poll(http, &provider.token, &form, interval, deadline, fail).await
+    poll(http, &provider.token, &form, &grant, fail).await
 }
 
-/// Asks the token endpoint every `interval` seconds until the person has signed in on the
-/// other device, or `deadline` passes.
+/// Asks the token endpoint at the pace `grant` sets until the person has signed in on the
+/// other device, or the code expires.
 async fn poll(
     http: &Http,
     token: &str,
     form: &[(&str, &str)],
-    mut interval: u64,
-    deadline: u64,
+    grant: &Value,
     fail: Fail<'_>,
 ) -> Result<Value, RemoteError> {
+    let mut interval = grant["interval"]
+        .as_u64()
+        .unwrap_or(5)
+        .clamp(1, MAX_INTERVAL);
+    let lifetime = grant["expires_in"]
+        .as_u64()
+        .unwrap_or(600)
+        .min(MAX_CODE_LIFETIME);
+    let deadline = now().saturating_add(lifetime);
     loop {
         let answer = http
             .form(token, form)
@@ -214,7 +244,7 @@ async fn poll(
         match answer["error"].as_str() {
             None => return Ok(answer),
             Some("authorization_pending") => {}
-            Some("slow_down") => interval += 5,
+            Some("slow_down") => interval = (interval + 5).min(MAX_INTERVAL),
             Some(_) => return Err(fail(refusal(&answer, ""))),
         }
         if now() >= deadline {

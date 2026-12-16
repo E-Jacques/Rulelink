@@ -144,7 +144,7 @@
           "ssh": {
             "type": "object",
             "required": ["address"],
-            "properties": { "address": { "description": "What `ssh` connects to, such as `git@rules.acme.io`.", "type": "string", "minLength": 1 } }
+            "properties": { "address": { "description": "What `ssh` connects to: `host` or `user@host`, with the host of the Remote URL, such as `git@rules.acme.io`. Letters, digits, `.`, `-` and `_` only; any other address is ignored.", "type": "string", "minLength": 1 } }
           },
           "oidc": {
             "type": "object",

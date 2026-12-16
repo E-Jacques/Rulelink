@@ -137,6 +137,24 @@ impl Http {
     }
 }
 
+/// Longest part of a server's own error message that is shown, in characters.
+const MESSAGE_LIMIT: usize = 300;
+
+/// A server's message as one line of at most [`MESSAGE_LIMIT`] characters: it ends up in an
+/// error that keeps its line breaks.
+fn bounded(message: &str) -> String {
+    let line: String = message
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MESSAGE_LIMIT)
+        .collect();
+    if message.chars().count() > MESSAGE_LIMIT {
+        format!("{line}…")
+    } else {
+        line
+    }
+}
+
 async fn read(sent: Result<reqwest::Response, reqwest::Error>) -> Result<Value, Failure> {
     let response = sent.map_err(|e| Failure::Unreachable(cause(&e)))?;
     let status = response.status();
@@ -152,7 +170,7 @@ async fn read(sent: Result<reqwest::Response, reqwest::Error>) -> Result<Value, 
     }
     let message = serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|body| body["error"]["message"].as_str().map(str::to_owned))
+        .and_then(|body| body["error"]["message"].as_str().map(bounded))
         .unwrap_or_else(|| status.canonical_reason().unwrap_or("error").to_owned());
     Err(match status {
         StatusCode::UNAUTHORIZED => Failure::Unauthenticated(message),
@@ -177,5 +195,19 @@ fn cause(error: &reqwest::Error) -> String {
         "no answer in time".to_owned()
     } else {
         deepest.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_message_is_one_bounded_line() {
+        assert_eq!(bounded("no\nway\u{1b}"), "no way ");
+        let long = "x".repeat(MESSAGE_LIMIT + 5);
+        let shown = bounded(&long);
+        assert_eq!(shown.chars().count(), MESSAGE_LIMIT + 1);
+        assert!(shown.ends_with('…'));
     }
 }

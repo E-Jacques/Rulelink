@@ -150,10 +150,22 @@ fn fake_ssh(repo: &RemoteRepo, answer: &str) -> (String, std::path::PathBuf) {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn an_ssh_address_on_another_host_is_never_run() {
+    let remote = FakeRemote::start().await;
+    remote.with(|b| b.discovery = json!({"contract": 1, "ssh": {"address": "git@evil.example"}}));
+    let repo = RemoteRepo::new(&remote);
+    let (path, log) = fake_ssh(&repo, "echo '{\"token\": \"ci-token\"}'");
+    let run = repo.run_env(&["rules", "list"], &[("PATH", path)]);
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(!log.exists(), "ssh was run");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_ssh_key_gives_a_token_when_nothing_else_does() {
     let remote = FakeRemote::start().await;
     remote.with(|b| {
-        b.discovery = json!({"contract": 1, "ssh": {"address": "git@rules.acme.io"}});
+        b.discovery = json!({"contract": 1, "ssh": {"address": "git@127.0.0.1"}});
         b.tokens.insert("ssh-token".to_owned());
     });
     let repo = RemoteRepo::new(&remote);
@@ -164,7 +176,7 @@ async fn an_ssh_key_gives_a_token_when_nothing_else_does() {
     assert!(run.stderr.contains("SSH"), "{}", run.stderr);
     let called = std::fs::read_to_string(&log).expect("ssh was run");
     assert!(
-        called.contains("git@rules.acme.io rulelink-authenticate acme/payments"),
+        called.contains("git@127.0.0.1 rulelink-authenticate acme/payments"),
         "{called}"
     );
     assert!(called.contains("BatchMode=yes"), "{called}");
@@ -183,7 +195,7 @@ async fn an_ssh_key_gives_a_token_when_nothing_else_does() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_ssh_key_is_no_credentials() {
     let remote = FakeRemote::start().await;
-    remote.with(|b| b.discovery = json!({"contract": 1, "ssh": {"address": "git@rules.acme.io"}}));
+    remote.with(|b| b.discovery = json!({"contract": 1, "ssh": {"address": "git@127.0.0.1"}}));
     let repo = RemoteRepo::new(&remote);
     let (path, _) = fake_ssh(&repo, "echo 'Permission denied (publickey).' >&2; exit 1");
     let run = repo.run_env(&["rules", "list"], &[("PATH", path)]);

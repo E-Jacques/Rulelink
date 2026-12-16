@@ -116,11 +116,14 @@ impl Store {
             let text = std::fs::read_to_string(self.file.as_ref()?).ok()?;
             serde_json::from_str(&text).ok()
         };
-        match self.choice {
+        let session: Session = match self.choice {
             Choice::Keychain => from_keychain(),
             Choice::File => from_file(),
             Choice::Auto => from_keychain().or_else(from_file),
-        }
+        }?;
+        // The refresh token is sent to this endpoint: a file edited by hand must not redirect it.
+        crate::settings::secure_url(&session.token_endpoint).ok()?;
+        Some(session)
     }
 
     /// Keeps `session`, replacing the one kept.

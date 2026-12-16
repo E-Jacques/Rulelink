@@ -38,12 +38,9 @@ async fn save(project: &Workspace, changed: &RuleSet) -> Result<(), Error> {
             source.write_ruleset(changed).await?;
         }
         Rules::Remote { remote, rules, .. } => {
-            // A change never adds, removes or renames a Rule: the two lists line up.
-            let before = rules.select(None, None);
-            for (old, new) in before.into_iter().zip(changed.select(None, None)) {
-                if old != new {
-                    remote.replace_rule(new).await?;
-                }
+            // Transitions and edits change Rules in place; new Rules go through `add`.
+            for rule in changed.changed_since(rules) {
+                remote.replace_rule(rule).await?;
             }
         }
     }

@@ -18,7 +18,7 @@ mod state;
 use async_trait::async_trait;
 use reqwest::Method;
 use rulelink_adapter_sdk::{Candidate, CandidateReceiver, Received, ReceivedAs, RecipeError};
-use rulelink_model::{Rule, RuleDraft, RuleId};
+use rulelink_model::{Rule, RuleDraft, RuleId, RuleStatus};
 use serde_json::{Value, json};
 
 pub use auth::CredentialSource;
@@ -357,6 +357,12 @@ impl Remote {
             .send(Method::POST, &["rules"], &body, Operation::CreateRule)
             .await?;
         let rule = self.stored(&answer, &Operation::CreateRule)?;
+        if rule.status != RuleStatus::Proposed {
+            return Err(self.unsupported(format!(
+                "a new Rule {} that is {}, not proposed",
+                rule.id, rule.status
+            )));
+        }
         self.refresh_cache().await;
         Ok(rule)
     }
@@ -377,6 +383,12 @@ impl Remote {
             )
             .await?;
         let stored = self.stored(&answer, &operation)?;
+        if stored.id != rule.id {
+            return Err(self.unsupported(format!(
+                "the Rule {} in the answer to {operation}",
+                stored.id
+            )));
+        }
         self.refresh_cache().await;
         Ok(stored)
     }

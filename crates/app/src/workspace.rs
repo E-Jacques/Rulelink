@@ -205,7 +205,7 @@ impl Workspace {
                 storage: Arc::clone(source),
                 id_prefix: self.id_prefix()?.clone(),
             },
-            Rules::Remote { remote, .. } => Destination::Remote(Arc::clone(remote) as _),
+            Rules::Remote { remote, .. } => Destination::Receiver(Arc::clone(remote) as _),
         };
         Ok(RecipeContext {
             project_root: self.root.clone(),

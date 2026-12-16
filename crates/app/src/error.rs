@@ -335,7 +335,13 @@ impl From<RemoteError> for Error {
         match err {
             RemoteError::SessionStore { .. } => ConfigError::Environment(err).into(),
             RemoteError::Session { .. } => Self::Internal(err.to_string()),
-            _ => Self::Remote(err.to_string()),
+            RemoteError::Unreachable { .. }
+            | RemoteError::NoState { .. }
+            | RemoteError::Unauthenticated { .. }
+            | RemoteError::NotImplemented { .. }
+            | RemoteError::Refused { .. }
+            | RemoteError::Unsupported { .. }
+            | RemoteError::Login { .. } => Self::Remote(err.to_string()),
         }
     }
 }
