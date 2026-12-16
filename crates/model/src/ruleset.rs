@@ -111,7 +111,7 @@ impl RuleSet {
     /// let mut after = before.clone();
     /// let id = after.add(&prefix, draft("B")).unwrap();
     /// assert_eq!(after.changed_since(&before).iter().map(|r| &r.id).collect::<Vec<_>>(), [&id]);
-    /// assert!(before.changed_since(&before).is_empty());
+    /// assert_eq!(before.changed_since(&before).len(), 0);
     /// ```
     #[must_use]
     pub fn changed_since<'a>(&'a self, before: &RuleSet) -> Vec<&'a Rule> {

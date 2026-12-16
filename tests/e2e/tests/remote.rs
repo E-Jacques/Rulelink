@@ -52,7 +52,7 @@ async fn a_local_policy_next_to_a_remote_is_refused_naming_the_setting() {
         assert!(run.stderr.contains(named), "{local}: {}", run.stderr);
         assert!(run.stderr.contains("[remote]"), "{}", run.stderr);
     }
-    assert!(remote.requests().await.is_empty());
+    assert_eq!(remote.requests().await, Vec::<String>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -397,7 +397,7 @@ async fn the_token_is_sent_only_to_the_remote_and_named_with_verbose() {
     assert_ok(&run);
     assert!(run.stderr.contains("RULELINK_TOKEN"), "{}", run.stderr);
     let auths = remote.authorizations().await;
-    assert!(!auths.is_empty());
+    assert_ne!(auths, Vec::<String>::new());
     assert!(
         auths.iter().all(|a| *a == format!("Bearer {TOKEN}")),
         "{auths:?}"
