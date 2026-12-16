@@ -86,7 +86,7 @@ impl Cache {
     /// Keeps `state`, read now. A failure only means the next offline command has less.
     pub(crate) fn keep(&self, state: &Value) {
         if let Some(path) = &self.0 {
-            let read_at = humantime::format_rfc3339_seconds(SystemTime::now()).to_string();
+            let read_at = rfc3339(SystemTime::now());
             let content = json!({"read_at": read_at, "state": state}).to_string();
             let _ = crate::folders::replace_private(path, &content);
         }
@@ -101,9 +101,56 @@ impl Cache {
     }
 }
 
+/// `time` in UTC, to the second: `2026-12-16T09:30:00Z`. A time before 1970 is written as
+/// 1970, which only a broken clock gives.
+fn rfc3339(time: SystemTime) -> String {
+    let seconds = time
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    let (year, month, day) = civil(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+/// The date `days` after 1970-01-01, in the proleptic Gregorian calendar (Howard Hinnant's
+/// `civil_from_days`, for days on or after the epoch).
+fn civil(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_written_in_utc_to_the_second() {
+        let at =
+            |seconds| rfc3339(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds));
+        assert_eq!(at(0), "1970-01-01T00:00:00Z");
+        // A leap day, and the last second of a year.
+        assert_eq!(at(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(at(1_798_761_599), "2026-12-31T23:59:59Z");
+        assert_eq!(at(1_781_602_200), "2026-06-16T09:30:00Z");
+    }
 
     fn state(levels: &Value) -> Value {
         json!({"rules": {"format": 1, "rules": []}, "levels": levels, "extra": 1})
