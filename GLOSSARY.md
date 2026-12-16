@@ -22,12 +22,8 @@ Any place that holds actual Rules and that a Storage adapter reads or writes. Im
 The one Rules storage the project treats as authoritative: the single place where Rules are authored and persisted (a JSON file in the MVP).
 _Avoid_: Source of truth (in prose), database, rules.json (as a concept)
 
-**Import**:
-A one-shot pull of Imported items into the Source as Rules, done by a Recipe. With the import logic Rulelink provides, an Import creates only `proposed` Rules, and skips an Imported item whose statement is already that of a Rule (any status) or of an earlier item, comparing statements without case, accents or extra spaces. A Recipe that writes by other means is not bound by this.
-_Avoid_: Sync, synchronisation
-
 **Proposals file**:
-The JSON file of Rulelink's own format from which Rulelink imports: a `proposals` list of Imported items, each with a title and a statement. Other exports (Jira, CSV) can be converted into it first.
+The JSON file of Rulelink's own format that the `file-import` Recipe reads: a `proposals` list of Imported items, each with a title and a statement. Other exports (Jira, CSV) can be converted into it first.
 _Avoid_: Import file, drafts file
 
 **Publication**:
@@ -45,7 +41,11 @@ _Avoid_: Code, key, number
 
 **Recipe**:
 A sequence of Steps that Rulelink runs to reach a result: import Rules, export them, change them. It guides a person through the choices that cannot be written in advance, for example: the current sprint, then one of its Jira issues. It has an identifier (e.g. `jira-ticket-import`) and a description that says what it does. It knows by itself which services and adapters it uses. Anyone can write one. It never talks to the person directly: Rulelink asks its Questions.
-_Avoid_: Import recipe, import method, workflow, pipeline
+_Avoid_: Import method, workflow, pipeline
+
+**Import**:
+A kind of Recipe that brings Imported items into the Source as Rules, such as `file-import` or `jira-ticket-import`. With the import logic Rulelink provides, an Import creates only `proposed` Rules, and skips an Imported item whose statement is already that of a Rule (any status) or of an earlier item, comparing statements without case, accents or extra spaces. A Recipe that writes by other means is not bound by this.
+_Avoid_: Import recipe, import command, sync, synchronisation
 
 **Step**:
 One stage of a Recipe, such as listing the issues of a sprint. A Step may run on its own or ask a Question.

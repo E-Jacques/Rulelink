@@ -22,10 +22,10 @@ The terms used across this documentation, defined once.
 : The one line-oriented, sorted layout in which the Source file is always written, so that independent edits touch different lines. `rulelink rules format` restores it.
 
 **Import**
-: Bringing a list of candidate Rules into the Source as `proposed` Rules, with an import Recipe such as `file-import`. It never creates a `validated` Rule.
+: A kind of Recipe, such as `file-import`, that brings candidate Rules into the Source as `proposed` Rules. It never creates a `validated` Rule.
 
 **Proposals file**
-: The JSON file an Import reads: a list of candidate Rules, each with a title and a statement. See [Proposals file](../concepts/proposals-file.md).
+: The JSON file the `file-import` Recipe reads: a list of candidate Rules, each with a title and a statement. See [Proposals file](../concepts/proposals-file.md).
 
 ## Rule lifecycle
 
