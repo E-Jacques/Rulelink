@@ -25,7 +25,7 @@ pub(super) async fn run(
     cancel: &CancellationToken,
     out: &mut Presenter<'_>,
 ) -> Result<(), Error> {
-    let project = open(cancel, out)?;
+    let project = open(cancel, out).await?;
     // Ctrl-C stops the run between two Steps rather than in the middle of a write.
     let stop = cancel.clone();
     tokio::spawn(async move {
@@ -37,14 +37,37 @@ pub(super) async fn run(
         let mut asker = TerminalAsker::new(out);
         rulelink_app::recipe::exec(&project, &args.id, &args.answers, &mut asker).await?
     };
+    for warning in skipped_warnings(&summary) {
+        out.notice(&warning)?;
+    }
     lines(&summary).iter().try_for_each(|line| out.log(line))
 }
 
-/// One line per change, then the totals: `Created RULE-004 (proposed): Title`,
-/// `Skipped FAC-2 (Title): same statement as RULE-001`, `Not imported FAC-7 (Title): why`,
+/// One warning per proposal that was not created, as a Rule already says the same:
+/// `skipped FAC-2 (Title): same statement as RULE-001`.
+fn skipped_warnings(summary: &Summary) -> Vec<String> {
+    summary
+        .changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Skipped {
+                proposal,
+                title,
+                same_as,
+            } => Some(format!(
+                "skipped {proposal} ({title}): same statement as {}",
+                known(proposal, same_as)
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// One line per change but the skipped ones, then the totals:
+/// `Created RULE-004 (proposed): Title`, `Not imported FAC-7 (Title): why`,
 /// `1 created, 1 skipped, 1 not imported`. The last count is left out when it is zero.
 fn lines(summary: &Summary) -> Vec<String> {
-    let mut lines: Vec<String> = summary.changes.iter().map(line).collect();
+    let mut lines: Vec<String> = summary.changes.iter().filter_map(line).collect();
     let count = |kind: fn(&Change) -> bool| summary.changes.iter().filter(|c| kind(c)).count();
     let created = count(|c| matches!(c, Change::Created { .. }));
     let skipped = count(|c| matches!(c, Change::Skipped { .. }));
@@ -57,36 +80,34 @@ fn lines(summary: &Summary) -> Vec<String> {
     lines
 }
 
-fn line(change: &Change) -> String {
+fn line(change: &Change) -> Option<String> {
     match change {
         Change::Created {
             rule,
             status,
             title,
-        } => format!("Created {rule} ({status}): {title}"),
-        Change::Skipped {
-            proposal,
-            title,
-            same_as,
-        } => {
-            let known = match same_as {
-                SameAs::Rule(id) => id.to_string(),
-                // Several Rules of one issue share its name: the title tells them apart.
-                SameAs::Proposal {
-                    proposal: first,
-                    title: first_title,
-                } if first == proposal => format!("{first} ({first_title})"),
-                SameAs::Proposal {
-                    proposal: first, ..
-                } => first.clone(),
-            };
-            format!("Skipped {proposal} ({title}): same statement as {known}")
-        }
+        } => Some(format!("Created {rule} ({status}): {title}")),
+        Change::Skipped { .. } => None,
         Change::NotImported {
             proposal,
             title,
             reason,
-        } => format!("Not imported {proposal} ({title}): {reason}"),
+        } => Some(format!("Not imported {proposal} ({title}): {reason}")),
+    }
+}
+
+/// What a skipped proposal says the same as.
+fn known(proposal: &str, same_as: &SameAs) -> String {
+    match same_as {
+        SameAs::Rule(id) => id.to_string(),
+        // Several Rules of one issue share its name: the title tells them apart.
+        SameAs::Proposal {
+            proposal: first,
+            title: first_title,
+        } if first == proposal => format!("{first} ({first_title})"),
+        SameAs::Proposal {
+            proposal: first, ..
+        } => first.clone(),
     }
 }
 
@@ -124,9 +145,12 @@ mod tests {
             lines(&summary),
             [
                 "Created RULE-004 (proposed): Refunds",
-                "Skipped proposal 2 (Again): same statement as RULE-001",
-                "1 created, 1 skipped",
+                "1 created, 1 skipped"
             ]
+        );
+        assert_eq!(
+            skipped_warnings(&summary),
+            ["skipped proposal 2 (Again): same statement as RULE-001"]
         );
         assert_eq!(lines(&Summary::default()), ["0 created, 0 skipped"]);
     }
@@ -143,12 +167,12 @@ mod tests {
                 skipped("FAC-3", "Thrice", earlier("FAC-3", "Twice")),
             ],
         };
+        assert_eq!(lines(&summary), ["0 created, 2 skipped"]);
         assert_eq!(
-            lines(&summary),
+            skipped_warnings(&summary),
             [
-                "Skipped FAC-3 (Twice): same statement as FAC-1",
-                "Skipped FAC-3 (Thrice): same statement as FAC-3 (Twice)",
-                "0 created, 2 skipped",
+                "skipped FAC-3 (Twice): same statement as FAC-1",
+                "skipped FAC-3 (Thrice): same statement as FAC-3 (Twice)",
             ]
         );
     }

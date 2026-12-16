@@ -55,7 +55,10 @@ pub fn contract_errors(name: &str, value: &Value) -> Vec<String> {
 
 fn conforms(name: &str, value: &Value) {
     let errors = contract_errors(name, value);
-    assert!(errors.is_empty(), "{name} breaks the contract: {errors:?}\n{value:#}");
+    assert!(
+        errors.is_empty(),
+        "{name} breaks the contract: {errors:?}\n{value:#}"
+    );
 }
 
 /// What the fake holds and how it behaves; tests change it between runs.
@@ -105,7 +108,8 @@ impl FakeRemote {
     /// A Remote holding one `validated` Rule, `PAY-001`, and the level `orphan-rule = "off"`,
     /// accepting [`TOKEN`].
     pub async fn start() -> Self {
-        let server = MockServer::start().await;
+        // Not pooled: dropping it closes the port, which the offline tests rely on.
+        let server = MockServer::builder().start().await;
         let behaviour = Arc::new(Mutex::new(Behaviour {
             rules: json!({
                 "format": 1,
@@ -149,7 +153,10 @@ impl FakeRemote {
     /// The Rules the Remote holds now.
     pub fn rules(&self) -> Vec<Value> {
         let behaviour = self.behaviour.lock().expect("lock");
-        behaviour.rules["rules"].as_array().cloned().unwrap_or_default()
+        behaviour.rules["rules"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The result bodies received.
@@ -183,35 +190,15 @@ impl FakeRemote {
 
 fn respond(behaviour: &Mutex<Behaviour>, request: &Request) -> ResponseTemplate {
     let mut b = behaviour.lock().expect("lock");
-    let path = request.url.path().to_owned();
-    let method = request.method.as_str().to_owned();
-    if method == "GET" && path == "/.well-known/rulelink" {
+    let path = request.url.path();
+    if request.method.as_str() == "GET" && path == "/.well-known/rulelink" {
         return answer(200, "Discovery", b.discovery.clone());
     }
-    let base = format!("/v1/tenants/{TENANT}/projects/{PROJECT}");
-    let Some(route) = path.strip_prefix(&base) else {
-        return error(404, "not_found", "No such Tenant or project.");
+    let (operation, route) = match route(&b, request) {
+        Ok(found) => found,
+        Err(refusal) => return refusal,
     };
-    let token = request
-        .headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
-    if !token.is_some_and(|t| b.tokens.contains(t)) {
-        return error(401, "unauthenticated", "Sign in with rulelink login.");
-    }
     let body = || -> Value { serde_json::from_slice(&request.body).expect("a JSON body") };
-    let operation = match (method.as_str(), route) {
-        ("GET", "/state") => "readState",
-        ("POST", "/rules") => "createRule",
-        ("POST", "/candidates") => "sendCandidates",
-        ("POST", "/results") => "sendResult",
-        ("PUT", r) if r.starts_with("/rules/") => "replaceRule",
-        _ => return error(404, "not_found", "No such endpoint."),
-    };
-    if b.not_implemented.contains(operation) {
-        return error(501, "not_implemented", "This Remote does not do that.");
-    }
     match operation {
         "readState" => match &b.raw_state {
             Some(raw) => ResponseTemplate::new(200).set_body_json(raw.clone()),
@@ -221,57 +208,9 @@ fn respond(behaviour: &Mutex<Behaviour>, request: &Request) -> ResponseTemplate 
                 json!({"rules": b.rules.clone(), "levels": b.levels.clone()}),
             ),
         },
-        "createRule" => {
-            let sent = body();
-            conforms("CreateRule", &sent);
-            let id = allocate(&mut b);
-            let mut stored = sent["rule"].clone();
-            stored["id"] = json!(id);
-            stored["status"] = json!("proposed");
-            push(&mut b, stored.clone());
-            answer(201, "StoredRule", json!({"rule": stored}))
-        }
-        "replaceRule" => {
-            let sent = body();
-            conforms("StoredRule", &sent);
-            if let Some(message) = &b.forbid_replace {
-                return error(403, "forbidden", message);
-            }
-            let id = route.trim_start_matches("/rules/").to_owned();
-            if let Some(rules) = b.rules["rules"].as_array_mut() {
-                for stored in rules.iter_mut().filter(|r| r["id"] == json!(id)) {
-                    *stored = sent["rule"].clone();
-                }
-            }
-            answer(200, "StoredRule", sent)
-        }
-        "sendCandidates" => {
-            let sent = body();
-            conforms("Candidates", &sent);
-            let mut results = Vec::new();
-            for candidate in sent["candidates"].as_array().cloned().unwrap_or_default() {
-                let draft = &candidate["rule"];
-                let same = b.rules["rules"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|r| r["statement"] == draft["statement"])
-                    .map(|r| r["id"].clone());
-                let mut result = json!({"label": candidate["label"], "title": draft["title"]});
-                if let Some(existing) = same {
-                    result["duplicate_of"] = existing;
-                } else {
-                    let id = allocate(&mut b);
-                    let mut stored = draft.clone();
-                    stored["id"] = json!(id);
-                    stored["status"] = json!("proposed");
-                    push(&mut b, stored);
-                    result["created"] = json!(id);
-                }
-                results.push(result);
-            }
-            answer(200, "CandidateResults", json!({"results": results}))
-        }
+        "createRule" => create_rule(&mut b, &body()),
+        "replaceRule" => replace_rule(&mut b, &route, body()),
+        "sendCandidates" => candidates(&mut b, &body()),
         "sendResult" => {
             let sent = body();
             conforms("CheckResult", &sent);
@@ -280,6 +219,95 @@ fn respond(behaviour: &Mutex<Behaviour>, request: &Request) -> ResponseTemplate 
         }
         _ => unreachable!(),
     }
+}
+
+/// The operation `request` asks for and its path under the project, or the refusal of an
+/// unknown path, a missing token or an operation this Remote does not implement.
+fn route(b: &Behaviour, request: &Request) -> Result<(&'static str, String), ResponseTemplate> {
+    let base = format!("/v1/tenants/{TENANT}/projects/{PROJECT}");
+    let Some(route) = request.url.path().strip_prefix(&base) else {
+        return Err(error(404, "not_found", "No such Tenant or project."));
+    };
+    let token = request
+        .headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if !token.is_some_and(|t| b.tokens.contains(t)) {
+        return Err(error(
+            401,
+            "unauthenticated",
+            "Sign in with rulelink login.",
+        ));
+    }
+    let operation = match (request.method.as_str(), route) {
+        ("GET", "/state") => "readState",
+        ("POST", "/rules") => "createRule",
+        ("POST", "/candidates") => "sendCandidates",
+        ("POST", "/results") => "sendResult",
+        ("PUT", r) if r.starts_with("/rules/") => "replaceRule",
+        _ => return Err(error(404, "not_found", "No such endpoint.")),
+    };
+    if b.not_implemented.contains(operation) {
+        return Err(error(
+            501,
+            "not_implemented",
+            "This Remote does not do that.",
+        ));
+    }
+    Ok((operation, route.to_owned()))
+}
+
+fn create_rule(b: &mut Behaviour, sent: &Value) -> ResponseTemplate {
+    conforms("CreateRule", sent);
+    let id = allocate(b);
+    let mut stored = sent["rule"].clone();
+    stored["id"] = json!(id);
+    stored["status"] = json!("proposed");
+    push(b, stored.clone());
+    answer(201, "StoredRule", json!({"rule": stored}))
+}
+
+fn replace_rule(b: &mut Behaviour, route: &str, sent: Value) -> ResponseTemplate {
+    conforms("StoredRule", &sent);
+    if let Some(message) = &b.forbid_replace {
+        return error(403, "forbidden", message);
+    }
+    let id = route.trim_start_matches("/rules/").to_owned();
+    if let Some(rules) = b.rules["rules"].as_array_mut() {
+        for stored in rules.iter_mut().filter(|r| r["id"] == json!(id)) {
+            *stored = sent["rule"].clone();
+        }
+    }
+    answer(200, "StoredRule", sent)
+}
+
+/// Creates each candidate whose statement no Rule has; names the Rule that has it otherwise.
+fn candidates(b: &mut Behaviour, sent: &Value) -> ResponseTemplate {
+    conforms("Candidates", sent);
+    let mut results = Vec::new();
+    for candidate in sent["candidates"].as_array().cloned().unwrap_or_default() {
+        let draft = &candidate["rule"];
+        let same = b.rules["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["statement"] == draft["statement"])
+            .map(|r| r["id"].clone());
+        let mut result = json!({"label": candidate["label"], "title": draft["title"]});
+        if let Some(existing) = same {
+            result["duplicate_of"] = existing;
+        } else {
+            let id = allocate(b);
+            let mut stored = draft.clone();
+            stored["id"] = json!(id);
+            stored["status"] = json!("proposed");
+            push(b, stored);
+            result["created"] = json!(id);
+        }
+        results.push(result);
+    }
+    answer(200, "CandidateResults", json!({"results": results}))
 }
 
 fn allocate(b: &mut Behaviour) -> String {

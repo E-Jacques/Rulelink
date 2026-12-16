@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rulelink_adapter_remote::RemoteError;
 use rulelink_adapter_scan_fs::{Error as ScanError, TargetError};
 use rulelink_adapter_sdk::{
     ConfigError as SettingsError, QuestionId, RecipeError, StorageError, StorageErrorKind,
@@ -202,6 +203,15 @@ pub enum ConfigError {
         /// Every problem found.
         cause: SettingsError,
     },
+    /// The command works on a rules file, and the Rules are on a Remote.
+    #[error("this command works on a rules file, and with `[remote]` the Remote holds the Rules")]
+    NoRulesFile,
+    /// The command signs in to a Remote, and the project has none.
+    #[error("`rulelink.toml` has no `[remote]` section: add one to sign in to a Remote")]
+    NoRemote,
+    /// An environment variable that chooses how the Remote is used holds an unknown value.
+    #[error(transparent)]
+    Environment(RemoteError),
 }
 
 /// Why the Source cannot be used.
@@ -318,6 +328,18 @@ impl From<StorageError> for Error {
     }
 }
 
+/// A failure of the Remote; an unknown `RULELINK_SESSION_STORE` is a configuration mistake,
+/// and a session that cannot be kept is the machine's.
+impl From<RemoteError> for Error {
+    fn from(err: RemoteError) -> Self {
+        match err {
+            RemoteError::SessionStore { .. } => ConfigError::Environment(err).into(),
+            RemoteError::Session { .. } => Self::Internal(err.to_string()),
+            _ => Self::Remote(err.to_string()),
+        }
+    }
+}
+
 /// Each cause of a Recipe failure has its own category.
 impl From<RecipeError> for Error {
     fn from(err: RecipeError) -> Self {
@@ -380,6 +402,7 @@ mod tests {
 
     async fn refused_approval(root: &Path) -> Error {
         let project = Workspace::open(root, &CancellationToken::default())
+            .await
             .unwrap_or_else(|e| panic!("{e}"))
             .value;
         match crate::rules::approve(&project, &RuleId("RULE-001".to_owned())).await {
@@ -418,7 +441,7 @@ mod tests {
         );
 
         std::fs::remove_file(dir.path().join(CONFIG_FILE)).unwrap_or_else(|e| panic!("{e}"));
-        let opened = Workspace::open(dir.path(), &CancellationToken::default());
+        let opened = Workspace::open(dir.path(), &CancellationToken::default()).await;
         assert!(
             matches!(
                 opened,

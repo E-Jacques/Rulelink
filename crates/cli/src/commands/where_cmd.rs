@@ -22,7 +22,7 @@ pub(super) async fn run(
     out: &mut Presenter<'_>,
 ) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
-    let found = rulelink_app::links::locate(&open(cancel, out)?, &id).await?;
+    let found = rulelink_app::links::locate(&open(cancel, out).await?, &id).await?;
     if let Some(retired) = retired_rule(&found.rule) {
         out.log(retired)?;
     } else if found.locations.is_empty() {

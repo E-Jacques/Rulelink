@@ -30,7 +30,7 @@ pub(super) async fn approve(
     out: &mut Presenter<'_>,
 ) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
-    rulelink_app::rules::approve(&open(cancel, out)?, &id).await?;
+    rulelink_app::rules::approve(&open(cancel, out).await?, &id).await?;
     out.log(format_args!("{id} is now validated"))
 }
 
@@ -40,7 +40,7 @@ pub(super) async fn reject(
     out: &mut Presenter<'_>,
 ) -> Result<(), Error> {
     let id = RuleId::parse(&args.id, "the Rule Identifier")?;
-    rulelink_app::rules::reject(&open(cancel, out)?, &id).await?;
+    rulelink_app::rules::reject(&open(cancel, out).await?, &id).await?;
     out.log(format_args!(
         "{id} is now rejected; its Identifier is retired"
     ))
@@ -57,7 +57,7 @@ pub(super) async fn obsolete(
         .as_deref()
         .map(|raw| RuleId::parse(raw, "--superseded-by"))
         .transpose()?;
-    rulelink_app::rules::obsolete(&open(cancel, out)?, &id, replacement.as_ref()).await?;
+    rulelink_app::rules::obsolete(&open(cancel, out).await?, &id, replacement.as_ref()).await?;
     out.log(format_args!(
         "{id} is now obsolete; its Identifier is retired"
     ))

@@ -16,7 +16,8 @@ const SESSION_TOKEN: &str = "session-token";
 async fn with_issuer(remote: &FakeRemote) {
     let issuer = remote.url();
     remote.with(|b| {
-        b.discovery = json!({"contract": 1, "oidc": {"issuer": issuer, "client_id": "rulelink-cli"}});
+        b.discovery =
+            json!({"contract": 1, "oidc": {"issuer": issuer, "client_id": "rulelink-cli"}});
         b.tokens.insert(SESSION_TOKEN.to_owned());
     });
     let configuration = json!({
@@ -31,6 +32,11 @@ async fn with_issuer(remote: &FakeRemote) {
         .with_priority(1)
         .mount(&remote.server)
         .await;
+    mount_grants(remote, &issuer).await;
+}
+
+/// The device endpoint grants a code at once, and the token endpoint a token for it.
+async fn mount_grants(remote: &FakeRemote, issuer: &str) {
     Mock::given(method("POST"))
         .and(path("/device"))
         .and(body_string_contains("client_id=rulelink-cli"))
@@ -69,7 +75,11 @@ async fn login_with_a_device_code_keeps_a_session_that_logout_forgets() {
     assert!(run.stderr.contains("/activate"), "{}", run.stderr);
     assert!(run.stdout.contains("Signed in to"), "{}", run.stdout);
     // The session is outside the repository.
-    assert!(repo.repo.read("rulelink.toml").is_some_and(|t| !t.contains(SESSION_TOKEN)));
+    assert!(
+        repo.repo
+            .read("rulelink.toml")
+            .is_some_and(|t| !t.contains(SESSION_TOKEN))
+    );
 
     let run = repo.run_env(&["rules", "list", "--verbose"], &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -126,14 +136,15 @@ fn fake_ssh(repo: &RemoteRepo, answer: &str) -> (String, std::path::PathBuf) {
     let bin = repo.home.path().join("bin");
     std::fs::create_dir_all(&bin).expect("bin");
     let log = repo.home.path().join("ssh.log");
-    let script = format!(
-        "#!/bin/sh\necho \"$@\" >> '{}'\n{answer}\n",
-        log.display()
-    );
+    let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\n{answer}\n", log.display());
     let ssh = bin.join("ssh");
     std::fs::write(&ssh, script).expect("write ssh");
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
     (path, log)
 }
 
@@ -152,12 +163,18 @@ async fn an_ssh_key_gives_a_token_when_nothing_else_does() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stderr.contains("SSH"), "{}", run.stderr);
     let called = std::fs::read_to_string(&log).expect("ssh was run");
-    assert!(called.contains("git@rules.acme.io rulelink-authenticate acme/payments"), "{called}");
+    assert!(
+        called.contains("git@rules.acme.io rulelink-authenticate acme/payments"),
+        "{called}"
+    );
     assert!(called.contains("BatchMode=yes"), "{called}");
 
     // RULELINK_TOKEN wins: ssh is not run again.
     std::fs::remove_file(&log).expect("rm log");
-    let run = repo.run_env(&["rules", "list"], &[("PATH", path), ("RULELINK_TOKEN", TOKEN.to_owned())]);
+    let run = repo.run_env(
+        &["rules", "list"],
+        &[("PATH", path), ("RULELINK_TOKEN", TOKEN.to_owned())],
+    );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!log.exists());
 }

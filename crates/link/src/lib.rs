@@ -5,7 +5,7 @@
 
 mod context;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rulelink_model::RuleId;
 
@@ -92,6 +92,8 @@ fn identifier_list(text: &str) -> impl Iterator<Item = RuleId> + '_ {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LinkIndex {
     by_rule: HashMap<RuleId, Vec<Location>>,
+    /// Every file read, with or without an Annotation.
+    files: BTreeSet<String>,
 }
 
 impl LinkIndex {
@@ -103,6 +105,7 @@ impl LinkIndex {
 
     /// Records every Annotation of `text`, the content of the file `path`.
     pub fn add_file(&mut self, path: &str, text: &str) {
+        self.files.insert(path.to_owned());
         for (id, line) in annotations(text) {
             let locations = self.by_rule.entry(id).or_default();
             let location = Location {
@@ -114,6 +117,18 @@ impl LinkIndex {
                 locations.push(location);
             }
         }
+    }
+
+    /// The path of every file read, whether it cites a Rule or not, in path order.
+    ///
+    /// ```
+    /// let mut index = rulelink_link::LinkIndex::new();
+    /// index.add_file("src/b.rs", "no annotation");
+    /// index.add_file("src/a.rs", "// @rule RULE-1");
+    /// assert_eq!(index.files().collect::<Vec<_>>(), ["src/a.rs", "src/b.rs"]);
+    /// ```
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(String::as_str)
     }
 
     /// The Identifiers that at least one Annotation cites, in no particular order.

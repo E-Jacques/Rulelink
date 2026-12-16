@@ -62,9 +62,7 @@ impl RuleSet {
     /// [`AddError::UnknownRelated`] for a related Rule that is not in the Source,
     /// [`AddError::IdentifierSpaceExhausted`] if the number would overflow.
     pub fn add(&mut self, prefix: &IdPrefix, draft: RuleDraft) -> Result<RuleId, AddError> {
-        if let Some(unknown) = self.first_unknown(draft.related()) {
-            return Err(AddError::UnknownRelated(unknown.clone()));
-        }
+        self.admits(&draft)?;
         let recorded = self.sequences.get(prefix.as_str()).copied().unwrap_or(0);
         let highest = self
             .rules
@@ -78,6 +76,26 @@ impl RuleSet {
         self.sequences.insert(prefix.as_str().to_owned(), next);
         self.rules.push(draft.into_proposed(id.clone()));
         Ok(id)
+    }
+
+    /// Checks that `draft` could be added, without numbering it: for a Source whose
+    /// Identifiers someone else allocates, such as a Remote.
+    ///
+    /// ```
+    /// use rulelink_model::{AddError, RuleDraft, RuleId, RuleSet};
+    ///
+    /// let related = [RuleId("RULE-9".to_owned())];
+    /// let draft = RuleDraft::new("T", "S", &[], None, &[], &[], &related).unwrap();
+    /// assert!(matches!(RuleSet::empty().admits(&draft), Err(AddError::UnknownRelated(_))));
+    /// ```
+    ///
+    /// # Errors
+    /// [`AddError::UnknownRelated`] for a related Rule that is not in the Source.
+    pub fn admits(&self, draft: &RuleDraft) -> Result<(), AddError> {
+        match self.first_unknown(draft.related()) {
+            Some(unknown) => Err(AddError::UnknownRelated(unknown.clone())),
+            None => Ok(()),
+        }
     }
 
     /// The first of `ids` that names no Rule of the Source, the check behind every

@@ -14,11 +14,17 @@ use crate::{Error, Workspace};
 /// A Source that is JSON of the wrong shape is not a setup problem: `check` reports it as
 /// `RL100`, with the line.
 ///
+/// With a Remote, its state was read when the project was opened: this returns what output
+/// names it by.
+///
 /// # Errors
 /// [`Error::Source`] for a Source that is missing, unreadable, not JSON or of an unsupported
 /// format.
 pub async fn source(project: &Workspace) -> Result<&Path, Error> {
-    match project.source().read_ruleset().await {
+    let Ok(source) = project.local_source() else {
+        return project.source_path();
+    };
+    match source.read_ruleset().await {
         Ok(_) => {}
         Err(error) if matches!(error.kind(), StorageErrorKind::WrongShape { .. }) => {}
         Err(error) => return Err(error.into()),

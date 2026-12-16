@@ -134,6 +134,22 @@ impl RuleWriter for JsonAdapter {
     }
 }
 
+/// Reads `text` as the content of a rules file, as this adapter reads its file, for anything
+/// else that holds Rules in this format, such as a Remote. `location` names it in errors.
+///
+/// ```
+/// let rules = rulelink_adapter_json::parse_rules("state".as_ref(), r#"{"format": 1}"#)?;
+/// assert!(rules.rules.is_empty());
+/// # Ok::<(), rulelink_adapter_sdk::StorageError>(())
+/// ```
+///
+/// # Errors
+/// [`StorageErrorKind::Invalid`] for text that is not JSON or of another format,
+/// [`StorageErrorKind::WrongShape`] for JSON that is not a Rule set.
+pub fn parse_rules(location: &Path, text: &str) -> Result<RuleSet, StorageError> {
+    shape::parse(location, text)
+}
+
 /// Writes `content` to a file that must not exist yet. A failure leaves no file behind.
 fn create_file(path: &Path, content: &str) -> Result<(), StorageError> {
     let failed = |e: io::Error| error::write_failed(path, &e);

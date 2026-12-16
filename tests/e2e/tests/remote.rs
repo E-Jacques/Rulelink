@@ -9,7 +9,11 @@ use fake_remote::{FakeRemote, PROJECT, RemoteRepo, TENANT, TOKEN};
 use serde_json::{Value, json};
 
 fn assert_ok(run: &rulelink_e2e::Run) {
-    assert_eq!(run.code, 0, "stdout: {}\nstderr: {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.code, 0,
+        "stdout: {}\nstderr: {}",
+        run.stdout, run.stderr
+    );
 }
 
 // --- Configuration ---------------------------------------------------------------------
@@ -30,9 +34,15 @@ async fn documented_example_reads_the_rules_of_the_remote() {
 async fn a_local_policy_next_to_a_remote_is_refused_naming_the_setting() {
     let remote = FakeRemote::start().await;
     let cases = [
-        ("[source]\nkind = \"json\"\npath = \"rules/rules.json\"\n", "`[source]`"),
+        (
+            "[source]\nkind = \"json\"\npath = \"rules/rules.json\"\n",
+            "`[source]`",
+        ),
         ("[rules]\nprefix = \"PAY\"\n", "`rules.prefix`"),
-        ("[check.levels]\norphan-rule = \"error\"\n", "`[check.levels]`"),
+        (
+            "[check.levels]\norphan-rule = \"error\"\n",
+            "`[check.levels]`",
+        ),
     ];
     for (local, named) in cases {
         let config = format!("version = 1\n\n{}\n{local}", remote.section());
@@ -48,10 +58,22 @@ async fn a_local_policy_next_to_a_remote_is_refused_naming_the_setting() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invalid_remote_section_is_a_configuration_error() {
     let cases = [
-        ("url = \"ftp://rules.acme.io\"\ntenant = \"acme\"\nproject = \"p\"", "remote.url"),
-        ("url = \"http://rules.acme.io\"\ntenant = \"acme\"\nproject = \"p\"", "remote.url"),
-        ("url = \"https://rules.acme.io\"\ntenant = \"a b\"\nproject = \"p\"", "remote.tenant"),
-        ("url = \"https://rules.acme.io\"\ntenant = \"acme\"", "remote.project"),
+        (
+            "url = \"ftp://rules.acme.io\"\ntenant = \"acme\"\nproject = \"p\"",
+            "remote.url",
+        ),
+        (
+            "url = \"http://rules.acme.io\"\ntenant = \"acme\"\nproject = \"p\"",
+            "remote.url",
+        ),
+        (
+            "url = \"https://rules.acme.io\"\ntenant = \"a b\"\nproject = \"p\"",
+            "remote.tenant",
+        ),
+        (
+            "url = \"https://rules.acme.io\"\ntenant = \"acme\"",
+            "remote.project",
+        ),
     ];
     for (section, key) in cases {
         let repo = RemoteRepo::with_config(&format!("version = 1\n[remote]\n{section}\n"));
@@ -83,7 +105,10 @@ async fn the_cache_is_kept_outside_the_repository_and_used_offline_with_its_date
     assert_ok(&repo.run(&["rules", "list"]));
     let cached = repo.cache_files();
     assert_eq!(cached.len(), 1, "{cached:?}");
-    assert!(cached[0].contains(TENANT) && cached[0].contains(PROJECT), "{cached:?}");
+    assert!(
+        cached[0].contains(TENANT) && cached[0].contains(PROJECT),
+        "{cached:?}"
+    );
     let url = remote.url();
     drop(remote);
 
@@ -92,7 +117,11 @@ async fn the_cache_is_kept_outside_the_repository_and_used_offline_with_its_date
     assert!(run.stdout.contains("PAY-001"), "{}", run.stdout);
     let warning = format!("rulelink: warning: the Remote {url} cannot be reached");
     assert!(run.stderr.starts_with(&warning), "{}", run.stderr);
-    assert!(run.stderr.contains("using the Rules and levels read on 20"), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("using the Rules and levels read on 20"),
+        "{}",
+        run.stderr
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -114,7 +143,14 @@ async fn with_no_network_and_no_cache_a_command_stops_with_exit_code_4() {
 async fn rules_add_lets_the_remote_allocate_the_identifier_and_refreshes_the_cache() {
     let remote = FakeRemote::start().await;
     let repo = RemoteRepo::new(&remote);
-    let run = repo.run(&["rules", "add", "--title", "Caps", "--statement", "A discount is capped."]);
+    let run = repo.run(&[
+        "rules",
+        "add",
+        "--title",
+        "Caps",
+        "--statement",
+        "A discount is capped.",
+    ]);
     assert_ok(&run);
     assert_eq!(run.stdout, "Created PAY-002 (proposed)\n");
     assert_eq!(remote.rules().len(), 2);
@@ -135,10 +171,9 @@ async fn a_transition_writes_the_changed_rule_through_the_remote() {
     assert_ok(&run);
     assert_eq!(run.stdout, "PAY-002 is now validated\n");
     assert_eq!(remote.rules()[1]["status"], json!("validated"));
-    assert!(remote
-        .requests()
-        .await
-        .contains(&format!("PUT /v1/tenants/{TENANT}/projects/{PROJECT}/rules/PAY-002")));
+    assert!(remote.requests().await.contains(&format!(
+        "PUT /v1/tenants/{TENANT}/projects/{PROJECT}/rules/PAY-002"
+    )));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -149,7 +184,11 @@ async fn a_write_the_remote_refuses_says_why() {
     remote.with(|b| b.forbid_replace = Some("You may not approve Rules: ask Dana.".to_owned()));
     let run = repo.run(&["rules", "approve", "PAY-002"]);
     assert_eq!(run.code, 4, "{}", run.stderr);
-    assert!(run.stderr.contains("You may not approve Rules: ask Dana."), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("You may not approve Rules: ask Dana."),
+        "{}",
+        run.stderr
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -186,9 +225,18 @@ async fn a_recipe_sends_candidates_and_warns_about_each_duplicate() {
             {"title": "Again", "statement": "A refund never exceeds the payment."}
         ]}"#,
     );
-    let run = repo.run(&["recipe", "exec", "file-import", "--answer", "path=proposals.json"]);
+    let run = repo.run(&[
+        "recipe",
+        "exec",
+        "file-import",
+        "--answer",
+        "path=proposals.json",
+    ]);
     assert_ok(&run);
-    assert_eq!(run.stdout, "Created PAY-002 (proposed): Caps\n1 created, 1 skipped\n");
+    assert_eq!(
+        run.stdout,
+        "Created PAY-002 (proposed): Caps\n1 created, 1 skipped\n"
+    );
     assert_eq!(
         run.stderr,
         "rulelink: warning: skipped proposal 2 (Again): same statement as PAY-001\n"
@@ -206,7 +254,11 @@ fn git(repo: &RemoteRepo, args: &[&str]) -> String {
         .current_dir(repo.repo.path())
         .output()
         .expect("git runs");
-    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 
@@ -223,7 +275,12 @@ async fn check_uses_the_remote_levels_and_sends_its_report_with_the_commit() {
     let run = repo.run(&["check", "--format", "json"]);
     let report: Value = serde_json::from_str(&run.stdout).expect("json report");
     // `orphan-rule` is off on the Remote: PAY-001 has no code but is not reported.
-    let names: Vec<&str> = report["findings"].as_array().into_iter().flatten().filter_map(|f| f["name"].as_str()).collect();
+    let names: Vec<&str> = report["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
     assert_eq!(names, ["unknown-reference"], "{}", run.stdout);
     let results = remote.results();
     assert_eq!(results.len(), 1);
@@ -253,7 +310,11 @@ async fn a_failed_send_is_a_warning_that_keeps_the_exit_code() {
     let repo = RemoteRepo::new(&remote);
     let run = repo.run(&["check"]);
     assert_ok(&run);
-    assert!(run.stderr.starts_with("rulelink: warning: "), "{}", run.stderr);
+    assert!(
+        run.stderr.starts_with("rulelink: warning: "),
+        "{}",
+        run.stderr
+    );
     assert!(run.stderr.contains("does not implement"), "{}", run.stderr);
 
     repo.repo.write("src/a.rs", "// @rule PAY-404\n");
@@ -337,13 +398,18 @@ async fn the_token_is_sent_only_to_the_remote_and_named_with_verbose() {
     assert!(run.stderr.contains("RULELINK_TOKEN"), "{}", run.stderr);
     let auths = remote.authorizations().await;
     assert!(!auths.is_empty());
-    assert!(auths.iter().all(|a| *a == format!("Bearer {TOKEN}")), "{auths:?}");
+    assert!(
+        auths.iter().all(|a| *a == format!("Bearer {TOKEN}")),
+        "{auths:?}"
+    );
     // Discovery is never authenticated.
     let requests = remote.server.received_requests().await.unwrap_or_default();
-    assert!(requests
-        .iter()
-        .filter(|r| r.url.path() == "/.well-known/rulelink")
-        .all(|r| !r.headers.contains_key("authorization")));
+    assert!(
+        requests
+            .iter()
+            .filter(|r| r.url.path() == "/.well-known/rulelink")
+            .all(|r| !r.headers.contains_key("authorization"))
+    );
 }
 
 // --- Without a Remote ----------------------------------------------------------------------
@@ -352,8 +418,15 @@ async fn the_token_is_sent_only_to_the_remote_and_named_with_verbose() {
 fn a_local_import_warns_about_each_skipped_duplicate() {
     let repo = rulelink_e2e::Repo::new();
     assert_eq!(repo.run(&["init"]).code, 0);
-    assert_eq!(repo.run(&["rules", "add", "--title", "T", "--statement", "Same."]).code, 0);
-    repo.write("p.json", r#"{"proposals": [{"title": "Again", "statement": "same."}]}"#);
+    assert_eq!(
+        repo.run(&["rules", "add", "--title", "T", "--statement", "Same."])
+            .code,
+        0
+    );
+    repo.write(
+        "p.json",
+        r#"{"proposals": [{"title": "Again", "statement": "same."}]}"#,
+    );
     let run = repo.run(&["recipe", "exec", "file-import", "--answer", "path=p.json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout, "0 created, 1 skipped\n");

@@ -5,19 +5,31 @@
 use std::fmt::{Display, Write as _};
 use std::io::Write;
 
-use rulelink_app::{Error, Warning};
+use rulelink_app::{Error, Notice, Warning};
 use serde::Serialize;
 
 /// Writes what a command has to say.
 pub struct Presenter<'a> {
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
+    verbose: bool,
 }
 
 impl<'a> Presenter<'a> {
     /// A presenter writing logs to `out`, warnings and errors to `err`.
     pub fn new(out: &'a mut dyn Write, err: &'a mut dyn Write) -> Self {
-        Self { out, err }
+        Self {
+            out,
+            err,
+            verbose: false,
+        }
+    }
+
+    /// The same presenter, writing also what only `--verbose` asks for.
+    #[must_use]
+    pub fn verbose(mut self, verbose: bool) -> Self {
+        self.verbose = verbose;
+        self
     }
 
     /// One line of what a command reports, followed by a line break. Every control
@@ -55,6 +67,19 @@ impl<'a> Presenter<'a> {
     pub fn notice(&mut self, message: &str) -> Result<(), Error> {
         let message = escaped(message, &[]);
         writeln!(self.err, "rulelink: warning: {message}").map_err(|e| unwritable(&e))
+    }
+
+    /// What the command should know about how the Remote was used. One that only answers
+    /// `--verbose` is written only then, and is no warning.
+    pub fn remote(&mut self, notice: &Notice) -> Result<(), Error> {
+        if !notice.is_verbose() {
+            return self.notice(&notice.to_string());
+        }
+        if !self.verbose {
+            return Ok(());
+        }
+        let message = escaped(&notice.to_string(), &[]);
+        writeln!(self.err, "rulelink: {message}").map_err(|e| unwritable(&e))
     }
 
     /// One line of a Question asked in the terminal. It goes to the error output, so the

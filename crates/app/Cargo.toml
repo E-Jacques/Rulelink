@@ -26,7 +26,9 @@ rulelink-adapter-json.workspace = true
 rulelink-adapter-scan-fs.workspace = true
 rulelink-adapter-git.workspace = true
 rulelink-adapter-external.workspace = true
+rulelink-adapter-remote.workspace = true
+tokio = { workspace = true, features = ["macros", "time"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt", "macros"] }
+tokio = { workspace = true, features = ["rt", "macros", "time"] }

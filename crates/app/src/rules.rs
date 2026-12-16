@@ -6,34 +6,62 @@ use rulelink_model::{
     LifecycleError, Rule, RuleDraft, RuleEdit, RuleId, RuleSet, RuleStatus, SearchText,
 };
 
+use crate::workspace::Rules;
 use crate::{Error, Workspace, WriteOutcome};
 
-/// Reads the Rules of the Source the project points to.
+/// Reads the Rules of the Source the project points to, or those read from its Remote.
 pub(crate) async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
-    Ok(project.source().read_ruleset().await?.rules)
+    match project.rules() {
+        Rules::Local { source, .. } => Ok(source.read_ruleset().await?.rules),
+        Rules::Remote { rules, .. } => Ok(rules.clone()),
+    }
 }
 
-/// Reads the Source, applies `change`, then writes the Source once.
+/// Reads the Rules, applies `change`, then saves what it changed: the whole Source once, or
+/// each changed Rule on the Remote.
 ///
-/// Any failure, including one from `change`, leaves the Source as it was.
+/// Any failure of `change` leaves the Rules as they were.
 async fn update_source<T>(
     project: &Workspace,
     change: impl FnOnce(&mut RuleSet) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let mut rule_set = read_source(project).await?;
     let out = change(&mut rule_set)?;
-    project.source().write_ruleset(&rule_set).await?;
+    match project.rules() {
+        Rules::Local { source, .. } => {
+            source.write_ruleset(&rule_set).await?;
+        }
+        Rules::Remote { remote, rules, .. } => {
+            // A change never adds, removes or renames a Rule: the two lists line up.
+            let before = rules.select(None, None);
+            for (old, new) in before.into_iter().zip(rule_set.select(None, None)) {
+                if old != new {
+                    remote.replace_rule(new).await?;
+                }
+            }
+        }
+    }
     Ok(out)
 }
 
-/// Appends `draft` to the Source as a `proposed` Rule and returns its new Identifier.
+/// Appends `draft` to the Source as a `proposed` Rule and returns its new Identifier. On a
+/// Remote, the Remote gives the Identifier.
 ///
 /// # Errors
 /// [`Error::Input`] if a related Rule does not exist, [`Error::Source`] for a missing,
-/// invalid or unsupported Source, one that cannot be written, or if no Identifier is left.
+/// invalid or unsupported Source, one that cannot be written, or if no Identifier is left;
+/// [`Error::Remote`] if the Remote refuses the Rule or cannot be reached.
 pub async fn add(project: &Workspace, draft: RuleDraft) -> Result<RuleId, Error> {
-    let prefix = project.id_prefix()?;
-    update_source(project, |set| Ok(set.add(prefix, draft)?)).await
+    match project.rules() {
+        Rules::Local { .. } => {
+            let prefix = project.id_prefix()?;
+            update_source(project, |set| Ok(set.add(prefix, draft)?)).await
+        }
+        Rules::Remote { remote, rules, .. } => {
+            rules.admits(&draft)?;
+            Ok(remote.create_rule(draft).await?.id)
+        }
+    }
 }
 
 /// The Rules that contain `text` (any, if `None`) and are in `status` (any, if `None`), in
@@ -56,9 +84,10 @@ pub async fn select(
 /// [`Error::Source`] for a missing, invalid or unsupported Source (which is left as it was),
 /// or one that cannot be written.
 pub async fn format(project: &Workspace) -> Result<Formatted, Error> {
+    let source = project.local_source()?;
     let path = project.source_path()?.to_path_buf();
-    let rule_set = read_source(project).await?;
-    let outcome = project.source().write_ruleset(&rule_set).await?;
+    let rule_set = source.read_ruleset().await?.rules;
+    let outcome = source.write_ruleset(&rule_set).await?;
     Ok(Formatted { path, outcome })
 }
 
@@ -133,7 +162,11 @@ pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bo
         .map_err(|e| Error::edit(e, project.source_path()))?;
     // Nothing to save: a hand-formatted Source keeps its layout.
     if changed {
-        project.source().write_ruleset(&rule_set).await?;
+        update_source(project, |set| {
+            *set = rule_set;
+            Ok(())
+        })
+        .await?;
     }
     Ok(changed)
 }

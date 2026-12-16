@@ -53,6 +53,8 @@ pub struct AdapterCatalog<'a> {
     pub sources: &'a [SourceEntry],
     /// The adapter that scans the code; it parses `[scan]`.
     pub scanner: &'a dyn AdapterConfig,
+    /// The adapter that reaches a Remote; it parses `[remote]`.
+    pub remote: &'a dyn AdapterConfig,
     /// The identifier of each Recipe: `[recipe.<id>]` may hold its settings.
     pub recipes: &'a [&'static str],
 }
@@ -60,18 +62,30 @@ pub struct AdapterCatalog<'a> {
 /// What an accepted `rulelink.toml` gives.
 #[derive(Debug)]
 pub struct Loaded {
-    /// The settings, read by property type: [`Version`], [`SourceKind`], [`RulesPrefix`],
-    /// [`CheckLevels`], then the properties of the scanner. Those of the Source adapter stay
-    /// inside it.
+    /// The settings, read by property type: [`Version`], then [`SourceKind`], [`RulesPrefix`]
+    /// and [`CheckLevels`] for a local Source or the properties of the Remote adapter, then
+    /// those of the scanner. Those of the Source adapter stay inside it.
     pub configuration: ConfigMap,
-    /// The Source adapter that `source.kind` selects.
-    pub source: Box<dyn SourceStorage>,
-    /// `source.path` as written, for output that names the rules file. `None` if the Source
-    /// has no such setting. Only its adapter decides whether it is valid.
-    pub source_path: Option<ProjectPath>,
+    /// Where the Rules and the levels are.
+    pub storage: Storage,
     /// The `[recipe.<id>]` table of each Recipe that has one, unchecked: the Recipe checks
     /// its own when it runs, so that a wrong one stops no other command.
     pub recipes: BTreeMap<&'static str, RawTable>,
+}
+
+/// Where the Rules and the levels of the project are.
+#[derive(Debug)]
+pub enum Storage {
+    /// In the project: the Source and `[check.levels]`.
+    Local {
+        /// The Source adapter that `source.kind` selects.
+        source: Box<dyn SourceStorage>,
+        /// `source.path` as written, for output that names the rules file. `None` if the
+        /// Source has no such setting. Only its adapter decides whether it is valid.
+        source_path: Option<ProjectPath>,
+    },
+    /// On the Remote `[remote]` names: its settings are in the configuration.
+    Remote,
 }
 
 /// Reads `rulelink.toml` in the project root of `context`, lets each owner check its
@@ -119,37 +133,99 @@ fn parse(
         raw::root(text).map_err(|e| ConfigError::new(Problem::verbatim(e.to_string())))?;
     // Nothing else can be trusted in a file of another version.
     let version = parse_first::<Version>(&mut root, "version")?;
+    let remote = root.contains("remote");
     let mut created = None;
     let mut recipes = BTreeMap::new();
-    let rest = TableParser::new(root)
-        .section("source", |table| {
-            parse_source(table, context, catalog, &mut created)
-        })
-        .section("rules", |table| {
-            TableParser::new(table).property::<RulesPrefix>().finish()
-        })
+    let parser = TableParser::new(root);
+    let parser = if remote {
+        remote_sections(parser, catalog.remote)
+    } else {
+        parser
+            .section("source", |table| {
+                parse_source(table, context, catalog, &mut created)
+            })
+            .section("rules", |table| {
+                TableParser::new(table).property::<RulesPrefix>().finish()
+            })
+            .section("check", |table| {
+                TableParser::new(table).property::<CheckLevels>().finish()
+            })
+    };
+    let rest = parser
         .section("scan", |table| catalog.scanner.parse(table))
-        .section("check", |table| {
-            TableParser::new(table).property::<CheckLevels>().finish()
-        })
         .section("recipe", |table| {
             parse_recipes(table, catalog.recipes, &mut recipes)
         })
         .reserved("adapters")
         .finish();
     let parsed = combine(Ok(version), rest)?;
-    // An accepted `[source]` created an adapter: its absence would be a bug.
-    let (source, source_path) = created
-        .ok_or_else(|| ConfigError::new(Problem::new("source", "no Source adapter was created")))?;
     Ok(WithWarnings {
         value: Loaded {
             configuration: parsed.value,
-            source,
-            source_path,
+            storage: storage(remote, created)?,
             recipes,
         },
         warnings: parsed.warnings,
     })
+}
+
+/// `[remote]`, and the settings the Remote holds instead, which are refused.
+fn remote_sections(parser: TableParser, remote: &dyn AdapterConfig) -> TableParser {
+    parser
+        .section("remote", |table| remote.parse(table))
+        .section("source", |table| held_by_remote(table, None))
+        .section("rules", |table| held_by_remote(table, Some("prefix")))
+        .section("check", |table| held_by_remote(table, Some("levels")))
+}
+
+/// Where the Rules are, once the configuration is accepted: on the Remote, or in the Source
+/// `[source]` created.
+fn storage(remote: bool, created: Option<Source>) -> Result<Storage, ConfigError> {
+    if remote {
+        return Ok(Storage::Remote);
+    }
+    // An accepted `[source]` created an adapter: its absence would be a bug.
+    let (source, source_path) = created
+        .ok_or_else(|| ConfigError::new(Problem::new("source", "no Source adapter was created")))?;
+    Ok(Storage::Local {
+        source,
+        source_path,
+    })
+}
+
+/// `[source]` (`key` `None`), `rules.prefix` or `check.levels` next to `[remote]`: refused,
+/// as the Remote holds it. The other keys of `[rules]` and `[check]` are checked as usual
+/// (there are none).
+fn held_by_remote(table: RawTable, key: Option<&'static str>) -> ConfigResult<ConfigMap> {
+    let refused = |written: &str, holds: &str| {
+        let key = written.trim_matches(['[', ']']);
+        let message = format!(
+            "`{written}` cannot be used with `[remote]`: the Remote holds {holds}; remove `{written}`"
+        );
+        ConfigError::new(Problem::new(key, message))
+    };
+    match key {
+        None if table.is_empty() => nothing(),
+        None => Err(refused("[source]", "the Rules")),
+        Some(name) => {
+            let present = table.contains(name);
+            let rest = TableParser::new(table).reserved(name).finish();
+            match (present, name) {
+                (false, _) => rest,
+                (true, "prefix") => combine(
+                    Err(refused(
+                        "rules.prefix",
+                        "the Identifiers and allocates them",
+                    )),
+                    rest,
+                ),
+                (true, _) => combine(
+                    Err(refused("[check.levels]", "the levels of the Findings")),
+                    rest,
+                ),
+            }
+        }
+    }
 }
 
 /// `[recipe]`: one table per Recipe of `known`, kept in `tables` as written. A name that is

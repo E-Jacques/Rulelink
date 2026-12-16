@@ -1,4 +1,6 @@
 too-many-lines-threshold = 40
+# Names written as prose in doc comments; ".." keeps clippy's own list.
+doc-valid-idents = ["OpenID", ".."]
 # Terminal output goes through `rulelink-cli`'s Presenter, which escapes control characters
 # in text read from outside (Rule titles, Jira summaries). A stray print bypasses it.
 disallowed-macros = [
