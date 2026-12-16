@@ -13,14 +13,19 @@ Reads a [proposals file](../../concepts/proposals-file.md) and creates one `prop
 rulelink recipe exec file-import --answer path=proposals.json
 ```
 
-Each proposal gets one line, in the order of the file, then a total:
+Each Rule created gets one line, in the order of the file, then a total:
 
 ```text
 Created RULE-004 (proposed): Discount is capped
-Skipped proposal 2 (Invoice has a number): same statement as RULE-001
 Created RULE-005 (proposed): Credit note cancels an invoice
-Skipped proposal 4 (Discount is capped): same statement as proposal 1
 2 created, 2 skipped
+```
+
+Each proposal it skips is a warning on the error output, naming the Rule or proposal with the same statement:
+
+```text
+rulelink: warning: skipped proposal 2 (Invoice has a number): same statement as RULE-001
+rulelink: warning: skipped proposal 4 (Discount is capped): same statement as proposal 1
 ```
 
 ## Questions

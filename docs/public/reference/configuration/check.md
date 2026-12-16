@@ -13,6 +13,8 @@ The `[check]` section sets the level of each Finding. It is optional.
 | -------- | ------- | -------- | --------------------------------- |
 | `levels` | section | no       | the default level of each Finding |
 
+With a [`[remote]`](remote.md) section, `[check.levels]` is an error: the Remote holds it.
+
 ## check.levels
 
 The level of each [Finding](../../concepts/findings.md) that you want to change. Without it, every Finding keeps its default level.

@@ -13,6 +13,8 @@ The `[rules]` section sets how Rulelink names your Rules. It is required.
 | -------- | ---- | -------- | ------- |
 | `prefix` | text | yes      | none    |
 
+With a [`[remote]`](remote.md) section, `rules.prefix` is an error: the Remote holds it.
+
 ## rules.prefix
 
 The prefix of the Identifiers that Rulelink gives to new Rules. With the prefix `BR`, the first Rule is `BR-001`.

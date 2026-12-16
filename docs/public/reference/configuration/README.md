@@ -12,9 +12,10 @@ sidebar:
 | Setting   | Type    | Required | Default                           | Details             |
 | --------- | ------- | -------- | --------------------------------- | ------------------- |
 | `version` | integer | yes      | none                              | [version](#version) |
-| `source`  | section | yes      | none                              | [source](source.md) |
+| `remote`  | section | no       | none: the Source is local         | [remote](remote.md) |
+| `source`  | section | yes, without `remote` | none                 | [source](source.md) |
 | `scan`    | section | no       | `exclude = []` (skip nothing)     | [scan](scan.md)     |
-| `rules`   | section | yes      | none                              | [rules](rules.md)   |
+| `rules`   | section | yes, without `remote` | none                 | [rules](rules.md)   |
 | `check`   | section | no       | the default level of each Finding | [check](check.md)   |
 | `recipe`  | section | no       | no settings for any Recipe        | [recipe](recipe.md) |
 
@@ -33,6 +34,17 @@ prefix = "RULE"
 
 [check.levels]
 orphan-rule = "error"
+```
+
+With a `[remote]` section, the Rules, their prefix and the levels of the Findings live on the [Remote](../../remote/README.md): `[source]`, `rules.prefix` and `[check.levels]` are then errors.
+
+```toml
+version = 1
+
+[remote]
+url = "https://rules.acme.io"
+tenant = "acme"
+project = "payments"
 ```
 
 ## version

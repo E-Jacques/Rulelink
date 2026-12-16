@@ -14,14 +14,19 @@ Runs a [Recipe](../concepts/recipes.md): a sequence of Steps that guides you to 
 rulelink recipe exec file-import --answer path=proposals.json
 ```
 
-The Recipe says what it did when it ends. `file-import` prints one line per proposal, then a total:
+The Recipe says what it did when it ends. `file-import` prints one line per Rule it creates, then a total:
 
 ```text
 Created RULE-004 (proposed): Discount is capped
-Skipped proposal 2 (Invoice has a number): same statement as RULE-001
 Created RULE-005 (proposed): Credit note cancels an invoice
-Skipped proposal 4 (Discount is capped): same statement as proposal 1
 2 created, 2 skipped
+```
+
+Each proposal it skips is a warning on the error output, naming the Rule or proposal with the same statement:
+
+```text
+rulelink: warning: skipped proposal 2 (Invoice has a number): same statement as RULE-001
+rulelink: warning: skipped proposal 4 (Discount is capped): same statement as proposal 1
 ```
 
 Without `--answer`, the Recipe asks for the path in the terminal:

@@ -10,7 +10,7 @@ test('every navigation group and subgroup lists its pages', () => {
     group.items.filter((i) => typeof i !== 'string').forEach(check);
   };
   sidebar().forEach(check);
-  assert.deepEqual(sidebar().map((g) => g.label), ['Get started', 'Guides', 'Concepts', 'CLI reference', 'Reference']);
+  assert.deepEqual(sidebar().map((g) => g.label), ['Get started', 'Guides', 'Concepts', 'CLI reference', 'Remote', 'Reference']);
   assert.ok(slugs(sidebar()).includes('guides/write-a-good-rule'));
   assert.ok(slugs(sidebar()).includes('cli/init'));
 });
