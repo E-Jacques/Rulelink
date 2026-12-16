@@ -58,15 +58,18 @@ impl RemoteUrl {
     }
 
     /// A name for files kept for this Remote: its host, port and path, with every other
-    /// character than letters, digits, `.` and `-` turned into `_`.
+    /// character than letters, digits, `.` and `-` turned into `_`, then the start of a hash
+    /// of the URL, so two Remotes never share a session (`h:8443` and `h/8443`).
     pub(crate) fn file_key(&self) -> String {
+        use sha2::{Digest, Sha256};
         let mut key = self.0.host_str().unwrap_or_default().to_owned();
         if let Some(port) = self.0.port() {
             key.push('_');
             key.push_str(&port.to_string());
         }
         key.push_str(self.0.path().trim_end_matches('/'));
-        key.chars()
+        let readable: String = key
+            .chars()
             .map(|c| {
                 if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
                     c
@@ -74,7 +77,12 @@ impl RemoteUrl {
                     '_'
                 }
             })
-            .collect()
+            .collect();
+        let digest = Sha256::digest(self.as_str().as_bytes());
+        let [a, b, c, d, ..] = digest.as_slice() else {
+            return readable;
+        };
+        format!("{readable}-{a:02x}{b:02x}{c:02x}{d:02x}")
     }
 }
 
@@ -252,7 +260,17 @@ mod tests {
             url.join(&["v1", "tenants", "a b"]).as_str(),
             "https://acme.io/rules/v1/tenants/a%20b"
         );
-        assert_eq!(url.file_key(), "acme.io_rules");
+        assert!(
+            url.file_key().starts_with("acme.io_rules-"),
+            "{}",
+            url.file_key()
+        );
+        let key = |raw| {
+            RemoteUrl::parse(raw)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .file_key()
+        };
+        assert_ne!(key("https://h.io:8443"), key("https://h.io/8443"));
     }
 
     #[test]
