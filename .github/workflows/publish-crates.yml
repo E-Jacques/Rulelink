@@ -1,0 +1,48 @@
+# Publishes the workspace crates to crates.io with release-plz.
+#
+# Runs on every push to main. release-plz compares each crate with the
+# registry and publishes only the versions that are not there yet, in
+# dependency order, then creates the `v<version>` tag of the CLI that starts
+# the dist workflow (release.yml).
+#
+# Authentication is crates.io trusted publishing: the job exchanges its GitHub
+# OIDC token for a short-lived crates.io token. No long-lived secret is stored.
+# See docs/repository/02-release-lifecycle.md, section 4.6.
+
+name: Publish crates
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-crates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release-plz release
+    runs-on: ubuntu-latest
+    # Only the upstream repository holds the trusted publisher configuration.
+    if: github.repository == 'E-Jacques/rulelink'
+    permissions:
+      contents: write # create tags
+      id-token: write # OIDC token for crates.io trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
