@@ -105,6 +105,16 @@ _Avoid_: Storage adapter, connector, client
 What finds Annotations in code. It does not store or load Rules.
 _Avoid_: Adapter (alone, where the difference matters)
 
+## Remote
+
+**Remote**:
+A server, built by someone other than Rulelink, that follows Rulelink's remote contract and holds, for one project of a Tenant, its Source, the levels of its Findings and the results sent to it.
+_Avoid_: Remote source, Rulelink server, hub
+
+**Tenant**:
+The organisation a Remote serves; it groups several projects, each with its own Rules.
+_Avoid_: Workspace, account
+
 ## Documentation
 
 **Public documentation**:
