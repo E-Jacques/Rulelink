@@ -1,0 +1,26 @@
+# Every file has one owner. These lines mark the files that decide what passes or what ships,
+# so a reviewer, human or Claude, knows a change to them needs a closer look.
+*                         @e-jacques
+
+# What passes
+/scripts/check.sh         @e-jacques
+/tests/acceptance/        @e-jacques
+/.claude/                 @e-jacques
+/CLAUDE.md                @e-jacques
+/REVIEW.md                @e-jacques
+/.github/                 @e-jacques
+/moon.yml                 @e-jacques
+/.moon/                   @e-jacques
+/clippy.toml              @e-jacques
+/deny.toml                @e-jacques
+/rust-toolchain.toml      @e-jacques
+/xtask/                   @e-jacques
+
+# What ships: a push to main publishes to crates.io
+/release-plz.toml         @e-jacques
+/dist-workspace.toml      @e-jacques
+/Cargo.toml               @e-jacques
+/crates/*/Cargo.toml      @e-jacques
+
+# Code that talks to outside services
+/crates/external-services/ @e-jacques
