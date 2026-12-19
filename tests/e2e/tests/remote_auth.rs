@@ -133,7 +133,7 @@ async fn the_token_variable_is_sent_only_to_the_remote_its_url_names() {
         assert!(run.stderr.contains("RULELINK_TOKEN_URL"), "{}", run.stderr);
         assert!(run.stderr.contains(&remote.url()), "{}", run.stderr);
     }
-    assert!(remote.authorizations().await.is_empty());
+    assert_eq!(remote.authorizations().await, Vec::<String>::new());
 }
 
 /// Signs in with a session whose access token expires within the minute, so the next command
