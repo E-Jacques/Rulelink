@@ -123,8 +123,11 @@ async fn documented_example_creates_new_rules_and_skips_known_ones() {
         run.stdout,
         "Created RULE-002 (proposed): An invoice is numbered without gaps\n\
          Created RULE-003 (proposed): A discount is capped at 30%\n\
-         Skipped FAC-12 (Every invoice has a number): same statement as RULE-001\n\
          2 created, 1 skipped\n"
+    );
+    assert_eq!(
+        run.stderr,
+        "rulelink: warning: skipped FAC-12 (Every invoice has a number): same statement as RULE-001\n"
     );
     // Jira is only read: every request is a GET, but the search.
     for request in server.received_requests().await.unwrap_or_default() {

@@ -53,6 +53,6 @@ pub(super) async fn run(
         &args.excluded,
         &related,
     )?;
-    let id = rulelink_app::rules::add(&open(cancel, out)?, draft).await?;
+    let id = rulelink_app::rules::add(&open(cancel, out).await?, draft).await?;
     out.log(format_args!("Created {} (proposed)", id.0))
 }

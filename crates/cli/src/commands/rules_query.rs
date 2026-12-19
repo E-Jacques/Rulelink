@@ -57,7 +57,7 @@ async fn print_selection(
     cancel: &CancellationToken,
     out: &mut Presenter<'_>,
 ) -> Result<(), Error> {
-    for rule in rulelink_app::rules::select(&open(cancel, out)?, text, status).await? {
+    for rule in rulelink_app::rules::select(&open(cancel, out).await?, text, status).await? {
         out.log(line(&rule))?;
     }
     Ok(())

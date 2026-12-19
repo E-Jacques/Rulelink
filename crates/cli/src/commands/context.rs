@@ -31,7 +31,7 @@ pub(super) async fn run(
     cancel: &CancellationToken,
     out: &mut Presenter<'_>,
 ) -> Result<(), Error> {
-    let cited = rulelink_app::links::context(&open(cancel, out)?, &args.paths).await?;
+    let cited = rulelink_app::links::context(&open(cancel, out).await?, &args.paths).await?;
     match args.format {
         Format::Human => print_human(&cited, out),
         Format::Json => out.json(&ContextReportV1::new(&cited)),

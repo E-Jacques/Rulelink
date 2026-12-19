@@ -61,10 +61,13 @@ fn documented_example_creates_new_statements_and_skips_known_ones() {
     assert_eq!(
         run.stdout,
         "Created RULE-004 (proposed): Discount is capped\n\
-         Skipped proposal 2 (Invoice has a number): same statement as RULE-001\n\
          Created RULE-005 (proposed): Credit note cancels an invoice\n\
-         Skipped proposal 4 (Discount is capped): same statement as proposal 1\n\
          2 created, 2 skipped\n"
+    );
+    assert_eq!(
+        run.stderr,
+        "rulelink: warning: skipped proposal 2 (Invoice has a number): same statement as RULE-001\n\
+         rulelink: warning: skipped proposal 4 (Discount is capped): same statement as proposal 1\n"
     );
     let source = source(&repo);
     assert!(source.contains("\"id\": \"RULE-005\""), "{source}");
@@ -170,9 +173,10 @@ fn a_statement_of_a_rejected_rule_is_not_proposed_again() {
         &proposals(&[r#"{"title": "Again", "statement": "enonce REFUSE."}"#]),
     );
     let run = import(&repo);
+    assert_eq!(run.stdout, "0 created, 1 skipped\n");
     assert_eq!(
-        run.stdout,
-        "Skipped proposal 1 (Again): same statement as RULE-001\n0 created, 1 skipped\n"
+        run.stderr,
+        "rulelink: warning: skipped proposal 1 (Again): same statement as RULE-001\n"
     );
 }
 

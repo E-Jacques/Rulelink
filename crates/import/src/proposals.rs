@@ -135,6 +135,13 @@ impl Proposals {
         self.0.len()
     }
 
+    /// Each proposal, in file order, with what output names it by (`proposal 2`, `FAC-12`):
+    /// for a receiver that reconciles them itself, such as a Remote.
+    #[must_use]
+    pub fn into_labelled(self) -> Vec<(String, RuleDraft)> {
+        self.0.into_iter().map(|l| (l.label, l.draft)).collect()
+    }
+
     /// Whether the file holds no proposal.
     #[must_use]
     pub fn is_empty(&self) -> bool {

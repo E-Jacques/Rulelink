@@ -8,30 +8,87 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rulelink_model::{AddError, DraftError, IdPrefix, RuleId, RuleStatus};
+use rulelink_model::{AddError, DraftError, IdPrefix, RuleDraft, RuleId, RuleStatus};
 
 use crate::{CancellationToken, ConfigResult, RawTable, SourceStorage, StorageError};
 
 /// What the core gives a Recipe when it creates it. The Recipe keeps what it needs.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RecipeContext {
     /// The directory that holds `rulelink.toml`.
     pub project_root: PathBuf,
     /// The cancellation signal of the process.
     pub cancel: CancellationToken,
-    /// The project's Source, built from `rulelink.toml`.
-    pub source: Arc<dyn SourceStorage>,
-    /// The prefix of the Identifiers the project allocates.
-    pub id_prefix: IdPrefix,
+    /// Where the Rules the Recipe finds go.
+    pub destination: Destination,
 }
 
-impl std::fmt::Debug for RecipeContext {
+/// Where a Recipe puts the Rules it finds, and so who numbers them and skips duplicates.
+#[derive(Clone)]
+pub enum Destination {
+    /// The project's own Source: Rulelink numbers each new Rule with `id_prefix`, and skips
+    /// a statement the Source already holds.
+    Source {
+        /// The Source, built from `rulelink.toml`.
+        storage: Arc<dyn SourceStorage>,
+        /// The prefix of the Identifiers the project allocates.
+        id_prefix: IdPrefix,
+    },
+    /// A service that numbers the new Rules and skips the duplicates itself, such as a
+    /// Remote.
+    Receiver(Arc<dyn CandidateReceiver>),
+}
+
+impl std::fmt::Debug for Destination {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RecipeContext")
-            .field("project_root", &self.project_root)
-            .field("id_prefix", &self.id_prefix)
-            .finish_non_exhaustive()
+        match self {
+            Self::Source { id_prefix, .. } => f
+                .debug_struct("Source")
+                .field("id_prefix", id_prefix)
+                .finish_non_exhaustive(),
+            Self::Receiver(_) => f.write_str("Receiver"),
+        }
     }
+}
+
+/// A candidate Rule a Recipe found, under the name its source gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    /// What output names it by: `proposal 2`, `FAC-12`.
+    pub label: String,
+    /// The Rule, checked.
+    pub draft: RuleDraft,
+}
+
+/// What a receiver did with one candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Received {
+    /// The candidate's label.
+    pub label: String,
+    /// Its title.
+    pub title: String,
+    /// Created, or skipped as the duplicate of an existing Rule.
+    pub outcome: ReceivedAs,
+}
+
+/// Whether a candidate became a Rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReceivedAs {
+    /// A `proposed` Rule was created under this Identifier.
+    Created(RuleId),
+    /// Nothing was created: this Rule has the same statement.
+    DuplicateOf(RuleId),
+}
+
+/// Something that takes candidate Rules, numbers the new ones and skips duplicates, such as
+/// a Remote.
+#[async_trait]
+pub trait CandidateReceiver: Send + Sync {
+    /// Sends `candidates`; returns one [`Received`] per candidate, in the same order.
+    ///
+    /// # Errors
+    /// [`RecipeError::Service`] when the receiver fails or refuses them.
+    async fn receive(&self, candidates: Vec<Candidate>) -> Result<Vec<Received>, RecipeError>;
 }
 
 /// The identifier of a Question, unique within its Recipe. `--answer <id>=<value>` names it.

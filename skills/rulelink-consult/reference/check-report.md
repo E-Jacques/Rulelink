@@ -47,4 +47,5 @@
 | `1` | At least one error Finding, in the code or in the rules file. |
 | `2` | A value or the configuration is invalid. Nothing ran. |
 | `3` | The rules file is missing or unreadable, is not valid JSON or has an unsupported `format`. |
+| `4` | With a Remote: it cannot be reached and no state was read before, refuses the credentials, or sends a setting this version cannot understand. A failed send of the report is only a warning. |
 | `10` | Unexpected internal error. |

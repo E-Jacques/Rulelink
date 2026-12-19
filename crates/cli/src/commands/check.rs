@@ -36,10 +36,15 @@ pub(super) async fn run(
     cancel: &CancellationToken,
     out: &mut Presenter<'_>,
 ) -> Result<Outcome, Error> {
-    let checked = rulelink_app::checks::run(&open(cancel, out)?).await?;
+    let project = open(cancel, out).await?;
+    let checked = rulelink_app::checks::run(&project).await?;
     match args.format {
         Format::Human => print_human(&checked, out)?,
         Format::Json => print_json(&checked, out)?,
+    }
+    // The check has run: a result the Remote does not get changes nothing about it.
+    if let Err(failure) = rulelink_app::checks::send(&project, &checked).await {
+        out.notice(&format!("the result was not sent: {failure}"))?;
     }
     Ok(if checked.report.count(Severity::Error) > 0 {
         Outcome::ChecksFailed

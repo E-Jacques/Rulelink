@@ -1,0 +1,258 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Rulelink Remote contract",
+    "version": "1",
+    "summary": "What a Remote serves so that the rulelink command line can delegate the Source, the levels of the Findings and the results of a project to it.",
+    "description": "A Remote holds, for each project of a Tenant, its Rules, the record that numbers them, the levels of its Findings, and the results that `rulelink check` sends. Rulelink does not build a Remote: it publishes this contract. The public documentation explains each endpoint, the authentication and the errors (Remote section).\n\nEvery request but discovery carries `Authorization: Bearer <token>`. Every answer may hold keys this version does not describe: the command line ignores them. The Rules themselves follow `rules.schema.json` exactly.",
+    "license": { "name": "MIT", "identifier": "MIT" }
+  },
+  "servers": [{ "url": "https://rules.acme.io", "description": "The `url` of `[remote]` in rulelink.toml." }],
+  "security": [{ "bearer": [] }],
+  "paths": {
+    "/.well-known/rulelink": {
+      "get": {
+        "operationId": "discover",
+        "summary": "Describe the Remote: its contract version and how to sign in.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The discovery document.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Discovery" } } }
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/projects/{project}/state": {
+      "parameters": [{ "$ref": "#/components/parameters/tenant" }, { "$ref": "#/components/parameters/project" }],
+      "get": {
+        "operationId": "readState",
+        "summary": "Read the Rules, their numbering record and the levels of the Findings.",
+        "responses": {
+          "200": {
+            "description": "The current state of the project.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/State" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/projects/{project}/rules": {
+      "parameters": [{ "$ref": "#/components/parameters/tenant" }, { "$ref": "#/components/parameters/project" }],
+      "post": {
+        "operationId": "createRule",
+        "summary": "Create a `proposed` Rule. The Remote allocates its Identifier.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateRule" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "The Rule as stored, with its new Identifier.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredRule" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/projects/{project}/rules/{id}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/tenant" },
+        { "$ref": "#/components/parameters/project" },
+        { "name": "id", "in": "path", "required": true, "description": "The Identifier of the Rule.", "schema": { "type": "string", "minLength": 1 } }
+      ],
+      "put": {
+        "operationId": "replaceRule",
+        "summary": "Replace one Rule: an edit, an approval, a rejection or an obsolescence.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredRule" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The Rule as stored.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredRule" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/projects/{project}/candidates": {
+      "parameters": [{ "$ref": "#/components/parameters/tenant" }, { "$ref": "#/components/parameters/project" }],
+      "post": {
+        "operationId": "sendCandidates",
+        "summary": "Send the candidate Rules a Recipe found. The Remote creates the new ones as `proposed` and skips duplicates.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Candidates" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "What became of each candidate, in the order sent.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CandidateResults" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/tenants/{tenant}/projects/{project}/results": {
+      "parameters": [{ "$ref": "#/components/parameters/tenant" }, { "$ref": "#/components/parameters/project" }],
+      "post": {
+        "operationId": "sendResult",
+        "summary": "Receive the report of one `rulelink check`.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CheckResult" } } }
+        },
+        "responses": {
+          "202": { "description": "Received. The body, if any, is ignored." },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A technical token (`RULELINK_TOKEN`), the access token of an OpenID Connect session (`rulelink login`), or a token returned by `ssh <address> rulelink-authenticate <tenant>/<project>`."
+      }
+    },
+    "parameters": {
+      "tenant": { "name": "tenant", "in": "path", "required": true, "description": "`remote.tenant` of rulelink.toml.", "schema": { "$ref": "#/components/schemas/Name" } },
+      "project": { "name": "project", "in": "path", "required": true, "description": "`remote.project` of rulelink.toml.", "schema": { "$ref": "#/components/schemas/Name" } }
+    },
+    "responses": {
+      "Error": {
+        "description": "A failure. `501` with the code `not_implemented` means the Remote does not do this operation. `401` means the request is not authenticated or the token is refused; `403` that it is refused for this identity.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Name": {
+        "description": "A Tenant or a project: letters, digits, `-`, `_` and `.`, 1 to 64 characters.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,64}$"
+      },
+      "Discovery": {
+        "description": "Unauthenticated. `ssh` and `oidc` say which sign-in methods the Remote offers; either may be left out.",
+        "type": "object",
+        "required": ["contract"],
+        "properties": {
+          "contract": { "description": "The version of this contract the Remote follows: 1.", "type": "integer", "minimum": 1 },
+          "ssh": {
+            "type": "object",
+            "required": ["address"],
+            "properties": { "address": { "description": "What `ssh` connects to: `host` or `user@host`, with the host of the Remote URL, such as `git@rules.acme.io`. Letters, digits, `.`, `-` and `_` only; any other address is ignored.", "type": "string", "minLength": 1 } }
+          },
+          "oidc": {
+            "type": "object",
+            "required": ["issuer", "client_id"],
+            "properties": {
+              "issuer": { "description": "The OpenID Connect issuer. Its `/.well-known/openid-configuration` is read.", "type": "string", "format": "uri" },
+              "client_id": { "description": "The public client the command line signs in as.", "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      },
+      "State": {
+        "type": "object",
+        "required": ["rules", "levels"],
+        "properties": {
+          "rules": { "description": "The Rules and their numbering record, in the rules file format.", "$ref": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json" },
+          "levels": {
+            "description": "The level of each Finding the project changes, by Finding name (`orphan-rule`). A name this version does not know is ignored with a warning.",
+            "type": "object",
+            "additionalProperties": { "enum": ["error", "warning", "off"] }
+          }
+        }
+      },
+      "Draft": {
+        "description": "A new Rule: no Identifier and no status.",
+        "type": "object",
+        "required": ["title", "statement"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "statement": { "type": "string", "minLength": 1 },
+          "applications": { "type": "array", "items": { "type": "string" } },
+          "module": { "type": "string" },
+          "scope": { "$ref": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json#/$defs/Scope" },
+          "origin": { "$ref": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json#/$defs/Origin" },
+          "related": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "CreateRule": {
+        "type": "object",
+        "required": ["rule"],
+        "properties": { "rule": { "$ref": "#/components/schemas/Draft" } }
+      },
+      "StoredRule": {
+        "type": "object",
+        "required": ["rule"],
+        "properties": { "rule": { "$ref": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/rules.schema.json#/$defs/Rule" } }
+      },
+      "Candidates": {
+        "type": "object",
+        "required": ["candidates"],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["label", "rule"],
+              "properties": {
+                "label": { "description": "What the Recipe names the candidate by: `FAC-12`, `proposal 2`.", "type": "string" },
+                "rule": { "$ref": "#/components/schemas/Draft" }
+              }
+            }
+          }
+        }
+      },
+      "CandidateResults": {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+          "results": {
+            "description": "One per candidate, in the order sent.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["label", "title"],
+              "properties": {
+                "label": { "type": "string" },
+                "title": { "type": "string" },
+                "created": { "description": "The Identifier of the new `proposed` Rule.", "type": "string" },
+                "duplicate_of": { "description": "The existing Rule whose statement is the same: nothing was created.", "type": "string" }
+              },
+              "oneOf": [{ "required": ["created"] }, { "required": ["duplicate_of"] }]
+            }
+          }
+        }
+      },
+      "CheckResult": {
+        "type": "object",
+        "required": ["report", "commit", "uncommitted"],
+        "properties": {
+          "report": { "description": "The report `rulelink check --format json` prints.", "$ref": "https://raw.githubusercontent.com/E-Jacques/Rulelink/main/schemas/check-report.schema.json" },
+          "commit": { "description": "The SHA of the last commit, or `null` outside a Git repository or before the first commit.", "type": ["string", "null"] },
+          "uncommitted": { "description": "Whether at least one scanned file differs from the last commit or is not in it.", "type": "boolean" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "description": "`not_implemented`, `unauthenticated`, `forbidden`, `not_found`, `invalid`, or a code of the Remote's own.", "type": "string" },
+              "message": { "description": "One English sentence for the person: what failed and what to do.", "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

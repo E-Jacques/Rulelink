@@ -25,6 +25,8 @@ The command line, `rulelink`.
 - Let your AI agent read Rules, annotate code and propose Rules, with a person approving each one, with the [Rulelink Skills](guides/use-rulelink-with-an-ai-agent.md).
 - Report Findings for the whole project with [`rulelink check`](cli/check.md): an unknown Rule in code, an obsolete Rule still cited, a validated Rule with no code, two Rules with the same Identifier, a malformed rules file.
 
+- Share one set of Rules, their numbering and the check policy between several repositories through a [Remote](remote/README.md): a server built from the contract Rulelink publishes. Sign in with [`rulelink login`](cli/login.md), an SSH key or a token in CI; every `check` sends its report to the Remote.
+
 ### Next (announced)
 
 - Install with a package manager.

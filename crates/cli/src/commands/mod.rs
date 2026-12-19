@@ -15,6 +15,7 @@ mod doctor;
 mod explain;
 mod format;
 mod init;
+mod login;
 mod recipe_exec;
 mod rules_add;
 mod rules_edit;
@@ -28,6 +29,7 @@ use check::CheckArgs;
 use context::ContextArgs;
 use explain::ExplainArgs;
 use init::InitArgs;
+use login::LoginArgs;
 use recipe_exec::RecipeExecArgs;
 use rulelink_app::runtime::{
     AppContext, CancellationToken, Entrypoint, Outcome, ShutdownReason, TelemetryConfig, UsageError,
@@ -43,6 +45,9 @@ use where_cmd::WhereArgs;
 #[derive(Debug, Parser)]
 #[command(name = "rulelink", version, about, arg_required_else_help = true)]
 struct Cli {
+    /// Says on the error output which credentials a command used for the Remote.
+    #[arg(long, short, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -70,6 +75,10 @@ pub enum Command {
         #[command(subcommand)]
         action: RulesAction,
     },
+    /// Sign in to the Remote of the project and keep the session on this machine.
+    Login(LoginArgs),
+    /// Forget the session kept for the Remote of the project.
+    Logout,
     /// Run Recipes: guided sequences of Steps, such as an import from another tool.
     Recipe {
         /// What to do with Recipes.
@@ -109,8 +118,8 @@ pub enum RulesAction {
 /// Parsed command line.
 #[derive(Debug)]
 pub enum CliArgs {
-    /// A command to run.
-    Run(Command),
+    /// A command to run, and whether to say more (`--verbose`).
+    Run(Command, bool),
     /// `--help` or `--version`: text to print, nothing to run.
     Display(String),
 }
@@ -145,7 +154,8 @@ impl Entrypoint for CliEntrypoint {
     async fn run(&self, ctx: &AppContext) -> Outcome {
         // `Bootstrap` already validated the command line; parsing again is side-effect free.
         let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-        let mut presenter = Presenter::new(&mut out, &mut err);
+        let verbose = matches!(self.parse_args(), Ok(CliArgs::Run(_, true)));
+        let mut presenter = Presenter::new(&mut out, &mut err).verbose(verbose);
         let result = match self.parse_args() {
             Ok(args) => dispatch(args, &ctx.cancel, &mut presenter).await,
             Err(err) => Err(Error::Internal(err.to_string())),
@@ -165,12 +175,15 @@ fn project_root() -> Result<std::path::PathBuf, Error> {
     std::env::current_dir().map_err(|e| Error::Internal(e.to_string()))
 }
 
-/// Opens the project in the current directory, and shows what its configuration warns about
-/// before the command does anything.
-fn open(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<Workspace, Error> {
-    let opened = Workspace::open(&project_root()?, cancel)?;
+/// Opens the project in the current directory, and shows what its configuration warns about,
+/// and how its Remote was used, before the command does anything.
+async fn open(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<Workspace, Error> {
+    let opened = Workspace::open(&project_root()?, cancel).await?;
     for warning in &opened.warnings {
         out.warn(warning)?;
+    }
+    for notice in opened.value.notices() {
+        out.remote(notice)?;
     }
     Ok(opened.value)
 }
@@ -187,22 +200,31 @@ async fn dispatch(
         CliArgs::Display(text) => out
             .help(text.strip_suffix('\n').unwrap_or(&text))
             .map(succeeded),
-        CliArgs::Run(Command::Check(args)) => check::run(&args, cancel, out).await,
-        CliArgs::Run(Command::Init(args)) => init::run(&args, cancel, out).await.map(succeeded),
-        CliArgs::Run(Command::Doctor) => doctor::run(cancel, out).await.map(succeeded),
-        CliArgs::Run(Command::Where(args)) => {
+        CliArgs::Run(Command::Check(args), _) => check::run(&args, cancel, out).await,
+        CliArgs::Run(Command::Init(args), _) => init::run(&args, cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Doctor, _) => doctor::run(cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Where(args), _) => {
             where_cmd::run(&args, cancel, out).await.map(succeeded)
         }
-        CliArgs::Run(Command::Explain(args)) => {
+        CliArgs::Run(Command::Explain(args), _) => {
             explain::run(&args, cancel, out).await.map(succeeded)
         }
-        CliArgs::Run(Command::Context(args)) => {
+        CliArgs::Run(Command::Context(args), _) => {
             context::run(&args, cancel, out).await.map(succeeded)
         }
-        CliArgs::Run(Command::Rules { action }) => rules(action, cancel, out).await.map(succeeded),
-        CliArgs::Run(Command::Recipe {
-            action: RecipeAction::Exec(args),
-        }) => recipe_exec::run(&args, cancel, out).await.map(succeeded),
+        CliArgs::Run(Command::Login(args), _) => {
+            login::run(&args, cancel, out).await.map(succeeded)
+        }
+        CliArgs::Run(Command::Logout, _) => login::logout(cancel, out).map(succeeded),
+        CliArgs::Run(Command::Rules { action }, _) => {
+            rules(action, cancel, out).await.map(succeeded)
+        }
+        CliArgs::Run(
+            Command::Recipe {
+                action: RecipeAction::Exec(args),
+            },
+            _,
+        ) => recipe_exec::run(&args, cancel, out).await.map(succeeded),
     }
 }
 
@@ -226,7 +248,7 @@ async fn rules(
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<CliArgs, UsageError> {
     match Cli::try_parse_from(args) {
-        Ok(cli) => Ok(CliArgs::Run(cli.command)),
+        Ok(cli) => Ok(CliArgs::Run(cli.command, cli.verbose)),
         Err(err)
             if matches!(
                 err.kind(),
@@ -243,6 +265,21 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<CliArgs, UsageError> 
 mod tests {
     use super::*;
 
+    fn command(parsed: CliArgs) -> Command {
+        match parsed {
+            CliArgs::Run(command, _) => command,
+            CliArgs::Display(text) => panic!("expected a command, got {text}"),
+        }
+    }
+
+    #[test]
+    fn verbose_is_accepted_after_the_command() {
+        let parsed = parse(args(&["rules", "list", "-v"])).unwrap_or_else(|e| panic!("{e}"));
+        assert!(matches!(parsed, CliArgs::Run(_, true)));
+        let parsed = parse(args(&["login", "--device"])).unwrap_or_else(|e| panic!("{e}"));
+        assert!(matches!(parsed, CliArgs::Run(Command::Login(_), false)));
+    }
+
     fn args(list: &[&str]) -> Vec<String> {
         std::iter::once("rulelink")
             .chain(list.iter().copied())
@@ -253,7 +290,7 @@ mod tests {
     #[test]
     fn init_uses_default_prefix() {
         let parsed = parse(args(&["init"])).unwrap_or_else(|e| panic!("{e}"));
-        let CliArgs::Run(Command::Init(init)) = parsed else {
+        let Command::Init(init) = command(parsed) else {
             panic!("expected init");
         };
         assert_eq!(init.id_prefix, rulelink_app::DEFAULT_ID_PREFIX);
@@ -262,7 +299,7 @@ mod tests {
     #[test]
     fn init_accepts_custom_prefix() {
         let parsed = parse(args(&["init", "--id-prefix", "BR"])).unwrap_or_else(|e| panic!("{e}"));
-        let CliArgs::Run(Command::Init(init)) = parsed else {
+        let Command::Init(init) = command(parsed) else {
             panic!("expected init");
         };
         assert_eq!(init.id_prefix, "BR");
@@ -283,9 +320,9 @@ mod tests {
             "b",
         ]))
         .unwrap_or_else(|e| panic!("{e}"));
-        let CliArgs::Run(Command::Rules {
+        let Command::Rules {
             action: RulesAction::Add(add),
-        }) = parsed
+        } = command(parsed)
         else {
             panic!("expected rules add");
         };
@@ -306,9 +343,9 @@ mod tests {
             "b",
         ]))
         .unwrap_or_else(|e| panic!("{e}"));
-        let CliArgs::Run(Command::Rules {
+        let Command::Rules {
             action: RulesAction::Edit(edit),
-        }) = parsed
+        } = command(parsed)
         else {
             panic!("expected rules edit");
         };
@@ -320,9 +357,9 @@ mod tests {
     fn rules_list_and_search_parse_the_status() {
         let parsed = parse(args(&["rules", "search", "tva", "--status", "validated"]))
             .unwrap_or_else(|e| panic!("{e}"));
-        let CliArgs::Run(Command::Rules {
+        let Command::Rules {
             action: RulesAction::Search(search),
-        }) = parsed
+        } = command(parsed)
         else {
             panic!("expected rules search");
         };
@@ -363,9 +400,9 @@ mod tests {
             "issue=FAC-2",
         ]))
         .unwrap_or_else(|e| panic!("{e}"));
-        let CliArgs::Run(Command::Recipe {
+        let Command::Recipe {
             action: RecipeAction::Exec(exec),
-        }) = parsed
+        } = command(parsed)
         else {
             panic!("expected recipe exec");
         };

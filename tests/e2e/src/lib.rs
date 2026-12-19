@@ -73,7 +73,7 @@ impl Repo {
     }
 
     /// Runs `rulelink <args>` in the repository root with the environment variables `env`
-    /// set. The Jira credentials of the machine running the tests are never passed on.
+    /// set. The Jira and Remote credentials of the machine running the tests are never passed on.
     ///
     /// # Panics
     /// Panics if the binary cannot be built or started.
@@ -95,6 +95,9 @@ impl Repo {
             .current_dir(self.path())
             .env_remove("RULELINK_JIRA_EMAIL")
             .env_remove("RULELINK_JIRA_TOKEN")
+            .env_remove("RULELINK_TOKEN")
+            .env_remove("RULELINK_TOKEN_URL")
+            .env_remove("RULELINK_SESSION_STORE")
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

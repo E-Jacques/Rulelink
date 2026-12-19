@@ -1,0 +1,32 @@
+[package]
+name = "rulelink-adapter-remote"
+description = "Remote adapter: the Source, the levels and the results of a project on a server that follows the Rulelink Remote contract."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+keyring.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+rulelink-adapter-json.workspace = true
+rulelink-adapter-sdk.workspace = true
+rulelink-check.workspace = true
+rulelink-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "process", "net", "io-util", "macros"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }

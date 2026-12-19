@@ -15,6 +15,8 @@ The `[source]` section says where your Rules are stored. It is required.
 
 The other keys of `[source]` depend on `kind`. Each [adapter](adapters/README.md) documents its own keys.
 
+With a [`[remote]`](remote.md) section, `[source]` is an error: the Remote holds it.
+
 ## source.kind
 
 The kind of storage that holds your Rules. It decides which other keys `[source]` accepts.

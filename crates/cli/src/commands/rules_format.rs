@@ -8,7 +8,8 @@ use super::open;
 use crate::presenter::Presenter;
 
 pub(super) async fn run(cancel: &CancellationToken, out: &mut Presenter<'_>) -> Result<(), Error> {
-    let Formatted { path, outcome } = rulelink_app::rules::format(&open(cancel, out)?).await?;
+    let Formatted { path, outcome } =
+        rulelink_app::rules::format(&open(cancel, out).await?).await?;
     let path = path.display();
     match outcome {
         WriteOutcome::Changed => out.log(format_args!("Rewrote {path} into Canonical form")),
