@@ -96,6 +96,7 @@ impl Repo {
             .env_remove("RULELINK_JIRA_EMAIL")
             .env_remove("RULELINK_JIRA_TOKEN")
             .env_remove("RULELINK_TOKEN")
+            .env_remove("RULELINK_TOKEN_URL")
             .env_remove("RULELINK_SESSION_STORE")
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::piped())

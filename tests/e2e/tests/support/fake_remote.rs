@@ -327,11 +327,16 @@ fn push(b: &mut Behaviour, rule: Value) {
 pub struct RemoteRepo {
     pub repo: Repo,
     pub home: tempfile::TempDir,
+    /// The Remote [`TOKEN`] is given for, in `RULELINK_TOKEN_URL`.
+    pub token_url: String,
 }
 
 impl RemoteRepo {
     pub fn new(remote: &FakeRemote) -> Self {
-        Self::with_config(&format!("version = 1\n\n{}", remote.section()))
+        Self {
+            token_url: remote.url(),
+            ..Self::with_config(&format!("version = 1\n\n{}", remote.section()))
+        }
     }
 
     pub fn with_config(config: &str) -> Self {
@@ -340,6 +345,7 @@ impl RemoteRepo {
         Self {
             repo,
             home: tempfile::tempdir().expect("home"),
+            token_url: String::new(),
         }
     }
 
@@ -360,9 +366,17 @@ impl RemoteRepo {
         env
     }
 
-    /// Runs `rulelink <args>` with [`TOKEN`] in `RULELINK_TOKEN`.
+    /// Runs `rulelink <args>` with [`TOKEN`] in `RULELINK_TOKEN`, given for the Remote.
     pub fn run(&self, args: &[&str]) -> Run {
-        self.run_env(args, &[("RULELINK_TOKEN", TOKEN.to_owned())])
+        self.run_env(args, &self.token())
+    }
+
+    /// `RULELINK_TOKEN` and `RULELINK_TOKEN_URL` for [`TOKEN`].
+    pub fn token(&self) -> [(&'static str, String); 2] {
+        [
+            ("RULELINK_TOKEN", TOKEN.to_owned()),
+            ("RULELINK_TOKEN_URL", self.token_url.clone()),
+        ]
     }
 
     /// Runs `rulelink <args>` with `extra` added to [`RemoteRepo::env`].

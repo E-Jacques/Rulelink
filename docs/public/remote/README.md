@@ -53,13 +53,13 @@ To sign out, for example on a shared machine, run [`rulelink logout`](../cli/log
 
 ## Use a token in CI
 
-A pipeline has no person to sign in. Ask the administrator of the Remote for a technical token and give it to the job in the `RULELINK_TOKEN` environment variable:
+A pipeline has no person to sign in. Ask the administrator of the Remote for a technical token. Give it to the job in the `RULELINK_TOKEN` environment variable, and the URL of the Remote it is for in `RULELINK_TOKEN_URL`:
 
 ```bash
-RULELINK_TOKEN="$REMOTE_TOKEN" rulelink check
+RULELINK_TOKEN_URL=https://rules.acme.io RULELINK_TOKEN="$REMOTE_TOKEN" rulelink check
 ```
 
-`RULELINK_TOKEN` wins over a session and an SSH key. It is sent only to the Remote named in `rulelink.toml`. See [Authentication](authentication.md).
+`RULELINK_TOKEN` wins over a session and an SSH key. It is sent only when `RULELINK_TOKEN_URL` names the Remote of `rulelink.toml`, so a branch that changes `[remote]` cannot draw it elsewhere. See [Authentication](authentication.md).
 
 To see which credentials a command used, add `--verbose`:
 

@@ -1,16 +1,21 @@
 //! Which credentials a command uses: `RULELINK_TOKEN`, else the session of `rulelink login`,
-//! else a token asked over SSH. The first one found wins.
+//! else a token asked over SSH. The first one found wins. `RULELINK_TOKEN` is used only with
+//! `RULELINK_TOKEN_URL` naming the Remote: a repository's `rulelink.toml` alone cannot draw
+//! it to another host.
 
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::http::{Http, Token};
-use crate::session::Store;
-use crate::{RemoteError, RemoteSettings};
+use crate::oidc::Renewal;
+use crate::session::{Session, Store};
+use crate::{Operation, RemoteError, RemoteSettings, RemoteUrl};
 
 /// The variable holding a technical token.
 pub(crate) const TOKEN_VARIABLE: &str = "RULELINK_TOKEN";
+/// The variable naming the Remote the technical token is for.
+pub(crate) const TOKEN_URL_VARIABLE: &str = "RULELINK_TOKEN_URL";
 /// Longest wait for `ssh` to answer.
 const SSH_WAIT: Duration = Duration::from_secs(20);
 
@@ -42,45 +47,116 @@ pub(crate) struct Credentials {
     pub(crate) source: CredentialSource,
 }
 
-/// The credentials of this command, if any is found.
+/// The credentials of this command.
+///
+/// # Errors
+/// [`RemoteError::TokenScope`] when `RULELINK_TOKEN` is set for another Remote;
+/// [`RemoteError::Unreachable`] when only an expired session could serve and the identity
+/// provider gives no answer, so the cache can stand in; [`RemoteError::Unauthenticated`]
+/// when nothing serves.
 pub(crate) async fn find(
     http: &Http,
     settings: &RemoteSettings,
     ssh_address: Option<&str>,
-) -> Result<Option<Credentials>, RemoteError> {
-    if let Some(token) = std::env::var(TOKEN_VARIABLE)
-        .ok()
-        .map(|t| t.trim().to_owned())
-        .filter(|t| !t.is_empty())
-    {
-        return Ok(Some(Credentials {
+) -> Result<Credentials, RemoteError> {
+    if let Some(token) = variable(TOKEN_VARIABLE) {
+        check_scope(settings, variable(TOKEN_URL_VARIABLE).as_deref())?;
+        return Ok(Credentials {
             token: Token(token),
             source: CredentialSource::Variable,
-        }));
+        });
     }
+    let expired = match session(http, settings).await? {
+        Ok(credentials) => return Ok(credentials),
+        Err(expired) => expired,
+    };
+    if let Some(token) = ssh(ssh_address, settings).await {
+        return Ok(Credentials {
+            token,
+            source: CredentialSource::Ssh,
+        });
+    }
+    Err(none_found(settings, expired))
+}
+
+/// The credentials of the session of `rulelink login`, renewed if it has expired; else why
+/// an expired one could not be, if there is one.
+async fn session(
+    http: &Http,
+    settings: &RemoteSettings,
+) -> Result<Result<Credentials, Option<Expired>>, RemoteError> {
     let store = Store::of(settings)?;
-    if let Some(session) = store.load() {
-        let fresh = if session.is_fresh() {
-            Some(session)
-        } else {
-            let refreshed = crate::oidc::refresh(http, &session).await;
-            if let Some(refreshed) = &refreshed {
-                // A session that cannot be kept still serves this command.
-                let _ = store.save(refreshed);
-            }
-            refreshed
-        };
-        if let Some(session) = fresh {
-            return Ok(Some(Credentials {
-                token: Token(session.access_token),
-                source: CredentialSource::Session,
-            }));
-        }
+    let Some(session) = store.load() else {
+        return Ok(Err(None));
+    };
+    let credentials = |session: Session| Credentials {
+        token: Token(session.access_token),
+        source: CredentialSource::Session,
+    };
+    if session.is_fresh() {
+        return Ok(Ok(credentials(session)));
     }
-    Ok(ssh(ssh_address, settings).await.map(|token| Credentials {
-        token,
-        source: CredentialSource::Ssh,
-    }))
+    Ok(match crate::oidc::refresh(http, &session).await {
+        Renewal::Renewed(renewed) => {
+            // A session that cannot be kept still serves this command.
+            let _ = store.save(&renewed);
+            Ok(credentials(renewed))
+        }
+        Renewal::Refused(cause) => Err(Some(Expired::Refused(cause))),
+        Renewal::Unreachable(cause) => Err(Some(Expired::Unreachable(cause))),
+    })
+}
+
+/// The error when no credentials serve. An identity provider that cannot be reached is
+/// like a Remote that cannot be: the cache can stand in.
+fn none_found(settings: &RemoteSettings, expired: Option<Expired>) -> RemoteError {
+    let url = settings.url.to_string();
+    match expired {
+        Some(Expired::Unreachable(cause)) => RemoteError::Unreachable {
+            url,
+            operation: Operation::RenewSession,
+            cause,
+        },
+        Some(Expired::Refused(cause)) => RemoteError::Unauthenticated {
+            url,
+            cause: format!(
+                "needs credentials: the session of `rulelink login` has expired and cannot be renewed ({cause}), and no other credentials were found"
+            ),
+        },
+        None => RemoteError::Unauthenticated {
+            url,
+            cause: "needs credentials and none were found".to_owned(),
+        },
+    }
+}
+
+/// Why an expired session could not be renewed.
+enum Expired {
+    Refused(String),
+    Unreachable(String),
+}
+
+/// The trimmed value of `name`, if set and not blank.
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// Checks that `scope`, the value of `RULELINK_TOKEN_URL`, names the Remote of `settings`.
+fn check_scope(settings: &RemoteSettings, scope: Option<&str>) -> Result<(), RemoteError> {
+    let refused = |scope: String| RemoteError::TokenScope {
+        url: settings.url.to_string(),
+        scope,
+    };
+    let Some(scope) = scope else {
+        return Err(refused("is not set".to_owned()));
+    };
+    match RemoteUrl::parse(scope) {
+        Ok(named) if named.as_str() == settings.url.as_str() => Ok(()),
+        _ => Err(refused(format!("names `{scope}`"))),
+    }
 }
 
 /// `address` if it is `[user@]host` with the host of the Remote: the Remote cannot make
@@ -130,6 +206,36 @@ async fn ssh(address: Option<&str>, settings: &RemoteSettings) -> Option<Token> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn settings(url: &str) -> RemoteSettings {
+        RemoteSettings {
+            url: RemoteUrl::parse(url).expect("url"),
+            tenant: crate::Name::parse("acme").expect("tenant"),
+            project: crate::Name::parse("payments").expect("project"),
+        }
+    }
+
+    #[test]
+    fn the_token_is_used_only_with_the_url_of_its_remote() {
+        let remote = settings("https://rules.acme.io");
+        assert!(check_scope(&remote, Some("https://rules.acme.io")).is_ok());
+        assert!(check_scope(&remote, Some("https://Rules.Acme.io/")).is_ok());
+        for refused in [
+            None,
+            Some("https://evil.example"),
+            Some("https://rules.acme.io.evil.example"),
+            Some("http://rules.acme.io"),
+            Some("https://rules.acme.io:8443"),
+            Some("https://rules.acme.io/other"),
+            Some("not a url"),
+        ] {
+            let error = check_scope(&remote, refused).expect_err("refused");
+            assert!(
+                matches!(error, RemoteError::TokenScope { .. }),
+                "{refused:?}: {error}"
+            );
+        }
+    }
 
     #[test]
     fn an_ssh_address_must_be_plain_and_on_the_host_of_the_remote() {

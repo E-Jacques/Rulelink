@@ -56,11 +56,20 @@ enum Choice {
     File,
 }
 
+/// Where sessions are kept when `RULELINK_SESSION_STORE` does not say. On Linux, the keyring
+/// the `keyring` crate reaches is the kernel's, which forgets a session at reboot: the file
+/// keeps it.
+const DEFAULT_CHOICE: Choice = if cfg!(target_os = "linux") {
+    Choice::File
+} else {
+    Choice::Auto
+};
+
 fn choice() -> Result<Choice, RemoteError> {
     match std::env::var(STORE_VARIABLE) {
-        Err(_) => Ok(Choice::Auto),
+        Err(_) => Ok(DEFAULT_CHOICE),
         Ok(value) => match value.trim() {
-            "" => Ok(Choice::Auto),
+            "" => Ok(DEFAULT_CHOICE),
             "keychain" => Ok(Choice::Keychain),
             "file" => Ok(Choice::File),
             _ => Err(RemoteError::SessionStore {

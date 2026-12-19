@@ -124,7 +124,7 @@ pub struct Connected {
 /// [`RemoteError::Unsupported`] for a contract, a level or a field this version cannot read;
 /// otherwise the Remote's refusal.
 pub async fn connect(settings: RemoteSettings) -> Result<Connected, RemoteError> {
-    let http = Http::new();
+    let http = client(&settings)?;
     let cache = Cache::of(&settings);
     let url = settings.url.to_string();
     let (snapshot, credentials, first) = match read_online(&http, &settings).await {
@@ -158,6 +158,15 @@ pub async fn connect(settings: RemoteSettings) -> Result<Connected, RemoteError>
     })
 }
 
+/// The HTTP client for the Remote `settings` names.
+fn client(settings: &RemoteSettings) -> Result<Http, RemoteError> {
+    Http::new().map_err(|cause| RemoteError::Unreachable {
+        url: settings.url.to_string(),
+        operation: Operation::Discover,
+        cause,
+    })
+}
+
 /// The state read last time, when the Remote cannot be reached for `cause`.
 fn from_cache(
     cache: &Cache,
@@ -185,15 +194,7 @@ async fn read_online(
 ) -> Result<(Credentials, Value), Fetch> {
     let discovery = discover(http, settings).await?;
     let ssh = discovery["ssh"]["address"].as_str();
-    let credentials = auth::find(http, settings, ssh)
-        .await
-        .map_err(Fetch::Failed)?
-        .ok_or_else(|| {
-            Fetch::Failed(RemoteError::Unauthenticated {
-                url: settings.url.to_string(),
-                cause: "needs credentials and none were found".to_owned(),
-            })
-        })?;
+    let credentials = auth::find(http, settings, ssh).await?;
     let state = request(
         http,
         settings,
@@ -507,7 +508,7 @@ pub async fn login(
     flow: Flow,
     show: &mut (dyn FnMut(&str) + Send),
 ) -> Result<(), RemoteError> {
-    let http = Http::new();
+    let http = client(settings)?;
     let store = session::Store::of(settings)?;
     let url = settings.url.to_string();
     let fail = |cause: String| RemoteError::Login {

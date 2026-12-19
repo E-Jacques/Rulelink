@@ -67,13 +67,16 @@ jobs:
 
 ## Use a Remote
 
-If `rulelink.toml` names a [Remote](../remote/README.md), give the job a technical token in `RULELINK_TOKEN`. Keep it in the secret store of your CI:
+If `rulelink.toml` names a [Remote](../remote/README.md), give the job a technical token in `RULELINK_TOKEN`, and the URL of the Remote it is for in `RULELINK_TOKEN_URL`. Keep the token in the secret store of your CI:
 
 ```yaml
       - run: rulelink check
         env:
           RULELINK_TOKEN: ${{ secrets.RULELINK_TOKEN }}
+          RULELINK_TOKEN_URL: https://rules.acme.io
 ```
+
+Rulelink sends the token only to the Remote `RULELINK_TOKEN_URL` names.
 
 `check` then sends its report to the Remote. If the send fails, `check` warns and keeps its exit code. Exit code `4` means the Remote could not be used: the message on the error output says why.
 

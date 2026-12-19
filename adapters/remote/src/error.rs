@@ -15,6 +15,8 @@ pub enum Operation {
     SendCandidates,
     /// `POST …/results`.
     SendResult,
+    /// Renewing the session of `rulelink login` with the identity provider.
+    RenewSession,
 }
 
 impl std::fmt::Display for Operation {
@@ -26,13 +28,14 @@ impl std::fmt::Display for Operation {
             Self::ReplaceRule(id) => write!(f, "changing {id}"),
             Self::SendCandidates => f.write_str("receiving candidate Rules"),
             Self::SendResult => f.write_str("receiving the report of check"),
+            Self::RenewSession => f.write_str("renewing the session of `rulelink login`"),
         }
     }
 }
 
 /// A failure of the Remote, or of signing in to it. Every variant is a Remote error for the
-/// application (exit code 4), but [`Session`](Self::Session) and
-/// [`SessionStore`](Self::SessionStore).
+/// application (exit code 4), but [`Session`](Self::Session),
+/// [`SessionStore`](Self::SessionStore) and [`TokenScope`](Self::TokenScope).
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteError {
     /// The Remote cannot be reached, for an operation the cache cannot stand in for.
@@ -118,6 +121,17 @@ pub enum RemoteError {
         action: &'static str,
         /// Why.
         cause: String,
+    },
+    /// `RULELINK_TOKEN` is set, but `RULELINK_TOKEN_URL` does not name this Remote: the token
+    /// was not given for it, and is not sent.
+    #[error(
+        "RULELINK_TOKEN is set, but RULELINK_TOKEN_URL {scope}, not the Remote {url} that rulelink.toml names: the token is sent only to the Remote RULELINK_TOKEN_URL names. Set RULELINK_TOKEN_URL to {url} if the token was issued for it, or unset RULELINK_TOKEN"
+    )]
+    TokenScope {
+        /// The Remote `rulelink.toml` names.
+        url: String,
+        /// What `RULELINK_TOKEN_URL` says: `is not set`, or `names …`.
+        scope: String,
     },
     /// `RULELINK_SESSION_STORE` holds an unknown value.
     #[error("{variable} is `{value}`: set it to `keychain` or `file`, or leave it unset")]

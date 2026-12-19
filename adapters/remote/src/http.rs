@@ -84,17 +84,19 @@ impl Failure {
 pub(crate) struct Http(reqwest::Client);
 
 impl Http {
-    pub(crate) fn new() -> Self {
-        let client = reqwest::Client::builder()
+    /// # Errors
+    /// The cause, when the client cannot be built (a broken TLS setup of the machine). No
+    /// client without these settings is ever used: it would follow redirects with the token.
+    pub(crate) fn new() -> Result<Self, String> {
+        reqwest::Client::builder()
             .timeout(TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
             .user_agent(concat!("rulelink/", env!("CARGO_PKG_VERSION")))
             // A redirect could carry the token to another host.
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            // Only a broken TLS setup of the machine fails here; requests will then fail too.
-            .unwrap_or_default();
-        Self(client)
+            .map(Self)
+            .map_err(|e| format!("the HTTP client cannot be set up: {e}"))
     }
 
     /// Sends `body` (if any) as JSON with `token` (if any), and reads a JSON answer;

@@ -9,7 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use crate::http::Http;
+use crate::http::{Failure, Http};
 use crate::session::{Session, now};
 use crate::settings::secure_url;
 use crate::{RemoteError, RemoteUrl};
@@ -110,15 +110,12 @@ pub(crate) async fn login(
     session_from(&answer, &provider.token, client, None, fail)
 }
 
-/// A fresh access token for `session`, if the identity provider gives one.
-pub(crate) async fn refresh(http: &Http, session: &Session) -> Option<Session> {
-    let refresh_token = session.refresh_token.as_deref()?;
-    let form = [
-        ("grant_type", "refresh_token"),
-        ("refresh_token", refresh_token),
-        ("client_id", session.client_id.as_str()),
-    ];
-    let answer = http.form(&session.token_endpoint, &form).await.ok()?;
+/// A fresh access token for `session`, or why there is none.
+pub(crate) async fn refresh(http: &Http, session: &Session) -> Renewal {
+    let answer = match ask_renewal(http, session).await {
+        Ok(answer) => answer,
+        Err(renewal) => return renewal,
+    };
     let client = Client {
         issuer: String::new(),
         client_id: session.client_id.clone(),
@@ -134,7 +131,49 @@ pub(crate) async fn refresh(http: &Http, session: &Session) -> Option<Session> {
         session.refresh_token.clone(),
         &fail,
     )
-    .ok()
+    .map_or_else(
+        |error| {
+            Renewal::Refused(match error {
+                RemoteError::Login { cause, .. } => cause,
+                other => other.to_string(),
+            })
+        },
+        Renewal::Renewed,
+    )
+}
+
+/// The identity provider's answer to a refresh of `session`, or why there is none.
+async fn ask_renewal(http: &Http, session: &Session) -> Result<Value, Renewal> {
+    let Some(refresh_token) = session.refresh_token.as_deref() else {
+        return Err(Renewal::Refused(
+            "the identity provider gave no refresh token".to_owned(),
+        ));
+    };
+    let form = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+        ("client_id", session.client_id.as_str()),
+    ];
+    http.form(&session.token_endpoint, &form)
+        .await
+        .map_err(|failure| match failure {
+            Failure::Unreachable(cause) => Renewal::Unreachable(format!(
+                "the identity provider at {} gives no answer: {cause}",
+                session.token_endpoint
+            )),
+            other => Renewal::Refused(other.to_string()),
+        })
+}
+
+/// What renewing an expired session gave.
+#[derive(Debug)]
+pub(crate) enum Renewal {
+    /// A fresh session.
+    Renewed(Session),
+    /// The identity provider refused, or gave no usable answer: the session is over.
+    Refused(String),
+    /// The identity provider gives no answer: the session may still be renewed later.
+    Unreachable(String),
 }
 
 fn session_from(

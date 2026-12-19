@@ -14,6 +14,15 @@ const SESSION_TOKEN: &str = "session-token";
 /// Adds an OpenID Connect issuer, on the Remote's own server, that grants a device code at
 /// once, and names it in the discovery document.
 async fn with_issuer(remote: &FakeRemote) {
+    with_issuer_granting(
+        remote,
+        json!({"access_token": SESSION_TOKEN, "token_type": "Bearer", "expires_in": 3600}),
+    )
+    .await;
+}
+
+/// [`with_issuer`], whose device flow gives `grant`.
+async fn with_issuer_granting(remote: &FakeRemote, grant: serde_json::Value) {
     let issuer = remote.url();
     remote.with(|b| {
         b.discovery =
@@ -32,11 +41,11 @@ async fn with_issuer(remote: &FakeRemote) {
         .with_priority(1)
         .mount(&remote.server)
         .await;
-    mount_grants(remote, &issuer).await;
+    mount_grants(remote, &issuer, grant).await;
 }
 
 /// The device endpoint grants a code at once, and the token endpoint a token for it.
-async fn mount_grants(remote: &FakeRemote, issuer: &str) {
+async fn mount_grants(remote: &FakeRemote, issuer: &str, grant: serde_json::Value) {
     Mock::given(method("POST"))
         .and(path("/device"))
         .and(body_string_contains("client_id=rulelink-cli"))
@@ -53,11 +62,7 @@ async fn mount_grants(remote: &FakeRemote, issuer: &str) {
     Mock::given(method("POST"))
         .and(path("/token"))
         .and(body_string_contains("device_code=dev-123"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": SESSION_TOKEN,
-            "token_type": "Bearer",
-            "expires_in": 3600,
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(grant))
         .with_priority(1)
         .mount(&remote.server)
         .await;
@@ -109,6 +114,87 @@ async fn the_token_variable_wins_over_a_session() {
         remote.authorizations().await.last().map(String::as_str),
         Some(format!("Bearer {TOKEN}").as_str())
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_token_variable_is_sent_only_to_the_remote_its_url_names() {
+    let remote = FakeRemote::start().await;
+    let repo = RemoteRepo::new(&remote);
+    let token = ("RULELINK_TOKEN", TOKEN.to_owned());
+    for scope in [
+        vec![token.clone()],
+        vec![
+            token.clone(),
+            ("RULELINK_TOKEN_URL", "https://rules.acme.io".to_owned()),
+        ],
+    ] {
+        let run = repo.run_env(&["rules", "list"], &scope);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+        assert!(run.stderr.contains("RULELINK_TOKEN_URL"), "{}", run.stderr);
+        assert!(run.stderr.contains(&remote.url()), "{}", run.stderr);
+    }
+    assert!(remote.authorizations().await.is_empty());
+}
+
+/// Signs in with a session whose access token expires within the minute, so the next command
+/// renews it; the identity provider answers a renewal with `status` and `body`.
+async fn expiring_session(remote: &FakeRemote, status: u16, body: serde_json::Value) -> RemoteRepo {
+    with_issuer_granting(
+        remote,
+        json!({
+            "access_token": SESSION_TOKEN,
+            "token_type": "Bearer",
+            "expires_in": 30,
+            "refresh_token": "refresh-1",
+        }),
+    )
+    .await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .with_priority(1)
+        .mount(&remote.server)
+        .await;
+    let repo = RemoteRepo::new(remote);
+    assert_eq!(repo.run_env(&["login", "--device"], &[]).code, 0);
+    repo
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_session_uses_the_cache_while_the_identity_provider_is_down() {
+    let remote = FakeRemote::start().await;
+    let repo = expiring_session(&remote, 503, json!({})).await;
+
+    // Nothing cached yet: the command cannot read the state.
+    let run = repo.run_env(&["rules", "list"], &[]);
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(run.stderr.contains("identity provider"), "{}", run.stderr);
+
+    assert_eq!(repo.run(&["rules", "list"]).code, 0);
+    let run = repo.run_env(&["rules", "list"], &[]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stderr.contains("using the Rules and levels read on"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_session_the_identity_provider_refuses_says_so() {
+    let remote = FakeRemote::start().await;
+    let repo = expiring_session(
+        &remote,
+        400,
+        json!({"error": "invalid_grant", "error_description": "the session was revoked"}),
+    )
+    .await;
+
+    let run = repo.run_env(&["rules", "list"], &[]);
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(run.stderr.contains("has expired"), "{}", run.stderr);
+    assert!(run.stderr.contains("rulelink login"), "{}", run.stderr);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -183,10 +269,8 @@ async fn an_ssh_key_gives_a_token_when_nothing_else_does() {
 
     // RULELINK_TOKEN wins: ssh is not run again.
     std::fs::remove_file(&log).expect("rm log");
-    let run = repo.run_env(
-        &["rules", "list"],
-        &[("PATH", path), ("RULELINK_TOKEN", TOKEN.to_owned())],
-    );
+    let [token, token_url] = repo.token();
+    let run = repo.run_env(&["rules", "list"], &[("PATH", path), token, token_url]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!log.exists());
 }

@@ -209,7 +209,8 @@ pub enum ConfigError {
     /// The command signs in to a Remote, and the project has none.
     #[error("`rulelink.toml` has no `[remote]` section: add one to sign in to a Remote")]
     NoRemote,
-    /// An environment variable that chooses how the Remote is used holds an unknown value.
+    /// An environment variable that chooses how the Remote is used holds an unknown value, or
+    /// a token is set for another Remote.
     #[error(transparent)]
     Environment(RemoteError),
 }
@@ -333,7 +334,9 @@ impl From<StorageError> for Error {
 impl From<RemoteError> for Error {
     fn from(err: RemoteError) -> Self {
         match err {
-            RemoteError::SessionStore { .. } => ConfigError::Environment(err).into(),
+            RemoteError::SessionStore { .. } | RemoteError::TokenScope { .. } => {
+                ConfigError::Environment(err).into()
+            }
             RemoteError::Session { .. } => Self::Internal(err.to_string()),
             RemoteError::Unreachable { .. }
             | RemoteError::NoState { .. }

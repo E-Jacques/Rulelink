@@ -9,7 +9,7 @@ Every request to a Remote, except discovery, carries a token in an `Authorizatio
 
 | Order | Credentials                    | For                         |
 | ----- | ------------------------------ | --------------------------- |
-| 1     | `RULELINK_TOKEN`               | CI and other programs       |
+| 1     | `RULELINK_TOKEN` with `RULELINK_TOKEN_URL` | CI and other programs |
 | 2     | the session of `rulelink login` | people, through OpenID Connect |
 | 3     | an SSH key                     | people who use SSH for Git  |
 
@@ -17,7 +17,13 @@ Add `--verbose` to any command to see which credentials it used. When none is fo
 
 ## Technical token
 
-`RULELINK_TOKEN` holds a token the Remote issued, sent as it is. Rulelink sends it only to the `url` of `[remote]` in `rulelink.toml`, and no environment variable can change that URL. Keep the token in the secret store of your CI.
+`RULELINK_TOKEN` holds a token the Remote issued, sent as it is. Set `RULELINK_TOKEN_URL` to the URL of the Remote that issued it, as `[remote] url` writes it:
+
+```bash
+RULELINK_TOKEN_URL=https://rules.acme.io RULELINK_TOKEN="$REMOTE_TOKEN" rulelink check
+```
+
+Rulelink sends the token only when `RULELINK_TOKEN_URL` names the `url` of `[remote]` in `rulelink.toml`. A repository, or a pull request, that points `[remote]` at another host therefore never receives it. When `RULELINK_TOKEN` is set and `RULELINK_TOKEN_URL` is missing or names another Remote, the command stops with exit code `2` and sends nothing; no other credentials are tried. Keep the token in the secret store of your CI.
 
 For a server author: a technical token is any opaque string your Remote accepts. Rulelink never reads it.
 
@@ -28,14 +34,14 @@ For a server author: a technical token is any opaque string your Remote accepts.
 - by default, runs the authorization code flow with PKCE (`S256`). It opens the browser on the `authorization_endpoint` and receives the code on `http://127.0.0.1:<port>/callback`, a port chosen at random. Register this redirect URI, with any port, for the client.
 - with `--device`, runs the device authorization flow. It shows the `verification_uri` and the `user_code`, then polls the `token_endpoint`.
 
-Rulelink asks for the scopes `openid` and `offline_access`, and sends the `access_token` to the Remote. When the access token has expired and a `refresh_token` was given, Rulelink refreshes it without asking you.
+Rulelink asks for the scopes `openid` and `offline_access`, and sends the `access_token` to the Remote. When the access token has expired and a `refresh_token` was given, Rulelink refreshes it without asking you. When the identity provider cannot be reached to refresh it, and no SSH key serves, commands that read use the [last state read](README.md), as when the Remote itself cannot be reached. When it refuses, the error says that the session has expired: run `rulelink login` again.
 
 The session is kept for one Remote and one Tenant:
 
-- in the keychain of your operating system: the Keychain on macOS, the Credential Manager on Windows, the kernel keyring on Linux;
-- in a file only you can read, in your user configuration folder (`rulelink/sessions/`), when there is no keychain.
+- on macOS and Windows, in the keychain of your operating system: the Keychain, or the Credential Manager;
+- on Linux, and where the keychain cannot be used, in a file only you can read, in your user configuration folder (`rulelink/sessions/`).
 
-To choose, set `RULELINK_SESSION_STORE` to `keychain` or `file`. Without it, Rulelink uses the keychain when it can. [`rulelink logout`](../cli/logout.md) forgets the session.
+To choose, set `RULELINK_SESSION_STORE` to `keychain` or `file`. On Linux, `keychain` is the kernel keyring: it forgets the session when the machine restarts, so you sign in again. [`rulelink logout`](../cli/logout.md) forgets the session.
 
 ## SSH key
 
