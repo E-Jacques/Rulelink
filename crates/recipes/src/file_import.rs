@@ -118,8 +118,10 @@ mod tests {
         let context = RecipeContext {
             project_root: dir.to_path_buf(),
             cancel: rulelink_adapter_sdk::CancellationToken::default(),
-            source: Arc::new(source),
-            id_prefix: rulelink_model::IdPrefix::default(),
+            destination: rulelink_adapter_sdk::Destination::Source {
+                storage: Arc::new(source),
+                id_prefix: rulelink_model::IdPrefix::default(),
+            },
         };
         FileImport::create(
             RawTable::new("recipe.file-import", std::collections::BTreeMap::new()),

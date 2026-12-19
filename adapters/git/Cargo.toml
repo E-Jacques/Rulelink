@@ -14,3 +14,6 @@ workspace = true
 [dependencies]
 thiserror.workspace = true
 rulelink-adapter-sdk.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

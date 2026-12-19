@@ -116,6 +116,10 @@ The report is described by a [JSON Schema](https://github.com/E-Jacques/Rulelink
 
 Warnings about `rulelink.toml` are not Findings: they stay on the error output. When no report can be made (exit codes `2` and `3`), nothing is printed on the standard output, and the reason is on the error output. Exit code `10` covers failures such as a project file that cannot be read, or a full disk while the report is written. The reason is on the error output too. Do not use what the standard output then holds: it may be incomplete.
 
+## With a Remote
+
+With a [Remote](../remote/README.md), `check` uses the Rules and levels it holds, and sends it the JSON report, the SHA of the last commit and whether a scanned file is not committed. A send that fails is a warning on the error output; the exit code stays that of the Findings.
+
 ## Options
 
 | name       | description                                                              | example         |
@@ -132,6 +136,7 @@ Both formats give the same exit codes.
 | `1`  | At least one error Finding, in the code or in the rules file.                             |
 | `2`  | A value or the configuration is invalid. Nothing ran.                                     |
 | `3`  | The rules file is missing or unreadable, is not valid JSON or has an unsupported `format`. |
+| `4`  | With a [Remote](../remote/README.md): it cannot be reached and no state was read before, refuses the credentials, or sends a setting this version cannot understand. A failed send of the report is only a warning. |
 | `10` | Unexpected internal error.                                                                |
 
 ## See also

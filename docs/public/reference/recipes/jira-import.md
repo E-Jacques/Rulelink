@@ -31,13 +31,18 @@ export RULELINK_JIRA_TOKEN=<your API token>
 rulelink recipe exec jira-import --answer jql="project = FAC AND labels = business-rule"
 ```
 
-Each Rule found gets one line, then a total:
+Each Rule created gets one line, then a total:
 
 ```text
 Created RULE-004 (proposed): An invoice is numbered without gaps
 Created RULE-005 (proposed): A discount is capped at 30%
-Skipped FAC-12 (Every invoice has a number): same statement as RULE-001
 2 created, 1 skipped
+```
+
+Each proposal it skips is a warning on the error output, naming the Rule or proposal with the same statement:
+
+```text
+rulelink: warning: skipped FAC-12 (Every invoice has a number): same statement as RULE-001
 ```
 
 ## Questions

@@ -26,7 +26,7 @@ function folderPages(dir) {
 }
 
 /** Reference pages that read in a set order, not alphabetically. The README always leads. */
-const PAGE_ORDER = ['README.md', 'source.md', 'scan.md', 'rules.md', 'check.md'];
+const PAGE_ORDER = ['README.md', 'remote.md', 'source.md', 'scan.md', 'rules.md', 'check.md'];
 const rank = (name) => (PAGE_ORDER.includes(name) ? PAGE_ORDER.indexOf(name) : PAGE_ORDER.length);
 
 /**
@@ -78,6 +78,7 @@ const NAVIGATION = [
   { label: 'Guides', entries: [{ dir: 'guides' }] },
   { label: 'Concepts', entries: [{ dir: 'concepts' }] },
   { label: 'CLI reference', entries: [{ dir: 'cli' }] },
+  { label: 'Remote', entries: [{ dir: 'remote' }] },
   {
     label: 'Reference',
     entries: [

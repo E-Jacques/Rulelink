@@ -23,6 +23,8 @@ Rulelink refuses an `--answer` that does not fit its Question, such as `maybe` f
 
 A Recipe writes as it runs: there is no preview. What it wrote before you stopped it stays written. The import Recipes built into Rulelink create only `proposed` Rules, never reuse an Identifier, and skip a candidate Rule whose statement is already known, so you review each new Rule with [`rulelink rules approve`](../cli/rules-approve.md) or [`rulelink rules reject`](../cli/rules-reject.md).
 
+With a [Remote](../remote/README.md), a Recipe that imports Rules writes nothing itself: it sends the candidate Rules it finds to the Remote, which creates the `proposed` Rules and allocates their Identifiers. Each candidate the Remote skips as a duplicate is a warning naming the Rule it duplicates.
+
 ## Built-in Recipes
 
 | identifier                                           | what it does                                                                                                    | Questions     |

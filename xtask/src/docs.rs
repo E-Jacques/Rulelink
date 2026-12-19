@@ -89,7 +89,12 @@ pub fn check(docs_root: &Path, commands: &[Command]) -> Vec<String> {
 
 fn check_command(docs_root: &Path, command: &Command, problems: &mut Vec<String>) {
     let typed = format!("rulelink {}", command.path.join(" "));
-    let relative = format!("cli/{}.md", command.path.join("-"));
+    // The options of `rulelink` itself are global: one page lists them for every command.
+    let relative = if command.path.is_empty() {
+        "cli/README.md".to_owned()
+    } else {
+        format!("cli/{}.md", command.path.join("-"))
+    };
     let Ok(text) = fs::read_to_string(docs_root.join(&relative)) else {
         problems.push(format!("`{typed}` has no page: expected {relative}"));
         return;
@@ -305,12 +310,15 @@ pub fn run() -> Result<(), String> {
     }
 }
 
-/// Walks `rulelink --help` down to the leaf commands.
+/// Walks `rulelink --help` down to the leaf commands. The options of `rulelink` itself are
+/// global: they come first, with an empty path, and are left out of each leaf.
 pub fn discover_commands() -> Result<Vec<Command>, String> {
+    let (_, global) = parse_help(&help_of(&[])?);
     let mut leaves = Vec::new();
     let mut pending = vec![Vec::<String>::new()];
     while let Some(path) = pending.pop() {
-        let (subcommands, options) = parse_help(&help_of(&path)?);
+        let (subcommands, mut options) = parse_help(&help_of(&path)?);
+        options.retain(|option| !global.contains(option));
         if subcommands.is_empty() {
             leaves.push(Command { path, options });
         } else {
@@ -322,6 +330,13 @@ pub fn discover_commands() -> Result<Vec<Command>, String> {
         }
     }
     leaves.sort_by(|a, b| a.path.cmp(&b.path));
+    leaves.insert(
+        0,
+        Command {
+            path: Vec::new(),
+            options: global,
+        },
+    );
     Ok(leaves)
 }
 
@@ -371,6 +386,34 @@ mod tests {
     fn a_documented_command_passes() {
         let found = problems("ok", &[("cli/init.md", PAGE)], &[init_command()]);
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn global_options_are_documented_on_the_cli_overview() {
+        let global = Command {
+            path: Vec::new(),
+            options: vec!["--verbose".into()],
+        };
+        let overview = "---\ntitle: CLI\ndescription: Commands.\nsince: 0.1.0\n---\n\n| `--verbose` | More. |\n";
+        let found = problems(
+            "global",
+            &[("cli/README.md", overview)],
+            std::slice::from_ref(&global),
+        );
+        assert!(found.is_empty(), "{found:?}");
+        let found = problems(
+            "noglobal",
+            &[(
+                "cli/README.md",
+                "---\ntitle: CLI\ndescription: Commands.\nsince: 0.1.0\n---\n",
+            )],
+            &[global],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("cli/README.md: option `--verbose`"),
+            "{found:?}"
+        );
     }
 
     #[test]

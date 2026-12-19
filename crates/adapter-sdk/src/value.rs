@@ -132,6 +132,18 @@ impl RawTable {
         }
     }
 
+    /// Whether the setting or section `name` is written, whatever it holds.
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
+    /// Whether the section holds no setting at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Moves the setting `name`, if present, into its own table of the same section, so that
     /// it can be parsed before the rest.
     #[must_use = "the setting is no longer in the original table"]

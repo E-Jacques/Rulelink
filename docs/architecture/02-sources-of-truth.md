@@ -312,6 +312,15 @@ flowchart LR
 - `check --fresh` forces a `pull` before the check, for teams that accept the network call.
 - Several repositories can share the same remote source. Each repository has its own snapshot (V2).
 
+### 5.9 Remote ([ADR-0009](../adr/0009-a-remote-holds-the-source-levels-and-results.md))
+
+A Remote is not a Storage adapter: it holds the Rules, their numbering, the levels of the Findings and the results, behind the contract in `schemas/remote.openapi.json`. `adapters/remote` speaks it; `rulelink-config` parses `[remote]` instead of `[source]` into `Storage::Remote`.
+
+- **Reading.** `Workspace::open` connects once: discovery, credentials, `GET …/state`. The state is kept in the user's cache folder, outside the repository, unlike the snapshot of 5.8; when the Remote cannot be reached, the cache is used with a warning. Each use case matches `Rules::Local` or `Rules::Remote`.
+- **Writing.** The Remote numbers new Rules (`POST …/rules`). A transition or an edit is applied by the model to a copy of the state, and only the Rules `RuleSet::changed_since` returns are sent (`PUT …/rules/{id}`), whole. A Recipe writes through `Destination::Receiver`: the Remote creates the candidates and names the duplicates.
+- **Known limits.** A `PUT` carries no revision: an edit made on the Remote after the state was read is overwritten. A change of several Rules is several requests, so a failure halfway leaves the first ones written. Both wait for a revision or a batch endpoint in the contract.
+- **Reuse.** The HTTP client, the credentials and the session are private to `adapters/remote` and keyed by Tenant and project. An API Source ([#110](https://github.com/E-Jacques/Rulelink/issues/110)) is a `[source]`, written whole through `SourceStorage`; sharing the client, or a store that numbers Rules itself, needs those pulled out first.
+
 ## 6. API and entry points
 
 ### 6.1 CLI commands

@@ -2,9 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Text that must never reach a published page.
-const PLACEHOLDER =
-  /\b(TODO|TBD|FIXME|XXX)\b|lorem ipsum|\{\{[^}]*\}\}|\[(?:your|organi[sz]ation|domain|npm package)[^\]]*\]|example\.com/i;
+// Text that must never reach a published page. `${{ … }}` is a GitHub Actions expression,
+// which a CI example needs, not a template left unfilled.
+export const PLACEHOLDER =
+  /\b(TODO|TBD|FIXME|XXX)\b|lorem ipsum|(?<!\$)\{\{[^}]*\}\}|\[(?:your|organi[sz]ation|domain|npm package)[^\]]*\]|example\.com/i;
 
 /** Fails the build when a rendered page still contains a placeholder. */
 export function noPlaceholders() {

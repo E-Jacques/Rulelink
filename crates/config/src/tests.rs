@@ -96,6 +96,7 @@ const CATALOG: AdapterCatalog<'static> = AdapterCatalog {
         create: create_fake,
     }],
     scanner: &NoScan,
+    remote: &NoScan,
     recipes: &["jira-import"],
 };
 
@@ -128,7 +129,13 @@ fn every_property_is_declared() {
         Ok("BR")
     );
     assert!(map.get::<CheckLevels>().is_ok());
-    assert!(loaded.source_path.is_none());
+    assert!(matches!(
+        loaded.storage,
+        Storage::Local {
+            source_path: None,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -285,4 +292,31 @@ fn missing_file_points_to_init() {
         .expect_err("no config in an empty directory")
         .to_string();
     assert!(err.contains("rulelink init"), "{err}");
+}
+
+const REMOTE: &str = "version = 1\n[remote]\n";
+
+#[test]
+fn a_remote_needs_no_source_and_no_prefix() {
+    let loaded = parsed(REMOTE).expect("valid").value;
+    assert!(matches!(loaded.storage, Storage::Remote));
+    assert!(loaded.configuration.get::<RulesPrefix>().is_err());
+}
+
+#[test]
+fn the_settings_a_remote_holds_are_refused_next_to_it() {
+    let text = format!(
+        "{REMOTE}[source]\nkind = \"json\"\n[rules]\nprefix = \"BR\"\n[check.levels]\norphan-rule = \"off\"\n"
+    );
+    let found = problems(&text);
+    assert_eq!(found.len(), 3, "{found:?}");
+    for named in ["`[source]`", "`rules.prefix`", "`[check.levels]`"] {
+        assert!(
+            found
+                .iter()
+                .any(|p| p.starts_with(named) && p.contains("[remote]")),
+            "{named}: {found:?}"
+        );
+    }
+    assert_eq!(problems(&format!("{REMOTE}[rules]\nbogus = 1\n")).len(), 1);
 }

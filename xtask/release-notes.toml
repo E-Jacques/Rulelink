@@ -9,4 +9,4 @@ ignore = ["site", "ci", "app", "xtask", "skills", "ia", "readme", "mvp", "glossa
 [[product]]
 id = "cli"
 title = "CLI"
-scopes = ["cli", "init", "rules", "where", "release"]
+scopes = ["cli", "init", "rules", "where", "release", "remote"]

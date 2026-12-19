@@ -84,8 +84,10 @@ impl RuleDraft {
         &self.related
     }
 
-    /// The `proposed` Rule this draft becomes under `id`.
-    pub(crate) fn into_proposed(self, id: RuleId) -> Rule {
+    /// The `proposed` Rule this draft becomes under `id`. Only who allocates `id` calls it:
+    /// [`RuleSet::add`](crate::RuleSet::add), or an adapter writing the draft for a Remote.
+    #[must_use]
+    pub fn into_proposed(self, id: RuleId) -> Rule {
         let scope = (!self.covered.is_empty() || !self.excluded.is_empty()).then_some(Scope {
             covered: self.covered,
             excluded: self.excluded,
