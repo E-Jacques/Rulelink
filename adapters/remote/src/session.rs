@@ -52,15 +52,24 @@ impl Session {
 enum Choice {
     /// The keychain if it works, else the file.
     Auto,
+    /// The file; a session an earlier build kept in the keychain is still read and removed.
+    FileFirst,
     Keychain,
     File,
 }
 
+impl Choice {
+    /// Whether keychain failures are tolerated, because the file can serve.
+    fn keychain_optional(self) -> bool {
+        matches!(self, Self::Auto | Self::FileFirst)
+    }
+}
+
 /// Where sessions are kept when `RULELINK_SESSION_STORE` does not say. On Linux, the keyring
 /// the `keyring` crate reaches is the kernel's, which forgets a session at reboot: the file
-/// keeps it.
+/// keeps it. A session already in the keyring is still read, and `logout` still removes it.
 const DEFAULT_CHOICE: Choice = if cfg!(target_os = "linux") {
-    Choice::File
+    Choice::FileFirst
 } else {
     Choice::Auto
 };
@@ -129,6 +138,7 @@ impl Store {
             Choice::Keychain => from_keychain(),
             Choice::File => from_file(),
             Choice::Auto => from_keychain().or_else(from_file),
+            Choice::FileFirst => from_file().or_else(from_keychain),
         }?;
         // The refresh token is sent to this endpoint: a file edited by hand must not redirect it.
         crate::settings::secure_url(&session.token_endpoint).ok()?;
@@ -145,7 +155,7 @@ impl Store {
         };
         match self.choice {
             Choice::Keychain => in_keychain(),
-            Choice::File => self.save_file(&text),
+            Choice::File | Choice::FileFirst => self.save_file(&text),
             Choice::Auto => in_keychain().or_else(|_| self.save_file(&text)),
         }
     }
@@ -169,7 +179,7 @@ impl Store {
                     keyring::Error::NoEntry
                     | keyring::Error::NoStorageAccess(_)
                     | keyring::Error::PlatformFailure(_),
-                ) if self.choice == Choice::Auto => {}
+                ) if self.choice.keychain_optional() => {}
                 Err(keyring::Error::NoEntry) => {}
                 Err(e) => return Err(self.failed("removed from the keychain", e)),
             }

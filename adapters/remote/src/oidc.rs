@@ -161,6 +161,18 @@ async fn ask_renewal(http: &Http, session: &Session) -> Result<Value, Renewal> {
                 "the identity provider at {} gives no answer: {cause}",
                 session.token_endpoint
             )),
+            // An identity provider that fails, is throttled, or answers with a page that is
+            // not OAuth (a proxy's) is down, not refusing: the session may renew later.
+            Failure::Refused { status, message } if status >= 500 || status == 429 => {
+                Renewal::Unreachable(format!(
+                    "the identity provider at {} fails (HTTP {status}: {message})",
+                    session.token_endpoint
+                ))
+            }
+            Failure::NotJson(cause) => Renewal::Unreachable(format!(
+                "the identity provider at {} gives an answer that is not JSON ({cause})",
+                session.token_endpoint
+            )),
             other => Renewal::Refused(other.to_string()),
         })
 }

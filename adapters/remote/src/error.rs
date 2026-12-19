@@ -130,7 +130,7 @@ pub enum RemoteError {
     TokenScope {
         /// The Remote `rulelink.toml` names.
         url: String,
-        /// What `RULELINK_TOKEN_URL` says: `is not set`, or `names …`.
+        /// What `RULELINK_TOKEN_URL` says: `is not set`, `is not a valid URL` or `names …`.
         scope: String,
     },
     /// `RULELINK_SESSION_STORE` holds an unknown value.

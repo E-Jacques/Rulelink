@@ -137,8 +137,8 @@ async fn the_token_variable_is_sent_only_to_the_remote_its_url_names() {
 }
 
 /// Signs in with a session whose access token expires within the minute, so the next command
-/// renews it; the identity provider answers a renewal with `status` and `body`.
-async fn expiring_session(remote: &FakeRemote, status: u16, body: serde_json::Value) -> RemoteRepo {
+/// renews it; the identity provider answers a renewal with `answer`.
+async fn expiring_session(remote: &FakeRemote, answer: ResponseTemplate) -> RemoteRepo {
     with_issuer_granting(
         remote,
         json!({
@@ -152,7 +152,7 @@ async fn expiring_session(remote: &FakeRemote, status: u16, body: serde_json::Va
     Mock::given(method("POST"))
         .and(path("/token"))
         .and(body_string_contains("grant_type=refresh_token"))
-        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .respond_with(answer)
         .with_priority(1)
         .mount(&remote.server)
         .await;
@@ -164,7 +164,7 @@ async fn expiring_session(remote: &FakeRemote, status: u16, body: serde_json::Va
 #[tokio::test(flavor = "multi_thread")]
 async fn an_expired_session_uses_the_cache_while_the_identity_provider_is_down() {
     let remote = FakeRemote::start().await;
-    let repo = expiring_session(&remote, 503, json!({})).await;
+    let repo = expiring_session(&remote, ResponseTemplate::new(503)).await;
 
     // Nothing cached yet: the command cannot read the state.
     let run = repo.run_env(&["rules", "list"], &[]);
@@ -182,12 +182,33 @@ async fn an_expired_session_uses_the_cache_while_the_identity_provider_is_down()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_identity_provider_that_fails_is_down_not_refusing() {
+    for answer in [
+        ResponseTemplate::new(500).set_body_json(json!({"error": "server_error"})),
+        ResponseTemplate::new(429),
+        ResponseTemplate::new(400).set_body_string("<html>maintenance</html>"),
+    ] {
+        let remote = FakeRemote::start().await;
+        let repo = expiring_session(&remote, answer).await;
+        assert_eq!(repo.run(&["rules", "list"]).code, 0);
+        let run = repo.run_env(&["rules", "list"], &[]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert!(
+            run.stderr.contains("using the Rules and levels read on"),
+            "{}",
+            run.stderr
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_expired_session_the_identity_provider_refuses_says_so() {
     let remote = FakeRemote::start().await;
     let repo = expiring_session(
         &remote,
-        400,
-        json!({"error": "invalid_grant", "error_description": "the session was revoked"}),
+        ResponseTemplate::new(400).set_body_json(
+            json!({"error": "invalid_grant", "error_description": "the session was revoked"}),
+        ),
     )
     .await;
 

@@ -153,9 +153,11 @@ fn check_scope(settings: &RemoteSettings, scope: Option<&str>) -> Result<(), Rem
     let Some(scope) = scope else {
         return Err(refused("is not set".to_owned()));
     };
+    // Never echo a value that is not a URL: it may be the token, set in the wrong variable.
     match RemoteUrl::parse(scope) {
         Ok(named) if named.as_str() == settings.url.as_str() => Ok(()),
-        _ => Err(refused(format!("names `{scope}`"))),
+        Ok(named) => Err(refused(format!("names `{named}`"))),
+        Err(_) => Err(refused("is not a valid URL".to_owned())),
     }
 }
 
@@ -235,6 +237,10 @@ mod tests {
                 "{refused:?}: {error}"
             );
         }
+        let secret = "s3cr3t-token-value";
+        let error = check_scope(&remote, Some(secret)).expect_err("refused");
+        assert!(!error.to_string().contains(secret), "{error}");
+        assert!(error.to_string().contains("is not a valid URL"), "{error}");
     }
 
     #[test]
