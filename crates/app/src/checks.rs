@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use rulelink_adapter_sdk::{StorageErrorKind, StoredRuleSet};
 use rulelink_check::{CheckReportV1, Report, Source};
 
-use crate::workspace::Rules;
 use crate::{Error, Workspace};
 
 /// Result of [`run`].
@@ -26,6 +25,11 @@ impl Checked {
     pub fn report_v1(&self) -> CheckReportV1 {
         CheckReportV1::new(&self.report, &self.source_path)
     }
+
+    /// The files scanned, relative to the project root and `/`-separated.
+    pub(crate) fn scanned(&self) -> impl Iterator<Item = &str> {
+        self.scanned.iter().map(String::as_str)
+    }
 }
 
 /// Reports the Findings of the project. Reads only.
@@ -39,19 +43,12 @@ impl Checked {
 pub async fn run(project: &Workspace) -> Result<Checked, Error> {
     let source_path = project.source_path()?;
     // Every other failure ends the command here, before the code is scanned.
-    let read = match project.rules() {
-        Rules::Local { source, .. } => match source.read_ruleset().await {
-            Ok(stored) => Ok(stored),
-            Err(error) => match error.kind() {
-                StorageErrorKind::WrongShape { detail, line } => Err((detail.clone(), *line)),
-                _ => return Err(error.into()),
-            },
+    let read = match project.port().read().await {
+        Ok(stored) => Ok(stored),
+        Err(error) => match error.kind() {
+            StorageErrorKind::WrongShape { detail, line } => Err((detail.clone(), *line)),
+            _ => return Err(error.into()),
         },
-        // The Remote holds the Rules: there is no file whose layout could be off.
-        Rules::Remote { rules, .. } => Ok(StoredRuleSet {
-            rules: rules.clone(),
-            canonical: true,
-        }),
     };
     let links = rulelink_adapter_scan_fs::scan(project.root(), project.scan_exclude()?)?;
     let source = match &read {
@@ -72,19 +69,12 @@ pub async fn run(project: &Workspace) -> Result<Checked, Error> {
 }
 
 /// Sends the report of `checked` to the Remote, with the last commit and whether a scanned
-/// file is not committed. Returns whether there was a Remote to send it to.
+/// file is not committed. Returns whether there was a Remote to send it to; without one,
+/// does nothing.
 ///
 /// # Errors
 /// [`Error::Remote`] if the Remote refuses the result or cannot be reached; the command only
 /// warns about it, as the check itself has run.
 pub async fn send(project: &Workspace, checked: &Checked) -> Result<bool, Error> {
-    let Rules::Remote { remote, .. } = project.rules() else {
-        return Ok(false);
-    };
-    let tree = rulelink_adapter_git::working_tree(project.root());
-    let uncommitted = tree.any_uncommitted(checked.scanned.iter().map(String::as_str));
-    remote
-        .send_result(&checked.report_v1(), tree.commit.as_deref(), uncommitted)
-        .await?;
-    Ok(true)
+    project.port().report(checked).await
 }

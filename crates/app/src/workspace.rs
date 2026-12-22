@@ -6,16 +6,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rulelink_adapter_json::JsonAdapter;
-use rulelink_adapter_remote::{Notice, Remote, RemoteConfig, RemoteSettings};
+use rulelink_adapter_remote::{Notice, RemoteConfig, RemoteSettings};
 use rulelink_adapter_scan_fs::{ScanExclude, ScanFsConfig};
 use rulelink_adapter_sdk::{
-    AdapterContext, CancellationToken, ConfigMap, ConfigResult, Destination, Property, RawTable,
-    RecipeContext, SourceStorage, WithWarnings,
+    AdapterContext, CancellationToken, ConfigMap, ConfigResult, Property, RawTable, RecipeContext,
+    SourceStorage, WithWarnings,
 };
 use rulelink_check::Levels;
-use rulelink_config::{AdapterCatalog, CheckLevels, IdPrefix, RulesPrefix, SourceEntry, Storage};
-use rulelink_model::RuleSet;
+use rulelink_config::{AdapterCatalog, SourceEntry, Storage};
 
+use crate::project::{LocalProject, Project, RemoteProject};
 use crate::{ConfigError, Error};
 
 /// `A::create`, for the list of Source adapters. The compiler checks that every adapter
@@ -86,28 +86,10 @@ pub(crate) fn remote_settings(
 pub struct Workspace {
     root: PathBuf,
     cancel: CancellationToken,
-    settings: ConfigMap,
-    rules: Rules,
+    settings: Arc<ConfigMap>,
+    port: Box<dyn Project>,
     recipes: BTreeMap<&'static str, RawTable>,
     notices: Vec<Notice>,
-}
-
-/// Where the Rules and levels of a project are.
-#[derive(Debug)]
-pub(crate) enum Rules {
-    /// The Source in the project; `[check.levels]` in `rulelink.toml`.
-    Local {
-        source: Arc<dyn SourceStorage>,
-        source_path: Option<PathBuf>,
-    },
-    /// On a Remote: the state read when the project was opened.
-    Remote {
-        remote: Arc<Remote>,
-        rules: RuleSet,
-        levels: Levels,
-        /// What output names the state by, where it would name the rules file.
-        label: PathBuf,
-    },
 }
 
 impl Workspace {
@@ -125,34 +107,34 @@ impl Workspace {
     ) -> Result<WithWarnings<Self>, Error> {
         let (context, parsed) = load(root, cancel)?;
         let loaded = parsed.value;
+        let settings = Arc::new(loaded.configuration);
         let mut notices = Vec::new();
-        let rules = match loaded.storage {
+        let port: Box<dyn Project> = match loaded.storage {
             Storage::Local {
                 source,
                 source_path,
-            } => Rules::Local {
+            } => Box::new(LocalProject {
                 source: Arc::from(source),
                 source_path: source_path.map(|path| path.as_path().to_path_buf()),
-            },
+                settings: Arc::clone(&settings),
+            }),
             Storage::Remote => {
-                let settings = RemoteSettings::from_config(&loaded.configuration)?;
-                let label = PathBuf::from(format!("{} {}", settings.url, settings.project_path()));
-                let connected = rulelink_adapter_remote::connect(settings).await?;
+                let remote = RemoteSettings::from_config(&settings)?;
+                let connected = rulelink_adapter_remote::connect(remote).await?;
                 notices = connected.notices;
-                Rules::Remote {
-                    remote: Arc::new(connected.remote),
-                    rules: connected.snapshot.rules,
-                    levels: connected.snapshot.levels,
-                    label,
-                }
+                Box::new(RemoteProject::new(
+                    &context.project_root,
+                    connected.remote,
+                    connected.snapshot,
+                ))
             }
         };
         Ok(WithWarnings {
             value: Self {
                 root: context.project_root,
                 cancel: context.cancel,
-                settings: loaded.configuration,
-                rules,
+                settings,
+                port,
                 recipes: loaded.recipes,
                 notices,
             },
@@ -167,30 +149,19 @@ impl Workspace {
         &self.notices
     }
 
-    /// Whether the Rules are on a Remote.
+    /// Whether the Rules are on a Remote, for wording.
     #[must_use]
     pub fn is_remote(&self) -> bool {
-        matches!(self.rules, Rules::Remote { .. })
+        self.port.is_remote()
     }
 
-    pub(crate) fn rules(&self) -> &Rules {
-        &self.rules
-    }
-
-    /// The Source in the project, for what only a rules file can do.
-    pub(crate) fn local_source(&self) -> Result<&dyn SourceStorage, Error> {
-        match &self.rules {
-            Rules::Local { source, .. } => Ok(source.as_ref()),
-            Rules::Remote { .. } => Err(ConfigError::NoRulesFile.into()),
-        }
+    /// Where the Rules and levels are, to read and write them.
+    pub(crate) fn port(&self) -> &dyn Project {
+        self.port.as_ref()
     }
 
     pub(crate) fn root(&self) -> &Path {
         &self.root
-    }
-
-    pub(crate) fn id_prefix(&self) -> Result<&IdPrefix, Error> {
-        Ok(self.setting::<RulesPrefix>()?.prefix())
     }
 
     pub(crate) fn cancel(&self) -> &CancellationToken {
@@ -200,17 +171,10 @@ impl Workspace {
     /// What a Recipe is given: the project root, the cancellation signal, and where the Rules
     /// it finds go.
     pub(crate) fn recipe_context(&self) -> Result<RecipeContext, Error> {
-        let destination = match &self.rules {
-            Rules::Local { source, .. } => Destination::Source {
-                storage: Arc::clone(source),
-                id_prefix: self.id_prefix()?.clone(),
-            },
-            Rules::Remote { remote, .. } => Destination::Receiver(Arc::clone(remote) as _),
-        };
         Ok(RecipeContext {
             project_root: self.root.clone(),
             cancel: self.cancel.clone(),
-            destination,
+            destination: self.port.destination()?,
         })
     }
 
@@ -226,12 +190,7 @@ impl Workspace {
     /// The rules file, as `rulelink.toml` names it (relative to the project root), or the
     /// state of the Remote, for output.
     pub(crate) fn source_path(&self) -> Result<&Path, Error> {
-        match &self.rules {
-            Rules::Local { source_path, .. } => source_path
-                .as_deref()
-                .ok_or_else(|| Error::Internal("the Source has no path to show".to_owned())),
-            Rules::Remote { label, .. } => Ok(label),
-        }
+        self.port.label()
     }
 
     pub(crate) fn scan_exclude(&self) -> Result<&ScanExclude, Error> {
@@ -239,10 +198,7 @@ impl Workspace {
     }
 
     pub(crate) fn check_levels(&self) -> Result<&Levels, Error> {
-        match &self.rules {
-            Rules::Local { .. } => Ok(self.setting::<CheckLevels>()?.levels()),
-            Rules::Remote { levels, .. } => Ok(levels),
-        }
+        self.port.levels()
     }
 
     fn setting<P: Property>(&self) -> Result<&P, Error> {
@@ -252,7 +208,15 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use rulelink_config::{IdPrefix, RulesPrefix};
+
     use super::*;
+
+    impl Workspace {
+        fn id_prefix(&self) -> Result<&IdPrefix, Error> {
+            Ok(self.setting::<RulesPrefix>()?.prefix())
+        }
+    }
 
     /// What `init` writes must be accepted by the adapters it was written for.
     #[tokio::test]
