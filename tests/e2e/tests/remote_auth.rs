@@ -298,6 +298,23 @@ async fn an_ssh_key_gives_a_token_when_nothing_else_does() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn a_session_wins_over_an_ssh_key() {
+    let remote = FakeRemote::start().await;
+    with_issuer(&remote).await;
+    remote.with(|b| {
+        b.discovery["ssh"] = json!({"address": "git@127.0.0.1"});
+        b.tokens.insert("ssh-token".to_owned());
+    });
+    let repo = RemoteRepo::new(&remote);
+    assert_eq!(repo.run_env(&["login", "--device"], &[]).code, 0);
+    let (path, log) = fake_ssh(&repo, "echo '{\"token\": \"ssh-token\"}'");
+    let run = repo.run_env(&["rules", "list"], &[("PATH", path)]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(!log.exists(), "ssh was run");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_ssh_key_is_no_credentials() {
     let remote = FakeRemote::start().await;
     remote.with(|b| b.discovery = json!({"contract": 1, "ssh": {"address": "git@127.0.0.1"}}));

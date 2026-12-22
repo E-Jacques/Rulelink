@@ -48,7 +48,8 @@ pub(crate) enum Outcome {
     Found(Credentials),
     /// None: the next provider is asked.
     Absent,
-    /// A session of `rulelink login` that is over, and why. The next provider is asked.
+    /// Credentials that are over, and why: a clause that names them, for the error when no
+    /// other provider serves. The next provider is asked.
     Expired(String),
     /// Credentials that need a service which gives no answer, and why. The next provider is
     /// asked; if none serves, the cache stands in, as when the Remote gives no answer.
@@ -96,11 +97,7 @@ pub(crate) async fn find(
     }
     let cause = expired.map_or_else(
         || "needs credentials and none were found".to_owned(),
-        |cause| {
-            format!(
-                "needs credentials: the session of `rulelink login` has expired and cannot be renewed ({cause}), and no other credentials were found"
-            )
-        },
+        |cause| format!("needs credentials: {cause}, and no other credentials were found"),
     );
     Err(Fetch::Failed(RemoteError::Unauthenticated {
         url: settings.url.to_string(),
@@ -179,7 +176,7 @@ mod tests {
     }
 
     fn expired() -> Outcome {
-        Outcome::Expired("revoked".to_owned())
+        Outcome::Expired("the badge has expired".to_owned())
     }
 
     fn unreachable() -> Outcome {
@@ -235,7 +232,7 @@ mod tests {
             (vec![Outcome::Absent], "none were found"),
             (
                 vec![expired(), Outcome::Absent],
-                "has expired and cannot be renewed (revoked)",
+                "needs credentials: the badge has expired, and no other credentials were found",
             ),
         ] {
             let (found, _) = find_among(outcomes).await;
@@ -246,11 +243,12 @@ mod tests {
         }
     }
 
+    /// The token also wins over a session store that is wrong: it is not looked at.
     #[tokio::test]
     async fn the_token_variable_comes_before_the_session() {
         let folder = tempfile::tempdir().expect("tempdir");
         let settings = settings("https://rules.acme.io");
-        let http = Http::new().expect("http");
+        let http = Http::direct();
         let without = home(folder.path(), &[]);
         let with = home(
             folder.path(),
@@ -259,6 +257,11 @@ mod tests {
                 ("RULELINK_TOKEN_URL", "https://rules.acme.io"),
             ],
         );
+        let wrong_store = Environment::of(&[
+            ("RULELINK_TOKEN", "from-variable"),
+            ("RULELINK_TOKEN_URL", "https://rules.acme.io"),
+            ("RULELINK_SESSION_STORE", "cloud"),
+        ]);
         let session = Session {
             access_token: "from-session".to_owned(),
             refresh_token: None,
@@ -270,7 +273,11 @@ mod tests {
         store.save(&session).expect("save");
 
         let discovery = json!({"contract": 1});
-        for (environment, expected) in [(&with, "from-variable"), (&without, "from-session")] {
+        for (environment, expected) in [
+            (&with, "from-variable"),
+            (&wrong_store, "from-variable"),
+            (&without, "from-session"),
+        ] {
             let found = find(&providers(&http, environment, &discovery), &settings).await;
             assert_eq!(found.expect("found").token, Token(expected.to_owned()));
         }

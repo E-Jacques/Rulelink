@@ -34,7 +34,9 @@ impl CredentialProvider for LoginSession<'_> {
                 let _ = store.save(&renewed);
                 found(renewed)
             }
-            Renewal::Refused(cause) => Outcome::Expired(cause),
+            Renewal::Refused(cause) => Outcome::Expired(format!(
+                "the session of `rulelink login` has expired and cannot be renewed ({cause})"
+            )),
             Renewal::Unreachable(cause) => Outcome::Unreachable(cause),
         }
     }
@@ -77,7 +79,7 @@ mod tests {
         if let Some(session) = session {
             store.save(session).expect("save");
         }
-        let http = Http::new().expect("http");
+        let http = Http::direct();
         let provider = LoginSession {
             http: &http,
             environment: &environment,
@@ -142,7 +144,10 @@ mod tests {
         let Outcome::Expired(cause) = found else {
             panic!("{found:?}");
         };
-        assert!(cause.contains("invalid_grant"), "{cause}");
+        assert_eq!(
+            cause,
+            "the session of `rulelink login` has expired and cannot be renewed (the identity provider refused: invalid_grant)"
+        );
     }
 
     #[tokio::test]
@@ -154,7 +159,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unknown_session_store_is_refused() {
-        let http = Http::new().expect("http");
+        let http = Http::direct();
         let environment = Environment::of(&[("RULELINK_SESSION_STORE", "cloud")]);
         let found = LoginSession {
             http: &http,

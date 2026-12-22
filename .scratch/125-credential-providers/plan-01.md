@@ -32,6 +32,7 @@ Differences from the sketch in the issue:
 
 - `CredentialSource` is a label the provider gives, not an enum: a variant per provider would make a new provider touch a second type.
 - `find` returns `Fetch`, which already separates "the cache can stand in" from an error. `Operation::RenewSession` only existed to build an error that `Fetch` took apart again without showing it, so it goes.
+- `Expired` carries the whole clause for the user, so `find` does not name `rulelink login` and a new provider words its own.
 - `Environment` is a copy of the process's variables, not one field per setting: a new provider reads its own variables without changing it.
 
 The crate is not on crates.io yet, so these public changes break no one.
@@ -58,4 +59,4 @@ Looked for an existing environment type: `external-services::jira_api` takes a l
 
 | ticket | reuses | missing |
 | ------ | ------ | ------- |
-| #126 workload identity | the trait, `Environment` for the CI's variables, `providers` with the discovery document and the HTTP client | its place in the order (open question of #126); a wording of `Expired` that is not about `rulelink login`, if it can expire |
+| #126 workload identity | the trait, `Environment` for the CI's variables, `providers` with the discovery document and the HTTP client | its place in the order (open question of #126); its mention in the advice of `RemoteError::Unauthenticated` |
