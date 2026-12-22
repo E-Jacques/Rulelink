@@ -30,3 +30,4 @@ tokio = { workspace = true, features = ["time", "process", "net", "io-util", "ma
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
+wiremock.workspace = true

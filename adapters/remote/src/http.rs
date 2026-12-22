@@ -139,6 +139,15 @@ impl Http {
     }
 }
 
+#[cfg(test)]
+impl Http {
+    /// A client that ignores the proxy of the machine, for a server on this machine.
+    pub(crate) fn direct() -> Self {
+        let client = reqwest::Client::builder().no_proxy().build();
+        Self(client.expect("client"))
+    }
+}
+
 /// Longest part of a server's own error message that is shown, in characters.
 const MESSAGE_LIMIT: usize = 300;
 

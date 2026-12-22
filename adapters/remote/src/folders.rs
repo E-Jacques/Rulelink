@@ -3,34 +3,39 @@
 
 use std::path::PathBuf;
 
-/// The variable's value, if it is an absolute path.
-fn absolute(variable: &str) -> Option<PathBuf> {
-    std::env::var_os(variable)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-}
+use crate::environment::Environment;
 
 /// Where the user's caches go: `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS,
 /// `$XDG_CACHE_HOME` or `~/.cache` elsewhere.
-pub(crate) fn cache() -> Option<PathBuf> {
+pub(crate) fn cache(environment: &Environment) -> Option<PathBuf> {
     if cfg!(windows) {
-        absolute("LOCALAPPDATA")
+        environment.absolute("LOCALAPPDATA")
     } else if cfg!(target_os = "macos") {
-        absolute("HOME").map(|home| home.join("Library").join("Caches"))
+        environment
+            .absolute("HOME")
+            .map(|home| home.join("Library").join("Caches"))
     } else {
-        absolute("XDG_CACHE_HOME").or_else(|| absolute("HOME").map(|home| home.join(".cache")))
+        environment
+            .absolute("XDG_CACHE_HOME")
+            .or_else(|| environment.absolute("HOME").map(|home| home.join(".cache")))
     }
 }
 
 /// Where the user's settings go: `%APPDATA%` on Windows, `~/Library/Application Support` on
 /// macOS, `$XDG_CONFIG_HOME` or `~/.config` elsewhere.
-pub(crate) fn config() -> Option<PathBuf> {
+pub(crate) fn config(environment: &Environment) -> Option<PathBuf> {
     if cfg!(windows) {
-        absolute("APPDATA")
+        environment.absolute("APPDATA")
     } else if cfg!(target_os = "macos") {
-        absolute("HOME").map(|home| home.join("Library").join("Application Support"))
+        environment
+            .absolute("HOME")
+            .map(|home| home.join("Library").join("Application Support"))
     } else {
-        absolute("XDG_CONFIG_HOME").or_else(|| absolute("HOME").map(|home| home.join(".config")))
+        environment.absolute("XDG_CONFIG_HOME").or_else(|| {
+            environment
+                .absolute("HOME")
+                .map(|home| home.join(".config"))
+        })
     }
 }
 

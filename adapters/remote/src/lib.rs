@@ -7,6 +7,7 @@
 //! [`Remote`] it returns writes through the Remote and keeps the cache up to date.
 
 mod auth;
+mod environment;
 mod error;
 mod folders;
 mod http;
@@ -30,6 +31,7 @@ pub use settings::{
 pub use state::Snapshot;
 
 use auth::Credentials;
+use environment::Environment;
 use http::{Failure, Http};
 use state::Cache;
 
@@ -124,10 +126,11 @@ pub struct Connected {
 /// [`RemoteError::Unsupported`] for a contract, a level or a field this version cannot read;
 /// otherwise the Remote's refusal.
 pub async fn connect(settings: RemoteSettings) -> Result<Connected, RemoteError> {
+    let environment = Environment::read();
     let http = client(&settings)?;
-    let cache = Cache::of(&settings);
+    let cache = Cache::of(&settings, &environment);
     let url = settings.url.to_string();
-    let (snapshot, credentials, first) = match read_online(&http, &settings).await {
+    let (snapshot, credentials, first) = match read_online(&http, &settings, &environment).await {
         Ok((credentials, state)) => {
             let snapshot = state::parse(&url, &state)?;
             cache.keep(&state);
@@ -191,10 +194,11 @@ fn from_cache(
 async fn read_online(
     http: &Http,
     settings: &RemoteSettings,
+    environment: &Environment,
 ) -> Result<(Credentials, Value), Fetch> {
     let discovery = discover(http, settings).await?;
-    let ssh = discovery["ssh"]["address"].as_str();
-    let credentials = auth::find(http, settings, ssh).await?;
+    let providers = auth::providers(http, environment, &discovery);
+    let credentials = auth::find(&providers, settings).await?;
     let state = request(
         http,
         settings,
@@ -221,6 +225,7 @@ fn unknown(url: &str, snapshot: &Snapshot) -> impl Iterator<Item = Notice> {
 }
 
 /// Why reading the state failed: the cache can stand in only for the first.
+#[derive(Debug)]
 enum Fetch {
     Unreachable(String),
     Failed(RemoteError),
@@ -509,7 +514,7 @@ pub async fn login(
     show: &mut (dyn FnMut(&str) + Send),
 ) -> Result<(), RemoteError> {
     let http = client(settings)?;
-    let store = session::Store::of(settings)?;
+    let store = session::Store::of(settings, &Environment::read())?;
     let url = settings.url.to_string();
     let fail = |cause: String| RemoteError::Login {
         url: url.clone(),
@@ -539,5 +544,5 @@ pub async fn login(
 /// [`RemoteError::Session`] when it cannot be removed; [`RemoteError::SessionStore`] for an
 /// unknown `RULELINK_SESSION_STORE`.
 pub fn logout(settings: &RemoteSettings) -> Result<bool, RemoteError> {
-    session::Store::of(settings)?.delete()
+    session::Store::of(settings, &Environment::read())?.delete()
 }

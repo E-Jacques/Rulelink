@@ -7,6 +7,7 @@ use rulelink_check::{Code, Level, Levels};
 use rulelink_model::RuleSet;
 use serde_json::{Value, json};
 
+use crate::environment::Environment;
 use crate::{RemoteError, RemoteSettings};
 
 /// The Rules and levels of a project, as the Remote holds them.
@@ -73,8 +74,8 @@ pub(crate) struct Cached {
 }
 
 impl Cache {
-    pub(crate) fn of(settings: &RemoteSettings) -> Self {
-        Self(crate::folders::cache().map(|root| {
+    pub(crate) fn of(settings: &RemoteSettings, environment: &Environment) -> Self {
+        Self(crate::folders::cache(environment).map(|root| {
             root.join("rulelink")
                 .join("remote")
                 .join(settings.url.file_key())

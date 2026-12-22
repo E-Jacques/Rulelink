@@ -15,8 +15,6 @@ pub enum Operation {
     SendCandidates,
     /// `POST …/results`.
     SendResult,
-    /// Renewing the session of `rulelink login` with the identity provider.
-    RenewSession,
 }
 
 impl std::fmt::Display for Operation {
@@ -28,7 +26,6 @@ impl std::fmt::Display for Operation {
             Self::ReplaceRule(id) => write!(f, "changing {id}"),
             Self::SendCandidates => f.write_str("receiving candidate Rules"),
             Self::SendResult => f.write_str("receiving the report of check"),
-            Self::RenewSession => f.write_str("renewing the session of `rulelink login`"),
         }
     }
 }
