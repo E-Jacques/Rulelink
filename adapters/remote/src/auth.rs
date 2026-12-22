@@ -1,42 +1,29 @@
-//! Which credentials a command uses: `RULELINK_TOKEN`, else the session of `rulelink login`,
-//! else a token asked over SSH. The first one found wins. `RULELINK_TOKEN` is used only with
-//! `RULELINK_TOKEN_URL` naming the Remote: a repository's `rulelink.toml` alone cannot draw
-//! it to another host.
+//! Which credentials a command uses: those of the first provider of [`providers`] that has
+//! some. A provider is one way to authenticate; to add one, write its type and put it in
+//! that list.
 
-use std::time::Duration;
+mod login_session;
+mod ssh_key;
+mod token_variable;
 
+use async_trait::async_trait;
 use serde_json::Value;
 
+use crate::environment::Environment;
 use crate::http::{Http, Token};
-use crate::oidc::Renewal;
-use crate::session::{Session, Store};
-use crate::{Operation, RemoteError, RemoteSettings, RemoteUrl};
+use crate::{Fetch, RemoteError, RemoteSettings};
 
-/// The variable holding a technical token.
-pub(crate) const TOKEN_VARIABLE: &str = "RULELINK_TOKEN";
-/// The variable naming the Remote the technical token is for.
-pub(crate) const TOKEN_URL_VARIABLE: &str = "RULELINK_TOKEN_URL";
-/// Longest wait for `ssh` to answer.
-const SSH_WAIT: Duration = Duration::from_secs(20);
+use login_session::LoginSession;
+use ssh_key::SshKey;
+use token_variable::TokenVariable;
 
-/// Where the credentials of a command come from.
+/// Where the credentials of a command come from, as output names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CredentialSource {
-    /// `RULELINK_TOKEN`.
-    Variable,
-    /// The session of `rulelink login`.
-    Session,
-    /// A token the Remote gave over SSH.
-    Ssh,
-}
+pub struct CredentialSource(&'static str);
 
 impl std::fmt::Display for CredentialSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Variable => "the token in RULELINK_TOKEN",
-            Self::Session => "the session of `rulelink login`",
-            Self::Ssh => "a token asked over SSH",
-        })
+        f.write_str(self.0)
     }
 }
 
@@ -47,169 +34,92 @@ pub(crate) struct Credentials {
     pub(crate) source: CredentialSource,
 }
 
-/// The credentials of this command.
+/// One way to authenticate to a Remote.
+#[async_trait]
+pub(crate) trait CredentialProvider: Send + Sync {
+    /// The credentials it has for the Remote `settings` names, or why it has none.
+    async fn credentials(&self, settings: &RemoteSettings) -> Outcome;
+}
+
+/// What a provider gives.
+#[derive(Debug)]
+pub(crate) enum Outcome {
+    /// Credentials: no other provider is asked.
+    Found(Credentials),
+    /// None: the next provider is asked.
+    Absent,
+    /// A session of `rulelink login` that is over, and why. The next provider is asked.
+    Expired(String),
+    /// Credentials that need a service which gives no answer, and why. The next provider is
+    /// asked; if none serves, the cache stands in, as when the Remote gives no answer.
+    Unreachable(String),
+    /// A mistake the person must correct: no other provider is asked.
+    Refused(RemoteError),
+}
+
+/// Every provider, in the order they are asked.
+pub(crate) fn providers<'a>(
+    http: &'a Http,
+    environment: &'a Environment,
+    discovery: &'a Value,
+) -> Vec<Box<dyn CredentialProvider + 'a>> {
+    vec![
+        Box::new(TokenVariable { environment }),
+        Box::new(LoginSession { http, environment }),
+        Box::new(SshKey {
+            address: discovery["ssh"]["address"].as_str(),
+        }),
+    ]
+}
+
+/// The credentials of the first of `providers` that has some.
 ///
 /// # Errors
-/// [`RemoteError::TokenScope`] when `RULELINK_TOKEN` is set for another Remote;
-/// [`RemoteError::Unreachable`] when only an expired session could serve and the identity
-/// provider gives no answer, so the cache can stand in; [`RemoteError::Unauthenticated`]
-/// when nothing serves.
+/// The error of a provider that refuses; [`Fetch::Unreachable`] when none serves and one
+/// could not be reached; else [`RemoteError::Unauthenticated`].
 pub(crate) async fn find(
-    http: &Http,
+    providers: &[Box<dyn CredentialProvider + '_>],
     settings: &RemoteSettings,
-    ssh_address: Option<&str>,
-) -> Result<Credentials, RemoteError> {
-    if let Some(token) = variable(TOKEN_VARIABLE) {
-        check_scope(settings, variable(TOKEN_URL_VARIABLE).as_deref())?;
-        return Ok(Credentials {
-            token: Token(token),
-            source: CredentialSource::Variable,
-        });
-    }
-    let expired = match session(http, settings).await? {
-        Ok(credentials) => return Ok(credentials),
-        Err(expired) => expired,
-    };
-    if let Some(token) = ssh(ssh_address, settings).await {
-        return Ok(Credentials {
-            token,
-            source: CredentialSource::Ssh,
-        });
-    }
-    Err(none_found(settings, expired))
-}
-
-/// The credentials of the session of `rulelink login`, renewed if it has expired; else why
-/// an expired one could not be, if there is one.
-async fn session(
-    http: &Http,
-    settings: &RemoteSettings,
-) -> Result<Result<Credentials, Option<Expired>>, RemoteError> {
-    let store = Store::of(settings)?;
-    let Some(session) = store.load() else {
-        return Ok(Err(None));
-    };
-    let credentials = |session: Session| Credentials {
-        token: Token(session.access_token),
-        source: CredentialSource::Session,
-    };
-    if session.is_fresh() {
-        return Ok(Ok(credentials(session)));
-    }
-    Ok(match crate::oidc::refresh(http, &session).await {
-        Renewal::Renewed(renewed) => {
-            // A session that cannot be kept still serves this command.
-            let _ = store.save(&renewed);
-            Ok(credentials(renewed))
+) -> Result<Credentials, Fetch> {
+    let (mut expired, mut unreachable) = (None, None);
+    for provider in providers {
+        match provider.credentials(settings).await {
+            Outcome::Found(credentials) => return Ok(credentials),
+            Outcome::Refused(error) => return Err(Fetch::Failed(error)),
+            Outcome::Absent => {}
+            Outcome::Expired(cause) => expired = expired.or(Some(cause)),
+            Outcome::Unreachable(cause) => unreachable = unreachable.or(Some(cause)),
         }
-        Renewal::Refused(cause) => Err(Some(Expired::Refused(cause))),
-        Renewal::Unreachable(cause) => Err(Some(Expired::Unreachable(cause))),
-    })
-}
-
-/// The error when no credentials serve. An identity provider that cannot be reached is
-/// like a Remote that cannot be: the cache can stand in.
-fn none_found(settings: &RemoteSettings, expired: Option<Expired>) -> RemoteError {
-    let url = settings.url.to_string();
-    match expired {
-        Some(Expired::Unreachable(cause)) => RemoteError::Unreachable {
-            url,
-            operation: Operation::RenewSession,
-            cause,
-        },
-        Some(Expired::Refused(cause)) => RemoteError::Unauthenticated {
-            url,
-            cause: format!(
+    }
+    if let Some(cause) = unreachable {
+        return Err(Fetch::Unreachable(cause));
+    }
+    let cause = expired.map_or_else(
+        || "needs credentials and none were found".to_owned(),
+        |cause| {
+            format!(
                 "needs credentials: the session of `rulelink login` has expired and cannot be renewed ({cause}), and no other credentials were found"
-            ),
+            )
         },
-        None => RemoteError::Unauthenticated {
-            url,
-            cause: "needs credentials and none were found".to_owned(),
-        },
-    }
-}
-
-/// Why an expired session could not be renewed.
-enum Expired {
-    Refused(String),
-    Unreachable(String),
-}
-
-/// The trimmed value of `name`, if set and not blank.
-fn variable(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-}
-
-/// Checks that `scope`, the value of `RULELINK_TOKEN_URL`, names the Remote of `settings`.
-fn check_scope(settings: &RemoteSettings, scope: Option<&str>) -> Result<(), RemoteError> {
-    let refused = |scope: String| RemoteError::TokenScope {
+    );
+    Err(Fetch::Failed(RemoteError::Unauthenticated {
         url: settings.url.to_string(),
-        scope,
-    };
-    let Some(scope) = scope else {
-        return Err(refused("is not set".to_owned()));
-    };
-    // Never echo a value that is not a URL: it may be the token, set in the wrong variable.
-    match RemoteUrl::parse(scope) {
-        Ok(named) if named.as_str() == settings.url.as_str() => Ok(()),
-        Ok(named) => Err(refused(format!("names `{named}`"))),
-        Err(_) => Err(refused("is not a valid URL".to_owned())),
-    }
-}
-
-/// `address` if it is `[user@]host` with the host of the Remote: the Remote cannot make
-/// `ssh` connect elsewhere with the user's keys, nor pass it an option or a character a
-/// `ProxyCommand` would read.
-fn ssh_address<'a>(address: &'a str, remote_host: &str) -> Option<&'a str> {
-    let (user, host) = address.rsplit_once('@').unwrap_or(("", address));
-    let plain = |part: &str| {
-        part.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-    };
-    let valid = plain(user)
-        && plain(host)
-        && !user.starts_with('-')
-        && host.eq_ignore_ascii_case(remote_host);
-    valid.then_some(address)
-}
-
-/// Asks the Remote for a token over SSH, with the user's own key and configuration. Any
-/// failure means no token: SSH is only tried.
-async fn ssh(address: Option<&str>, settings: &RemoteSettings) -> Option<Token> {
-    let address = ssh_address(address?, &settings.url.host())?;
-    let mut command = tokio::process::Command::new("ssh");
-    command
-        .args([
-            "-o",
-            "BatchMode=yes",
-            "--",
-            address,
-            "rulelink-authenticate",
-        ])
-        .arg(settings.project_path())
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(SSH_WAIT, command.output())
-        .await
-        .ok()?
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let answer: Value = serde_json::from_slice(&output.stdout).ok()?;
-    let token = answer["token"].as_str()?.trim();
-    (!token.is_empty()).then(|| Token(token.to_owned()))
+        cause,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-    fn settings(url: &str) -> RemoteSettings {
+    use serde_json::json;
+
+    use super::*;
+    use crate::RemoteUrl;
+    use crate::session::{Session, Store};
+
+    pub(super) fn settings(url: &str) -> RemoteSettings {
         RemoteSettings {
             url: RemoteUrl::parse(url).expect("url"),
             tenant: crate::Name::parse("acme").expect("tenant"),
@@ -217,50 +127,152 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_token_is_used_only_with_the_url_of_its_remote() {
-        let remote = settings("https://rules.acme.io");
-        assert!(check_scope(&remote, Some("https://rules.acme.io")).is_ok());
-        assert!(check_scope(&remote, Some("https://Rules.Acme.io/")).is_ok());
-        for refused in [
-            None,
-            Some("https://evil.example"),
-            Some("https://rules.acme.io.evil.example"),
-            Some("http://rules.acme.io"),
-            Some("https://rules.acme.io:8443"),
-            Some("https://rules.acme.io/other"),
-            Some("not a url"),
-        ] {
-            let error = check_scope(&remote, refused).expect_err("refused");
-            assert!(
-                matches!(error, RemoteError::TokenScope { .. }),
-                "{refused:?}: {error}"
-            );
-        }
-        let secret = "s3cr3t-token-value";
-        let error = check_scope(&remote, Some(secret)).expect_err("refused");
-        assert!(!error.to_string().contains(secret), "{error}");
-        assert!(error.to_string().contains("is not a valid URL"), "{error}");
+    /// An environment whose user folders are in `folder`, that keeps sessions in a file, with
+    /// `more` variables.
+    pub(super) fn home(folder: &std::path::Path, more: &[(&str, &str)]) -> Environment {
+        let folder = folder.to_str().expect("utf-8");
+        let mut variables = vec![
+            ("HOME", folder),
+            ("APPDATA", folder),
+            ("RULELINK_SESSION_STORE", "file"),
+        ];
+        variables.extend_from_slice(more);
+        Environment::of(&variables)
     }
 
-    #[test]
-    fn an_ssh_address_must_be_plain_and_on_the_host_of_the_remote() {
-        let host = "rules.acme.io";
-        assert_eq!(
-            ssh_address("git@rules.acme.io", host),
-            Some("git@rules.acme.io")
+    /// A provider that gives its outcome once, and records that it was asked.
+    struct Fake<'a> {
+        outcome: Mutex<Option<Outcome>>,
+        asked: &'a AtomicBool,
+    }
+
+    #[async_trait]
+    impl CredentialProvider for Fake<'_> {
+        async fn credentials(&self, _: &RemoteSettings) -> Outcome {
+            self.asked.store(true, Ordering::Relaxed);
+            let outcome = self.outcome.lock().expect("lock").take();
+            outcome.expect("asked once")
+        }
+    }
+
+    /// What [`find`] gives for providers with `outcomes`, and how many of them were asked.
+    async fn find_among(outcomes: Vec<Outcome>) -> (Result<Credentials, Fetch>, usize) {
+        let asked: Vec<AtomicBool> = outcomes.iter().map(|_| AtomicBool::new(false)).collect();
+        let providers: Vec<Box<dyn CredentialProvider + '_>> = outcomes
+            .into_iter()
+            .zip(&asked)
+            .map(|(outcome, asked)| {
+                let outcome = Mutex::new(Some(outcome));
+                Box::new(Fake { outcome, asked }) as Box<dyn CredentialProvider + '_>
+            })
+            .collect();
+        let found = find(&providers, &settings("https://rules.acme.io")).await;
+        let count = asked.iter().filter(|a| a.load(Ordering::Relaxed)).count();
+        (found, count)
+    }
+
+    fn token(text: &str) -> Outcome {
+        Outcome::Found(Credentials {
+            token: Token(text.to_owned()),
+            source: CredentialSource("a test"),
+        })
+    }
+
+    fn expired() -> Outcome {
+        Outcome::Expired("revoked".to_owned())
+    }
+
+    fn unreachable() -> Outcome {
+        Outcome::Unreachable("no answer".to_owned())
+    }
+
+    #[tokio::test]
+    async fn the_first_credentials_found_win() {
+        let (found, asked) = find_among(vec![Outcome::Absent, token("b"), token("c")]).await;
+        assert_eq!(found.expect("found").token, Token("b".to_owned()));
+        assert_eq!(asked, 2);
+    }
+
+    #[tokio::test]
+    async fn an_expired_or_unreachable_provider_leaves_the_next_ones_a_chance() {
+        let (found, _) = find_among(vec![expired(), unreachable(), token("c")]).await;
+        assert_eq!(found.expect("found").token, Token("c".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_stops_the_search() {
+        let refusal = Outcome::Refused(RemoteError::TokenScope {
+            url: String::new(),
+            scope: String::new(),
+        });
+        let (found, asked) = find_among(vec![refusal, token("b")]).await;
+        assert!(
+            matches!(found, Err(Fetch::Failed(RemoteError::TokenScope { .. }))),
+            "{found:?}"
         );
-        assert_eq!(ssh_address("Rules.Acme.io", host), Some("Rules.Acme.io"));
-        for refused in [
-            "git@evil.io",
-            "-oProxyCommand=x@rules.acme.io",
-            "git@rules.acme.io;id",
-            "g it@rules.acme.io",
-            "git@rules.acme.io:22",
-            "a@b@rules.acme.io",
-            "",
+        assert_eq!(asked, 1);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_provider_lets_the_cache_stand_in() {
+        for outcomes in [
+            vec![unreachable(), Outcome::Absent],
+            vec![expired(), unreachable()],
+            vec![unreachable(), expired()],
         ] {
-            assert_eq!(ssh_address(refused, host), None, "{refused}");
+            let (found, _) = find_among(outcomes).await;
+            assert!(
+                matches!(&found, Err(Fetch::Unreachable(cause)) if cause == "no answer"),
+                "{found:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn without_credentials_the_error_says_whether_a_session_expired() {
+        for (outcomes, expected) in [
+            (vec![], "none were found"),
+            (vec![Outcome::Absent], "none were found"),
+            (
+                vec![expired(), Outcome::Absent],
+                "has expired and cannot be renewed (revoked)",
+            ),
+        ] {
+            let (found, _) = find_among(outcomes).await;
+            let Err(Fetch::Failed(RemoteError::Unauthenticated { cause, .. })) = found else {
+                panic!("{found:?}");
+            };
+            assert!(cause.contains(expected), "{cause}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_token_variable_comes_before_the_session() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let settings = settings("https://rules.acme.io");
+        let http = Http::new().expect("http");
+        let without = home(folder.path(), &[]);
+        let with = home(
+            folder.path(),
+            &[
+                ("RULELINK_TOKEN", "from-variable"),
+                ("RULELINK_TOKEN_URL", "https://rules.acme.io"),
+            ],
+        );
+        let session = Session {
+            access_token: "from-session".to_owned(),
+            refresh_token: None,
+            expires_at: None,
+            token_endpoint: "https://id.acme.io/token".to_owned(),
+            client_id: "rulelink".to_owned(),
+        };
+        let store = Store::of(&settings, &without).expect("store");
+        store.save(&session).expect("save");
+
+        let discovery = json!({"contract": 1});
+        for (environment, expected) in [(&with, "from-variable"), (&without, "from-session")] {
+            let found = find(&providers(&http, environment, &discovery), &settings).await;
+            assert_eq!(found.expect("found").token, Token(expected.to_owned()));
         }
     }
 }

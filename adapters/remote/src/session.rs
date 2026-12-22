@@ -6,10 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::environment::Environment;
 use crate::{RemoteError, RemoteSettings};
 
 /// The variable that chooses where sessions are kept.
-pub(crate) const STORE_VARIABLE: &str = "RULELINK_SESSION_STORE";
+const STORE_VARIABLE: &str = "RULELINK_SESSION_STORE";
 /// The keychain service every session is kept under.
 const SERVICE: &str = "rulelink";
 
@@ -74,16 +75,16 @@ const DEFAULT_CHOICE: Choice = if cfg!(target_os = "linux") {
     Choice::Auto
 };
 
-fn choice() -> Result<Choice, RemoteError> {
-    match std::env::var(STORE_VARIABLE) {
-        Err(_) => Ok(DEFAULT_CHOICE),
-        Ok(value) => match value.trim() {
+fn choice(environment: &Environment) -> Result<Choice, RemoteError> {
+    match environment.text(STORE_VARIABLE) {
+        None => Ok(DEFAULT_CHOICE),
+        Some(value) => match value.trim() {
             "" => Ok(DEFAULT_CHOICE),
             "keychain" => Ok(Choice::Keychain),
             "file" => Ok(Choice::File),
             _ => Err(RemoteError::SessionStore {
                 variable: STORE_VARIABLE,
-                value,
+                value: value.to_owned(),
             }),
         },
     }
@@ -98,17 +99,20 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    pub(crate) fn of(settings: &RemoteSettings) -> Result<Self, RemoteError> {
+    pub(crate) fn of(
+        settings: &RemoteSettings,
+        environment: &Environment,
+    ) -> Result<Self, RemoteError> {
         Ok(Self {
             url: settings.url.to_string(),
             account: format!("{} {}", settings.url, settings.tenant),
-            file: crate::folders::config().map(|root| {
+            file: crate::folders::config(environment).map(|root| {
                 root.join("rulelink")
                     .join("sessions")
                     .join(settings.url.file_key())
                     .join(format!("{}.json", settings.tenant))
             }),
-            choice: choice()?,
+            choice: choice(environment)?,
         })
     }
 
