@@ -6,15 +6,11 @@ use rulelink_model::{
     LifecycleError, Rule, RuleDraft, RuleEdit, RuleId, RuleSet, RuleStatus, SearchText,
 };
 
-use crate::workspace::Rules;
 use crate::{Error, Workspace, WriteOutcome};
 
 /// Reads the Rules of the Source the project points to, or those read from its Remote.
 pub(crate) async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
-    match project.rules() {
-        Rules::Local { source, .. } => Ok(source.read_ruleset().await?.rules),
-        Rules::Remote { rules, .. } => Ok(rules.clone()),
-    }
+    Ok(project.port().read().await?.rules)
 }
 
 /// Reads the Rules, applies `change`, then saves them once.
@@ -26,25 +22,8 @@ async fn update_source<T>(
 ) -> Result<T, Error> {
     let mut rule_set = read_source(project).await?;
     let out = change(&mut rule_set)?;
-    save(project, &rule_set).await?;
+    project.port().save(&rule_set).await?;
     Ok(out)
-}
-
-/// Saves `changed`, the Rules [`read_source`] gave with a change applied: the whole Source
-/// at once, or each changed Rule on the Remote.
-async fn save(project: &Workspace, changed: &RuleSet) -> Result<(), Error> {
-    match project.rules() {
-        Rules::Local { source, .. } => {
-            source.write_ruleset(changed).await?;
-        }
-        Rules::Remote { remote, rules, .. } => {
-            // Transitions and edits change Rules in place; new Rules go through `add`.
-            for rule in changed.changed_since(rules) {
-                remote.replace_rule(rule).await?;
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Appends `draft` to the Source as a `proposed` Rule and returns its new Identifier. On a
@@ -55,16 +34,7 @@ async fn save(project: &Workspace, changed: &RuleSet) -> Result<(), Error> {
 /// invalid or unsupported Source, one that cannot be written, or if no Identifier is left;
 /// [`Error::Remote`] if the Remote refuses the Rule or cannot be reached.
 pub async fn add(project: &Workspace, draft: RuleDraft) -> Result<RuleId, Error> {
-    match project.rules() {
-        Rules::Local { .. } => {
-            let prefix = project.id_prefix()?;
-            update_source(project, |set| Ok(set.add(prefix, draft)?)).await
-        }
-        Rules::Remote { remote, rules, .. } => {
-            rules.admits(&draft)?;
-            Ok(remote.create_rule(draft).await?.id)
-        }
-    }
+    project.port().add(draft).await
 }
 
 /// The Rules that contain `text` (any, if `None`) and are in `status` (any, if `None`), in
@@ -87,7 +57,7 @@ pub async fn select(
 /// [`Error::Source`] for a missing, invalid or unsupported Source (which is left as it was),
 /// or one that cannot be written.
 pub async fn format(project: &Workspace) -> Result<Formatted, Error> {
-    let source = project.local_source()?;
+    let source = project.port().local_source()?;
     let path = project.source_path()?.to_path_buf();
     let rule_set = source.read_ruleset().await?.rules;
     let outcome = source.write_ruleset(&rule_set).await?;
@@ -165,7 +135,7 @@ pub async fn edit(project: &Workspace, id: &RuleId, edit: RuleEdit) -> Result<bo
         .map_err(|e| Error::edit(e, project.source_path()))?;
     // Nothing to save: a hand-formatted Source keeps its layout.
     if changed {
-        save(project, &rule_set).await?;
+        project.port().save(&rule_set).await?;
     }
     Ok(changed)
 }

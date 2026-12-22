@@ -21,10 +21,7 @@ use crate::{Error, Workspace};
 /// [`Error::Source`] for a Source that is missing, unreadable, not JSON or of an unsupported
 /// format.
 pub async fn source(project: &Workspace) -> Result<&Path, Error> {
-    let Ok(source) = project.local_source() else {
-        return project.source_path();
-    };
-    match source.read_ruleset().await {
+    match project.port().read().await {
         Ok(_) => {}
         Err(error) if matches!(error.kind(), StorageErrorKind::WrongShape { .. }) => {}
         Err(error) => return Err(error.into()),

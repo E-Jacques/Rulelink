@@ -5,6 +5,7 @@ pub mod doctor;
 mod error;
 pub mod init;
 pub mod links;
+mod project;
 pub mod recipe;
 pub mod remote;
 pub mod rules;
