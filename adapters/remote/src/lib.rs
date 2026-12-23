@@ -272,17 +272,9 @@ async fn request(
     body: Option<&Value>,
     operation: Operation,
 ) -> Result<Value, RemoteError> {
-    let mut segments = vec![
-        "v1",
-        "tenants",
-        settings.tenant.as_str(),
-        "projects",
-        settings.project.as_str(),
-    ];
-    segments.extend_from_slice(route);
     http.json(
         method,
-        settings.url.join(&segments),
+        settings.project_url(route),
         Some(&credentials.token),
         body,
     )

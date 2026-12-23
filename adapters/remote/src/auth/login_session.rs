@@ -34,7 +34,7 @@ impl CredentialProvider for LoginSession<'_> {
                 let _ = store.save(&renewed);
                 found(renewed)
             }
-            Renewal::Refused(cause) => Outcome::Expired(format!(
+            Renewal::Refused(cause) => Outcome::Unusable(format!(
                 "the session of `rulelink login` has expired and cannot be renewed ({cause})"
             )),
             Renewal::Unreachable(cause) => Outcome::Unreachable(cause),
@@ -141,7 +141,7 @@ mod tests {
         )
         .await;
         let (found, _) = outcome(Some(&expired(&server.uri()))).await;
-        let Outcome::Expired(cause) = found else {
+        let Outcome::Unusable(cause) = found else {
             panic!("{found:?}");
         };
         assert_eq!(

@@ -2,6 +2,7 @@
 //! some. A provider is one way to authenticate; to add one, write its type and put it in
 //! that list.
 
+mod job_identity;
 mod login_session;
 mod ssh_key;
 mod token_variable;
@@ -13,6 +14,7 @@ use crate::environment::Environment;
 use crate::http::{Http, Token};
 use crate::{Fetch, RemoteError, RemoteSettings};
 
+use job_identity::JobIdentity;
 use login_session::LoginSession;
 use ssh_key::SshKey;
 use token_variable::TokenVariable;
@@ -48,9 +50,10 @@ pub(crate) enum Outcome {
     Found(Credentials),
     /// None: the next provider is asked.
     Absent,
-    /// Credentials that are over, and why: a clause that names them, for the error when no
-    /// other provider serves. The next provider is asked.
-    Expired(String),
+    /// Credentials that do not serve (expired, or refused by the service that
+    /// issues them), and why: a clause that names them,
+    /// for the error when no other provider serves. The next provider is asked.
+    Unusable(String),
     /// Credentials that need a service which gives no answer, and why. The next provider is
     /// asked; if none serves, the cache stands in, as when the Remote gives no answer.
     Unreachable(String),
@@ -66,6 +69,12 @@ pub(crate) fn providers<'a>(
 ) -> Vec<Box<dyn CredentialProvider + 'a>> {
     vec![
         Box::new(TokenVariable { environment }),
+        // After the token, which someone set on purpose: a CI may give an identity to every job.
+        Box::new(JobIdentity {
+            http,
+            environment,
+            endpoint: &discovery["oidc"]["token_exchange"],
+        }),
         Box::new(LoginSession { http, environment }),
         Box::new(SshKey {
             address: discovery["ssh"]["address"].as_str(),
@@ -82,23 +91,26 @@ pub(crate) async fn find(
     providers: &[Box<dyn CredentialProvider + '_>],
     settings: &RemoteSettings,
 ) -> Result<Credentials, Fetch> {
-    let (mut expired, mut unreachable) = (None, None);
+    let (mut unusable, mut unreachable) = (Vec::new(), None);
     for provider in providers {
         match provider.credentials(settings).await {
             Outcome::Found(credentials) => return Ok(credentials),
             Outcome::Refused(error) => return Err(Fetch::Failed(error)),
             Outcome::Absent => {}
-            Outcome::Expired(cause) => expired = expired.or(Some(cause)),
+            Outcome::Unusable(cause) => unusable.push(cause),
             Outcome::Unreachable(cause) => unreachable = unreachable.or(Some(cause)),
         }
     }
     if let Some(cause) = unreachable {
         return Err(Fetch::Unreachable(cause));
     }
-    let cause = expired.map_or_else(
-        || "needs credentials and none were found".to_owned(),
-        |cause| format!("needs credentials: {cause}, and no other credentials were found"),
-    );
+    let cause = if unusable.is_empty() {
+        "needs credentials and none were found".to_owned()
+    } else {
+        // All of them: a CI may give every job an identity, which says nothing of the session.
+        let causes = unusable.join("; ");
+        format!("needs credentials: {causes}, and no other credentials were found")
+    };
     Err(Fetch::Failed(RemoteError::Unauthenticated {
         url: settings.url.to_string(),
         cause,
@@ -176,7 +188,7 @@ mod tests {
     }
 
     fn expired() -> Outcome {
-        Outcome::Expired("the badge has expired".to_owned())
+        Outcome::Unusable("the badge has expired".to_owned())
     }
 
     fn unreachable() -> Outcome {
@@ -243,6 +255,19 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_error_names_every_credential_that_does_not_serve() {
+        let refused = Outcome::Unusable("the job is refused".to_owned());
+        let (found, _) = find_among(vec![refused, expired()]).await;
+        let Err(Fetch::Failed(RemoteError::Unauthenticated { cause, .. })) = found else {
+            panic!("{found:?}");
+        };
+        assert!(
+            cause.contains("the job is refused; the badge has expired"),
+            "{cause}"
+        );
+    }
+
     /// The token also wins over a session store that is wrong: it is not looked at.
     #[tokio::test]
     async fn the_token_variable_comes_before_the_session() {
@@ -281,5 +306,43 @@ mod tests {
             let found = find(&providers(&http, environment, &discovery), &settings).await;
             assert_eq!(found.expect("found").token, Token(expected.to_owned()));
         }
+    }
+
+    /// Its token is for another Remote, so it is refused: a session asked first would serve.
+    #[tokio::test]
+    async fn the_identity_of_the_job_comes_before_the_session_and_after_the_token() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let settings = settings("https://rules.acme.io");
+        let (http, discovery) = (Http::direct(), json!({"contract": 1}));
+        let identity = ("RULELINK_ID_TOKEN", "not-for-this-remote");
+        let job = home(folder.path(), &[identity]);
+        let session = Session {
+            access_token: "from-session".to_owned(),
+            refresh_token: None,
+            expires_at: None,
+            token_endpoint: "https://id.acme.io/token".to_owned(),
+            client_id: "rulelink".to_owned(),
+        };
+        let store = Store::of(&settings, &job).expect("store");
+        store.save(&session).expect("save");
+        let found = find(&providers(&http, &job, &discovery), &settings).await;
+        assert!(
+            matches!(found, Err(Fetch::Failed(RemoteError::IdentityScope { .. }))),
+            "{found:?}"
+        );
+
+        let with_token = home(
+            folder.path(),
+            &[
+                identity,
+                ("RULELINK_TOKEN", "from-variable"),
+                ("RULELINK_TOKEN_URL", "https://rules.acme.io"),
+            ],
+        );
+        let found = find(&providers(&http, &with_token, &discovery), &settings).await;
+        assert_eq!(
+            found.expect("found").token,
+            Token("from-variable".to_owned())
+        );
     }
 }

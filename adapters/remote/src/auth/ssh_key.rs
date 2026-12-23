@@ -76,8 +76,7 @@ async fn ssh(address: Option<&str>, settings: &RemoteSettings) -> Option<Token> 
 /// The token in the Remote's `answer`, if it holds one that is not blank.
 fn token_in(answer: &[u8]) -> Option<Token> {
     let answer: Value = serde_json::from_slice(answer).ok()?;
-    let token = answer["token"].as_str()?.trim();
-    (!token.is_empty()).then(|| Token(token.to_owned()))
+    Token::from_json(&answer["token"])
 }
 
 #[cfg(test)]

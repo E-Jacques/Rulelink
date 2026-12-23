@@ -48,6 +48,11 @@ impl RemoteUrl {
         self.0.as_str().trim_end_matches('/')
     }
 
+    /// Whether `url` has the scheme, host and port of the Remote.
+    pub(crate) fn has_origin_of(&self, url: &reqwest::Url) -> bool {
+        self.0.origin() == url.origin()
+    }
+
     /// The URL with `segments` added to its path, each escaped.
     pub(crate) fn join(&self, segments: &[&str]) -> reqwest::Url {
         let mut url = self.0.clone();
@@ -239,6 +244,18 @@ impl RemoteSettings {
             tenant: settings.get::<TenantSetting>()?.0.clone(),
             project: settings.get::<ProjectSetting>()?.0.clone(),
         })
+    }
+
+    /// The URL of the project in the contract, with `route` added to its path.
+    pub(crate) fn project_url(&self, route: &[&str]) -> reqwest::Url {
+        let project = [
+            "v1",
+            "tenants",
+            self.tenant.as_str(),
+            "projects",
+            self.project.as_str(),
+        ];
+        self.url.join(&[&project, route].concat())
     }
 
     /// `acme/payments`.

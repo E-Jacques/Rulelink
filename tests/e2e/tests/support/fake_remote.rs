@@ -7,6 +7,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rulelink_e2e::{Repo, Run};
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -79,6 +81,8 @@ pub struct Behaviour {
     pub forbid_replace: Option<String>,
     /// The bodies of the results received.
     pub results: Vec<Value>,
+    /// The repository whose CI jobs may exchange their identity token at `/oauth/token`.
+    pub trusted_repository: Option<String>,
     /// Replaces the whole state answer, to send something the contract does not allow.
     pub raw_state: Option<Value>,
 }
@@ -122,11 +126,13 @@ impl FakeRemote {
             not_implemented: BTreeSet::new(),
             forbid_replace: None,
             results: Vec::new(),
+            trusted_repository: None,
             raw_state: None,
         }));
         let shared = Arc::clone(&behaviour);
+        let url = server.uri();
         Mock::given(wiremock::matchers::any())
-            .respond_with(move |request: &Request| respond(&shared, request))
+            .respond_with(move |request: &Request| respond(&shared, &url, request))
             .mount(&server)
             .await;
         Self { server, behaviour }
@@ -188,11 +194,14 @@ impl FakeRemote {
     }
 }
 
-fn respond(behaviour: &Mutex<Behaviour>, request: &Request) -> ResponseTemplate {
+fn respond(behaviour: &Mutex<Behaviour>, url: &str, request: &Request) -> ResponseTemplate {
     let mut b = behaviour.lock().expect("lock");
     let path = request.url.path();
     if request.method.as_str() == "GET" && path == "/.well-known/rulelink" {
         return answer(200, "Discovery", b.discovery.clone());
+    }
+    if request.method.as_str() == "POST" && path == "/oauth/token" {
+        return exchange(&b, url, request);
     }
     let (operation, route) = match route(&b, request) {
         Ok(found) => found,
@@ -219,6 +228,52 @@ fn respond(behaviour: &Mutex<Behaviour>, request: &Request) -> ResponseTemplate 
         }
         _ => unreachable!(),
     }
+}
+
+/// An identity token as a CI issues it. The signature is not a real one: the fake Remote
+/// checks the claims only.
+pub fn identity_token(claims: &Value) -> String {
+    let part = |value: &Value| URL_SAFE_NO_PAD.encode(value.to_string());
+    let header = json!({"alg": "RS256", "typ": "JWT"});
+    format!("{}.{}.c2lnbmF0dXJl", part(&header), part(claims))
+}
+
+/// Exchanges an identity token whose audience is this Remote (`url`) and whose repository is
+/// trusted for [`TOKEN`].
+fn exchange(b: &Behaviour, url: &str, request: &Request) -> ResponseTemplate {
+    let mut form = request.url.clone();
+    form.set_query(Some(&String::from_utf8_lossy(&request.body)));
+    let sent: serde_json::Map<String, Value> = form
+        .query_pairs()
+        .map(|(key, value)| (key.into_owned(), json!(value)))
+        .collect();
+    let sent = Value::Object(sent);
+    conforms("TokenExchange", &sent);
+    assert_eq!(
+        sent["resource"],
+        json!(format!("{url}/v1/tenants/{TENANT}/projects/{PROJECT}"))
+    );
+    let claims = sent["subject_token"]
+        .as_str()
+        .and_then(|token| token.split('.').nth(1))
+        .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .expect("a JWT");
+    let trusted = b.trusted_repository.as_ref().map(|name| json!(name));
+    if claims["aud"] != json!(url) || Some(&claims["repository"]) != trusted.as_ref() {
+        let refusal = json!({
+            "error": "invalid_request",
+            "error_description": "This repository may not use payments.",
+        });
+        return answer(400, "OAuthError", refusal);
+    }
+    let granted = json!({
+        "access_token": TOKEN,
+        "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "token_type": "Bearer",
+        "expires_in": 300,
+    });
+    answer(200, "ExchangedToken", granted)
 }
 
 /// The operation `request` asks for and its path under the project, or the refusal of an

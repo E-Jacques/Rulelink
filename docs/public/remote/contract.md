@@ -12,7 +12,7 @@ All paths below start at the `url` of `[remote]`, such as `https://rules.acme.io
 ## General rules
 
 - Serve HTTPS. Rulelink accepts plain `http://` only for a Remote on the same machine (`localhost`, `127.0.0.1`, `[::1]`), for tests.
-- Every request but discovery carries `Authorization: Bearer <token>`. See [Authentication](authentication.md).
+- Every request but discovery and the token exchange carries `Authorization: Bearer <token>`. See [Authentication](authentication.md).
 - You may add keys to any answer: Rulelink ignores the keys it does not know. The Rules are the exception: they follow the [rules file format](../concepts/rule-format.md) exactly.
 - Rulelink waits up to 30 seconds for an answer.
 
@@ -24,7 +24,11 @@ All paths below start at the `url` of `[remote]`, such as `https://rules.acme.io
 {
   "contract": 1,
   "ssh": { "address": "git@rules.acme.io" },
-  "oidc": { "issuer": "https://id.acme.io", "client_id": "rulelink-cli" }
+  "oidc": {
+    "issuer": "https://id.acme.io",
+    "client_id": "rulelink-cli",
+    "token_exchange": "https://rules.acme.io/oauth/token"
+  }
 }
 ```
 
@@ -34,8 +38,39 @@ All paths below start at the `url` of `[remote]`, such as `https://rules.acme.io
 | `ssh.address`    | no       | Where `ssh` connects to ask for a token: `host` or `user@host`, where `host` is the host of `remote.url`, written with letters, digits, `.`, `-` and `_` only. Any other address is ignored. |
 | `oidc.issuer`    | no       | The OpenID Connect issuer people sign in with. Its configuration must name the same `issuer`, and every endpoint it lists must be `https://`. |
 | `oidc.client_id` | no       | The public client `rulelink login` uses. Required with `issuer`. |
+| `oidc.token_exchange` | no  | Where a CI job exchanges its identity token for a token of the Remote. It must have the scheme, host and port of `remote.url`; Rulelink sends nothing to any other address. It does not need `issuer`. |
 
 Rulelink reads it before it authenticates. A `contract` other than `1` stops every command with exit code `4`.
+
+## Exchange the identity of a CI job
+
+`POST` to the URL of `oidc.token_exchange`, without authentication: the identity token is in the body. It is an OAuth 2.0 Token Exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)), sent as `application/x-www-form-urlencoded`:
+
+| Parameter            | Value                                                          |
+| -------------------- | -------------------------------------------------------------- |
+| `grant_type`         | `urn:ietf:params:oauth:grant-type:token-exchange`              |
+| `subject_token`      | The identity token of the job, a signed JWT.                   |
+| `subject_token_type` | `urn:ietf:params:oauth:token-type:id_token`                    |
+| `resource`           | What the token is for: `<remote.url>/v1/tenants/{tenant}/projects/{project}`. |
+
+Before you answer, check the signature of the token against the keys of an issuer you trust, its expiry, that its `aud` is the URL of your Remote without a trailing `/`, and that its claims, such as the repository and the branch, may use this project. Which ones may is your policy: Rulelink does not know it, and checks neither the signature nor the claims but `aud`.
+
+Answer `200` with a token valid for a few minutes:
+
+```json
+{
+  "access_token": "eyJhbGciOi...",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "token_type": "Bearer",
+  "expires_in": 300
+}
+```
+
+Refuse with `400` and an OAuth error, not the [error format](#errors) of the other endpoints. Rulelink shows both keys to the person:
+
+```json
+{ "error": "invalid_request", "error_description": "The branch feature/x of acme/shop may not use payments." }
+```
 
 ## Read the state
 

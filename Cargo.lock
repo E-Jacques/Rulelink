@@ -1685,6 +1685,7 @@ dependencies = [
 name = "rulelink-e2e"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "jsonschema",
  "serde_json",
  "tempfile",
