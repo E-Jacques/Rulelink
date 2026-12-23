@@ -6,7 +6,7 @@ since: 0.3.0
 
 # rulelink login
 
-Signs you in to the Remote that `rulelink.toml` names, with the identity provider the Remote uses, and keeps the session on your machine for that Remote and Tenant. Run it once from the project root before the first command that reads the Remote. By default it opens your browser; on a machine without one, such as an SSH session or a container, use `--device`. You do not need it in CI, where `RULELINK_TOKEN` is used, nor if the Remote accepts your SSH key. See [Authentication](../remote/authentication.md).
+Signs you in to the Remote that `rulelink.toml` names, with the identity provider the Remote uses, and keeps the session on your machine for that Remote and Tenant. Run it once from the project root before the first command that reads the Remote. By default it opens your browser; on a machine without one, such as an SSH session or a container, use `--device`. You do not need it in CI, where the identity of the job or `RULELINK_TOKEN` is used, nor if the Remote accepts your SSH key. See [Authentication](../remote/authentication.md).
 
 ## Example
 

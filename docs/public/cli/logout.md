@@ -6,7 +6,7 @@ since: 0.3.0
 
 # rulelink logout
 
-Forgets the session that [`rulelink login`](login.md) kept for the Remote and Tenant that `rulelink.toml` names, in the keychain and in the session file. Run it from the project root to sign out, for example on a shared machine. It contacts nothing, and it succeeds when there was no session. `RULELINK_TOKEN` and your SSH key are not affected.
+Forgets the session that [`rulelink login`](login.md) kept for the Remote and Tenant that `rulelink.toml` names, in the keychain and in the session file. Run it from the project root to sign out, for example on a shared machine. It contacts nothing, and it succeeds when there was no session. `RULELINK_TOKEN`, the identity of a CI job and your SSH key are not affected.
 
 ## Example
 

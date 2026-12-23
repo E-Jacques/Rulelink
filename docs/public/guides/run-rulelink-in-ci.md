@@ -67,7 +67,48 @@ jobs:
 
 ## Use a Remote
 
-If `rulelink.toml` names a [Remote](../remote/README.md), give the job a technical token in `RULELINK_TOKEN`, and the URL of the Remote it is for in `RULELINK_TOKEN_URL`. Keep the token in the secret store of your CI:
+If `rulelink.toml` names a [Remote](../remote/README.md), the job must authenticate to it. Ask the administrator of your Remote whether it accepts the identity of your CI jobs. If it does, you store no secret.
+
+### With the identity of the job
+
+On GitHub Actions, give the job the permission `id-token: write`. Rulelink does the rest:
+
+```yaml
+name: rules
+on: [pull_request]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Install the rulelink command here.
+      - name: Check the Rules and the code
+        run: rulelink check
+```
+
+GitHub does not give this permission to a pull request from a fork, so the job of a fork cannot use the Remote.
+
+On GitLab CI/CD, ask for the token in `RULELINK_ID_TOKEN`, with the `url` of `[remote]` as its audience:
+
+```yaml
+rules:
+  id_tokens:
+    RULELINK_ID_TOKEN:
+      aud: https://rules.acme.io
+  script:
+    - rulelink check
+```
+
+Another CI works the same way if it can put an OpenID Connect token with that audience in `RULELINK_ID_TOKEN`. See [Authentication](../remote/authentication.md#identity-of-a-ci-job).
+
+### With a technical token
+
+Give the job a technical token in `RULELINK_TOKEN`, and the URL of the Remote it is for in `RULELINK_TOKEN_URL`. Keep the token in the secret store of your CI:
 
 ```yaml
       - run: rulelink check
@@ -76,9 +117,11 @@ If `rulelink.toml` names a [Remote](../remote/README.md), give the job a technic
           RULELINK_TOKEN_URL: https://rules.acme.io
 ```
 
-Rulelink sends the token only to the Remote `RULELINK_TOKEN_URL` names.
+Rulelink sends the token only to the Remote `RULELINK_TOKEN_URL` names. The token wins over the identity of the job.
 
-`check` then sends its report to the Remote. If the send fails, `check` warns and keeps its exit code. Exit code `4` means the Remote could not be used: the message on the error output says why.
+### What the job sends
+
+`check` sends its report to the Remote. If the send fails, `check` warns and keeps its exit code. Exit code `4` means the Remote could not be used: the message on the error output says why.
 
 ## Next steps
 

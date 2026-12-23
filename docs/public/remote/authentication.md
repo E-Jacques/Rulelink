@@ -5,13 +5,14 @@ description: Learn how Rulelink authenticates to a Remote, and how to build a Re
 
 # Authentication
 
-Every request to a Remote, except discovery, carries a token in an `Authorization: Bearer <token>` header. Rulelink finds that token in three places, in this order. The first one found is used.
+Every request to a Remote, except discovery, carries a token in an `Authorization: Bearer <token>` header. Rulelink finds that token in four places, in this order. The first one found is used.
 
 | Order | Credentials                    | For                         |
 | ----- | ------------------------------ | --------------------------- |
 | 1     | `RULELINK_TOKEN` with `RULELINK_TOKEN_URL` | CI and other programs |
-| 2     | the session of `rulelink login` | people, through OpenID Connect |
-| 3     | an SSH key                     | people who use SSH for Git  |
+| 2     | the identity of a CI job       | CI, with no stored secret   |
+| 3     | the session of `rulelink login` | people, through OpenID Connect |
+| 4     | an SSH key                     | people who use SSH for Git  |
 
 Add `--verbose` to any command to see which credentials it used. When none is found, or the Remote refuses the token, the command stops with exit code `4` and says how to authenticate.
 
@@ -26,6 +27,21 @@ RULELINK_TOKEN_URL=https://rules.acme.io RULELINK_TOKEN="$REMOTE_TOKEN" rulelink
 Rulelink sends the token only when `RULELINK_TOKEN_URL` names the `url` of `[remote]` in `rulelink.toml`. A repository, or a pull request, that points `[remote]` at another host therefore never receives it. When `RULELINK_TOKEN` is set and `RULELINK_TOKEN_URL` is missing or names another Remote, the command stops with exit code `2` and sends nothing; no other credentials are tried. Keep the token in the secret store of your CI.
 
 For a server author: a technical token is any opaque string your Remote accepts. Rulelink never reads it.
+
+## Identity of a CI job
+
+Many CI systems give each job an identity token: a short-lived OpenID Connect token, signed by the CI, that says which repository and branch the job runs for. When the [discovery document](contract.md#discovery) gives an `oidc.token_exchange`, Rulelink exchanges that token for a short-lived token of the Remote, used for this command only. The CI then stores no secret.
+
+Rulelink takes the identity token from the first of these:
+
+- `RULELINK_ID_TOKEN`, a variable you fill with the token your CI issues, such as `id_tokens` in GitLab CI/CD. Its only audience must be the `url` of `[remote]`, without a trailing `/`. Rulelink reads the audience before it sends anything: when it is missing, names another Remote or comes with a second one, the command stops with exit code `2` and sends nothing. A branch that points `[remote]` at another host therefore never draws the token there.
+- GitHub Actions, in a job with the permission `id-token: write`. Rulelink asks GitHub for a token whose audience is the `url` of `[remote]`. You set no variable.
+
+[Run Rulelink in CI](../guides/run-rulelink-in-ci.md#use-a-remote) shows both.
+
+`RULELINK_TOKEN` wins over the identity of the job: remove it from the job to use the identity. When the Remote refuses the identity, Rulelink tries the next credentials, and the error gives the reason of the Remote if none is found. When the CI or the Remote cannot be reached for the exchange, commands that read use the [last state read](README.md), as when the Remote itself cannot be reached.
+
+For a server author: see [Exchange the identity of a CI job](contract.md#exchange-the-identity-of-a-ci-job).
 
 ## Session of `rulelink login`
 

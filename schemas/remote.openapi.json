@@ -4,7 +4,7 @@
     "title": "Rulelink Remote contract",
     "version": "1",
     "summary": "What a Remote serves so that the rulelink command line can delegate the Source, the levels of the Findings and the results of a project to it.",
-    "description": "A Remote holds, for each project of a Tenant, its Rules, the record that numbers them, the levels of its Findings, and the results that `rulelink check` sends. Rulelink does not build a Remote: it publishes this contract. The public documentation explains each endpoint, the authentication and the errors (Remote section).\n\nEvery request but discovery carries `Authorization: Bearer <token>`. Every answer may hold keys this version does not describe: the command line ignores them. The Rules themselves follow `rules.schema.json` exactly.",
+    "description": "A Remote holds, for each project of a Tenant, its Rules, the record that numbers them, the levels of its Findings, and the results that `rulelink check` sends. Rulelink does not build a Remote: it publishes this contract. The public documentation explains each endpoint, the authentication and the errors (Remote section).\n\nEvery request but discovery and the token exchange carries `Authorization: Bearer <token>`. Every answer may hold keys this version does not describe: the command line ignores them. The Rules themselves follow `rules.schema.json` exactly.",
     "license": { "name": "MIT", "identifier": "MIT" }
   },
   "servers": [{ "url": "https://rules.acme.io", "description": "The `url` of `[remote]` in rulelink.toml." }],
@@ -19,6 +19,28 @@
           "200": {
             "description": "The discovery document.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Discovery" } } }
+          }
+        }
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "operationId": "exchangeToken",
+        "summary": "Exchange the identity token of a CI job for a short-lived token of the Remote (RFC 8693). The path is an example: `oidc.token_exchange` of the discovery document gives the URL.",
+        "description": "Check the signature, the issuer, the expiry and the audience of `subject_token`, and that its claims (the repository, the branch) may use `resource`. That policy belongs to the Remote.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/x-www-form-urlencoded": { "schema": { "$ref": "#/components/schemas/TokenExchange" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "A token for this command, valid for a few minutes.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExchangedToken" } } }
+          },
+          "400": {
+            "description": "The identity is refused.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OAuthError" } } }
           }
         }
       }
@@ -116,7 +138,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A technical token (`RULELINK_TOKEN`), the access token of an OpenID Connect session (`rulelink login`), or a token returned by `ssh <address> rulelink-authenticate <tenant>/<project>`."
+        "description": "A technical token (`RULELINK_TOKEN`), a token from `oidc.token_exchange`, the access token of an OpenID Connect session (`rulelink login`), or a token returned by `ssh <address> rulelink-authenticate <tenant>/<project>`."
       }
     },
     "parameters": {
@@ -136,7 +158,7 @@
         "pattern": "^[A-Za-z0-9._-]{1,64}$"
       },
       "Discovery": {
-        "description": "Unauthenticated. `ssh` and `oidc` say which sign-in methods the Remote offers; either may be left out.",
+        "description": "Unauthenticated. `ssh` and `oidc` say which ways to authenticate the Remote offers; either may be left out.",
         "type": "object",
         "required": ["contract"],
         "properties": {
@@ -148,12 +170,42 @@
           },
           "oidc": {
             "type": "object",
-            "required": ["issuer", "client_id"],
+            "dependentRequired": { "issuer": ["client_id"], "client_id": ["issuer"] },
             "properties": {
               "issuer": { "description": "The OpenID Connect issuer. Its `/.well-known/openid-configuration` is read.", "type": "string", "format": "uri" },
-              "client_id": { "description": "The public client the command line signs in as.", "type": "string", "minLength": 1 }
+              "client_id": { "description": "The public client the command line signs in as.", "type": "string", "minLength": 1 },
+              "token_exchange": { "description": "Where a CI job exchanges its identity token (`exchangeToken`). It has the scheme, host and port of the Remote URL; nothing is sent to any other address.", "type": "string", "format": "uri" }
             }
           }
+        }
+      },
+      "TokenExchange": {
+        "description": "An OAuth 2.0 Token Exchange request.",
+        "type": "object",
+        "required": ["grant_type", "subject_token", "subject_token_type", "resource"],
+        "properties": {
+          "grant_type": { "const": "urn:ietf:params:oauth:grant-type:token-exchange" },
+          "subject_token": { "description": "The identity token the CI issued to the job: a signed JWT whose only audience is the Remote URL, without a trailing `/`.", "type": "string", "minLength": 1 },
+          "subject_token_type": { "const": "urn:ietf:params:oauth:token-type:id_token" },
+          "resource": { "description": "What the token is for: `<remote.url>/v1/tenants/{tenant}/projects/{project}`.", "type": "string", "format": "uri" }
+        }
+      },
+      "ExchangedToken": {
+        "type": "object",
+        "required": ["access_token", "issued_token_type", "token_type"],
+        "properties": {
+          "access_token": { "description": "Sent as `Authorization: Bearer` by this command, and never kept.", "type": "string", "minLength": 1 },
+          "issued_token_type": { "const": "urn:ietf:params:oauth:token-type:access_token" },
+          "token_type": { "description": "`Bearer`, in any case.", "type": "string", "pattern": "^[Bb][Ee][Aa][Rr][Ee][Rr]$" },
+          "expires_in": { "description": "In seconds.", "type": "integer", "minimum": 1 }
+        }
+      },
+      "OAuthError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "description": "An OAuth 2.0 error code, such as `invalid_request`.", "type": "string", "minLength": 1 },
+          "error_description": { "description": "One sentence that says what is refused and why. Shown to the person.", "type": "string" }
         }
       },
       "State": {
