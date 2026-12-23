@@ -91,23 +91,26 @@ pub(crate) async fn find(
     providers: &[Box<dyn CredentialProvider + '_>],
     settings: &RemoteSettings,
 ) -> Result<Credentials, Fetch> {
-    let (mut unusable, mut unreachable) = (None, None);
+    let (mut unusable, mut unreachable) = (Vec::new(), None);
     for provider in providers {
         match provider.credentials(settings).await {
             Outcome::Found(credentials) => return Ok(credentials),
             Outcome::Refused(error) => return Err(Fetch::Failed(error)),
             Outcome::Absent => {}
-            Outcome::Unusable(cause) => unusable = unusable.or(Some(cause)),
+            Outcome::Unusable(cause) => unusable.push(cause),
             Outcome::Unreachable(cause) => unreachable = unreachable.or(Some(cause)),
         }
     }
     if let Some(cause) = unreachable {
         return Err(Fetch::Unreachable(cause));
     }
-    let cause = unusable.map_or_else(
-        || "needs credentials and none were found".to_owned(),
-        |cause| format!("needs credentials: {cause}, and no other credentials were found"),
-    );
+    let cause = if unusable.is_empty() {
+        "needs credentials and none were found".to_owned()
+    } else {
+        // All of them: a CI may give every job an identity, which says nothing of the session.
+        let causes = unusable.join("; ");
+        format!("needs credentials: {causes}, and no other credentials were found")
+    };
     Err(Fetch::Failed(RemoteError::Unauthenticated {
         url: settings.url.to_string(),
         cause,
@@ -250,6 +253,19 @@ mod tests {
             };
             assert!(cause.contains(expected), "{cause}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_error_names_every_credential_that_does_not_serve() {
+        let refused = Outcome::Unusable("the job is refused".to_owned());
+        let (found, _) = find_among(vec![refused, expired()]).await;
+        let Err(Fetch::Failed(RemoteError::Unauthenticated { cause, .. })) = found else {
+            panic!("{found:?}");
+        };
+        assert!(
+            cause.contains("the job is refused; the badge has expired"),
+            "{cause}"
+        );
     }
 
     /// The token also wins over a session store that is wrong: it is not looked at.

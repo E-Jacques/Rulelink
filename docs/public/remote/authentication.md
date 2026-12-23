@@ -34,7 +34,7 @@ Many CI systems give each job an identity token: a short-lived OpenID Connect to
 
 Rulelink takes the identity token from the first of these:
 
-- `RULELINK_ID_TOKEN`, a variable you fill with the token your CI issues, such as `id_tokens` in GitLab CI/CD. Its only audience must be the `url` of `[remote]`, without a trailing `/`. Rulelink reads the audience before it sends anything: when it is missing, names another Remote or comes with a second one, the command stops with exit code `2` and sends nothing. A branch that points `[remote]` at another host therefore never draws the token there.
+- `RULELINK_ID_TOKEN`, a variable you fill with the token your CI issues, such as `id_tokens` in GitLab CI/CD. Its only audience must be the `url` of `[remote]`, with the host in lower case, and without a default port (`:443`) or a trailing `/`. Rulelink reads the audience before it sends anything: when it is missing, names another Remote or comes with a second one, the command stops with exit code `2` and sends nothing. A branch that points `[remote]` at another host therefore never draws the token there.
 - GitHub Actions, in a job with the permission `id-token: write`. Rulelink asks GitHub for a token whose audience is the `url` of `[remote]`. You set no variable.
 
 [Run Rulelink in CI](../guides/run-rulelink-in-ci.md#use-a-remote) shows both.
