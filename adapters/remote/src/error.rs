@@ -32,7 +32,8 @@ impl std::fmt::Display for Operation {
 
 /// A failure of the Remote, or of signing in to it. Every variant is a Remote error for the
 /// application (exit code 4), but [`Session`](Self::Session),
-/// [`SessionStore`](Self::SessionStore) and [`TokenScope`](Self::TokenScope).
+/// [`SessionStore`](Self::SessionStore), [`TokenScope`](Self::TokenScope) and
+/// [`IdentityScope`](Self::IdentityScope).
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteError {
     /// The Remote cannot be reached, for an operation the cache cannot stand in for.
@@ -61,7 +62,7 @@ pub enum RemoteError {
     },
     /// No credentials, or the Remote refused them.
     #[error(
-        "the Remote {url} {cause}: authenticate with `rulelink login`, with an SSH key the Remote knows, or with a token in RULELINK_TOKEN"
+        "the Remote {url} {cause}: authenticate with `rulelink login`, with an SSH key the Remote knows, or in CI with the identity of the job or a token in RULELINK_TOKEN"
     )]
     Unauthenticated {
         /// The Remote.
@@ -128,6 +129,16 @@ pub enum RemoteError {
         /// The Remote `rulelink.toml` names.
         url: String,
         /// What `RULELINK_TOKEN_URL` says: `is not set`, `is not a valid URL` or `names …`.
+        scope: String,
+    },
+    /// `RULELINK_ID_TOKEN` is set, but was not issued for this Remote alone: it is not sent.
+    #[error(
+        "RULELINK_ID_TOKEN {scope}, and it is sent only to the Remote that is its one audience: make your CI issue it for the audience {url} if rulelink.toml names the right Remote, or unset RULELINK_ID_TOKEN"
+    )]
+    IdentityScope {
+        /// The Remote `rulelink.toml` names.
+        url: String,
+        /// What is wrong with the token: `is for the audience …`, `is not a JSON Web Token`…
         scope: String,
     },
     /// `RULELINK_SESSION_STORE` holds an unknown value.

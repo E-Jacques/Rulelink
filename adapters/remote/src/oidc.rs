@@ -9,7 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use crate::http::{Failure, Http};
+use crate::http::{Http, oauth_error};
 use crate::session::{Session, now};
 use crate::settings::secure_url;
 use crate::{RemoteError, RemoteUrl};
@@ -156,24 +156,16 @@ async fn ask_renewal(http: &Http, session: &Session) -> Result<Value, Renewal> {
     ];
     http.form(&session.token_endpoint, &form)
         .await
-        .map_err(|failure| match failure {
-            Failure::Unreachable(cause) => Renewal::Unreachable(format!(
-                "the identity provider at {} gives no answer: {cause}",
-                session.token_endpoint
-            )),
-            // An identity provider that fails, is throttled, or answers with a page that is
-            // not OAuth (a proxy's) is down, not refusing: the session may renew later.
-            Failure::Refused { status, message } if status >= 500 || status == 429 => {
+        .map_err(|failure| {
+            // An identity provider that is down does not refuse: the session may renew later.
+            if failure.is_down() {
                 Renewal::Unreachable(format!(
-                    "the identity provider at {} fails (HTTP {status}: {message})",
+                    "the identity provider at {} cannot renew the session: {failure}",
                     session.token_endpoint
                 ))
+            } else {
+                Renewal::Refused(failure.to_string())
             }
-            Failure::NotJson(cause) => Renewal::Unreachable(format!(
-                "the identity provider at {} gives an answer that is not JSON ({cause})",
-                session.token_endpoint
-            )),
-            other => Renewal::Refused(other.to_string()),
         })
 }
 
@@ -220,14 +212,10 @@ fn session_from(
 
 /// The OAuth error of `answer`, or `otherwise`.
 fn refusal(answer: &Value, otherwise: &str) -> String {
-    match (
-        answer["error"].as_str(),
-        answer["error_description"].as_str(),
-    ) {
-        (Some(code), Some(text)) => format!("the identity provider refused: {code} ({text})"),
-        (Some(code), None) => format!("the identity provider refused: {code}"),
-        _ => otherwise.to_owned(),
-    }
+    oauth_error(answer).map_or_else(
+        || otherwise.to_owned(),
+        |error| format!("the identity provider refused: {error}"),
+    )
 }
 
 async fn device(

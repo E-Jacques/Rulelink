@@ -51,6 +51,16 @@ impl std::fmt::Display for Failure {
 }
 
 impl Failure {
+    /// Whether the server is down rather than refusing: it gives no answer, fails, is
+    /// throttled, or answers with a page that is not JSON (a proxy's). Asking later may work.
+    pub(crate) fn is_down(&self) -> bool {
+        match self {
+            Self::Unreachable(_) | Self::NotJson(_) => true,
+            Self::Refused { status, .. } => *status >= 500 || *status == 429,
+            Self::Unauthenticated(_) | Self::NotImplemented => false,
+        }
+    }
+
     /// The error for the user, about `operation` on the Remote `url`.
     pub(crate) fn named(self, url: &str, operation: Operation) -> RemoteError {
         let url = url.to_owned();
@@ -164,6 +174,15 @@ fn bounded(message: &str) -> String {
     } else {
         line
     }
+}
+
+/// The OAuth error `answer` holds, if it is one: its code, and its description if it has one.
+pub(crate) fn oauth_error(answer: &Value) -> Option<String> {
+    let code = bounded(answer["error"].as_str()?);
+    Some(match answer["error_description"].as_str() {
+        Some(text) => format!("{code} ({})", bounded(text)),
+        None => code,
+    })
 }
 
 async fn read(sent: Result<reqwest::Response, reqwest::Error>) -> Result<Value, Failure> {

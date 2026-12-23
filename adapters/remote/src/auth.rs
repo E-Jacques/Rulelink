@@ -2,6 +2,7 @@
 //! some. A provider is one way to authenticate; to add one, write its type and put it in
 //! that list.
 
+mod job_identity;
 mod login_session;
 mod ssh_key;
 mod token_variable;
@@ -13,6 +14,7 @@ use crate::environment::Environment;
 use crate::http::{Http, Token};
 use crate::{Fetch, RemoteError, RemoteSettings};
 
+use job_identity::JobIdentity;
 use login_session::LoginSession;
 use ssh_key::SshKey;
 use token_variable::TokenVariable;
@@ -48,9 +50,9 @@ pub(crate) enum Outcome {
     Found(Credentials),
     /// None: the next provider is asked.
     Absent,
-    /// Credentials that are over, and why: a clause that names them, for the error when no
-    /// other provider serves. The next provider is asked.
-    Expired(String),
+    /// Credentials that do not serve (expired, refused), and why: a clause that names them,
+    /// for the error when no other provider serves. The next provider is asked.
+    Unusable(String),
     /// Credentials that need a service which gives no answer, and why. The next provider is
     /// asked; if none serves, the cache stands in, as when the Remote gives no answer.
     Unreachable(String),
@@ -66,6 +68,12 @@ pub(crate) fn providers<'a>(
 ) -> Vec<Box<dyn CredentialProvider + 'a>> {
     vec![
         Box::new(TokenVariable { environment }),
+        // After the token, which someone set on purpose: a CI may give an identity to every job.
+        Box::new(JobIdentity {
+            http,
+            environment,
+            exchange: discovery["oidc"]["token_exchange"].as_str(),
+        }),
         Box::new(LoginSession { http, environment }),
         Box::new(SshKey {
             address: discovery["ssh"]["address"].as_str(),
@@ -82,20 +90,20 @@ pub(crate) async fn find(
     providers: &[Box<dyn CredentialProvider + '_>],
     settings: &RemoteSettings,
 ) -> Result<Credentials, Fetch> {
-    let (mut expired, mut unreachable) = (None, None);
+    let (mut unusable, mut unreachable) = (None, None);
     for provider in providers {
         match provider.credentials(settings).await {
             Outcome::Found(credentials) => return Ok(credentials),
             Outcome::Refused(error) => return Err(Fetch::Failed(error)),
             Outcome::Absent => {}
-            Outcome::Expired(cause) => expired = expired.or(Some(cause)),
+            Outcome::Unusable(cause) => unusable = unusable.or(Some(cause)),
             Outcome::Unreachable(cause) => unreachable = unreachable.or(Some(cause)),
         }
     }
     if let Some(cause) = unreachable {
         return Err(Fetch::Unreachable(cause));
     }
-    let cause = expired.map_or_else(
+    let cause = unusable.map_or_else(
         || "needs credentials and none were found".to_owned(),
         |cause| format!("needs credentials: {cause}, and no other credentials were found"),
     );
@@ -176,7 +184,7 @@ mod tests {
     }
 
     fn expired() -> Outcome {
-        Outcome::Expired("the badge has expired".to_owned())
+        Outcome::Unusable("the badge has expired".to_owned())
     }
 
     fn unreachable() -> Outcome {

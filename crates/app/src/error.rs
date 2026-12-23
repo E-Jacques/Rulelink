@@ -334,9 +334,9 @@ impl From<StorageError> for Error {
 impl From<RemoteError> for Error {
     fn from(err: RemoteError) -> Self {
         match err {
-            RemoteError::SessionStore { .. } | RemoteError::TokenScope { .. } => {
-                ConfigError::Environment(err).into()
-            }
+            RemoteError::SessionStore { .. }
+            | RemoteError::TokenScope { .. }
+            | RemoteError::IdentityScope { .. } => ConfigError::Environment(err).into(),
             RemoteError::Session { .. } => Self::Internal(err.to_string()),
             RemoteError::Unreachable { .. }
             | RemoteError::NoState { .. }
