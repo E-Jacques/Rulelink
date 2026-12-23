@@ -62,7 +62,7 @@ pub enum RemoteError {
     },
     /// No credentials, or the Remote refused them.
     #[error(
-        "the Remote {url} {cause}: authenticate with `rulelink login`, with an SSH key the Remote knows, or in CI with the identity of the job or a token in RULELINK_TOKEN"
+        "the Remote {url} {cause}: authenticate with `rulelink login`, with an SSH key the Remote knows, with a token in RULELINK_TOKEN, or in CI with the identity of the job (the permission `id-token: write` on GitHub Actions, RULELINK_ID_TOKEN elsewhere)"
     )]
     Unauthenticated {
         /// The Remote.

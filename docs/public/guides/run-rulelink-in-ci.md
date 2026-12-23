@@ -91,9 +91,9 @@ jobs:
         run: rulelink check
 ```
 
-GitHub does not give this permission to a pull request from a fork, so the job of a fork cannot use the Remote.
+By default, GitHub does not give this permission to a pull request from a fork, so the job of a fork cannot use the Remote.
 
-On GitLab CI/CD, ask for the token in `RULELINK_ID_TOKEN`, with the `url` of `[remote]` as its audience:
+On GitLab CI/CD, ask for the token in `RULELINK_ID_TOKEN`, with the `url` of `[remote]`, without a trailing `/`, as its audience:
 
 ```yaml
 rules:

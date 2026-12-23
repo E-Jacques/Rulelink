@@ -9,13 +9,12 @@ Stacked on #125 (PR #130). Surfaces: the Remote contract and `adapters/remote`. 
 
 ## Interface
 
-`JobIdentity { http, environment, exchange: Option<&str> }`, one more `CredentialProvider` in `auth::providers`. One sentence: it exchanges the identity token of the CI job for a token of the Remote.
+`JobIdentity { http, environment, endpoint: &Value }`, one more `CredentialProvider` in `auth::providers`. One sentence: it exchanges the identity token of the CI job for a token of the Remote.
 
 | situation                                                      | outcome       |
 | -------------------------------------------------------------- | ------------- |
 | no identity in the environment                                 | `Absent`      |
-| GitHub, and the Remote offers no exchange                      | `Absent`      |
-| `RULELINK_ID_TOKEN`, and the Remote offers no exchange         | `Unusable`    |
+| the Remote offers no exchange                                  | `Unusable`    |
 | exchange endpoint of another origin                            | `Unusable`    |
 | `RULELINK_ID_TOKEN` not a JWT, or its audience is not only this Remote | `Refused` (exit 2) |
 | GitHub or the Remote refuses                                   | `Unusable`    |
@@ -30,7 +29,7 @@ Stacked on #125 (PR #130). Surfaces: the Remote contract and `adapters/remote`. 
 - GitHub is asked for the audience `remote.url`: a hostile Remote gets a token only for itself.
 - `RULELINK_ID_TOKEN` gets its audience in the CI file. A branch that only changes `rulelink.toml` would send a token for the real Remote to a hostile one, which could replay it. So the `aud` claim is read and compared before sending. A token with several audiences is refused: any of them could replay it.
 - The discovery document cannot name an exchange on another origin.
-- `ACTIONS_ID_TOKEN_REQUEST_TOKEN` goes only to `ACTIONS_ID_TOKEN_REQUEST_URL`, both set by the runner; that URL must be `https`.
+- `ACTIONS_ID_TOKEN_REQUEST_TOKEN` goes only to `ACTIONS_ID_TOKEN_REQUEST_URL`, both set by the runner; that URL must be `https` (`http` only on the machine itself).
 
 The signature is not checked: the Remote does it, and the check on `aud` only protects the holder of the token.
 
@@ -38,10 +37,10 @@ The signature is not checked: the Remote does it, and the check on `aud` only pr
 
 | input | checks |
 | ----- | ------ |
-| `RULELINK_ID_TOKEN` | trimmed, not blank, three-part JWT, `aud` a URL or a list of exactly one; never echoed |
+| `RULELINK_ID_TOKEN` | trimmed, not blank, three-part JWT, `aud` the URL as written, or a list of exactly it; the token is never echoed, `aud` as one bounded line |
 | `ACTIONS_ID_TOKEN_REQUEST_URL` / `_TOKEN` | both filled, `secure_url` |
 | `oidc.token_exchange` | `secure_url`, origin of `remote.url` |
-| the answers | a non-blank string token; the OAuth error is shown as one bounded line |
+| the answers | a non-blank string token without control characters, of type `Bearer`; the OAuth error is shown as one bounded line |
 
 Paths, files, arithmetic: not applicable.
 

@@ -5,7 +5,7 @@ description: Learn how Rulelink authenticates to a Remote, and how to build a Re
 
 # Authentication
 
-Every request to a Remote, except discovery, carries a token in an `Authorization: Bearer <token>` header. Rulelink finds that token in four places, in this order. The first one found is used.
+Every request to a Remote, except discovery and the token exchange, carries a token in an `Authorization: Bearer <token>` header. Rulelink finds that token in four places, in this order. The first one found is used.
 
 | Order | Credentials                    | For                         |
 | ----- | ------------------------------ | --------------------------- |
@@ -39,7 +39,7 @@ Rulelink takes the identity token from the first of these:
 
 [Run Rulelink in CI](../guides/run-rulelink-in-ci.md#use-a-remote) shows both.
 
-`RULELINK_TOKEN` wins over the identity of the job: remove it from the job to use the identity. When the Remote refuses the identity, Rulelink tries the next credentials, and the error gives the reason of the Remote if none is found. When the CI or the Remote cannot be reached for the exchange, commands that read use the [last state read](README.md), as when the Remote itself cannot be reached.
+`RULELINK_TOKEN` wins over the identity of the job: remove it from the job to use the identity. When the Remote refuses the identity, Rulelink tries the next credentials, and the error gives the reason of the Remote if none is found. When GitHub or the Remote cannot be reached for the exchange, or fails, Rulelink also tries the next credentials. If none is found, commands that read use the [last state read](README.md), as when the Remote itself cannot be reached.
 
 For a server author: see [Exchange the identity of a CI job](contract.md#exchange-the-identity-of-a-ci-job).
 

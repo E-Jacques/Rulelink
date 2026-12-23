@@ -12,9 +12,9 @@ use serde_json::Value;
 
 use super::{CredentialProvider, CredentialSource, Credentials, Outcome};
 use crate::environment::Environment;
-use crate::http::{Failure, Http, Token, oauth_error};
+use crate::http::{Failure, Http, Token, bounded, oauth_error};
 use crate::settings::secure_url;
-use crate::{RemoteError, RemoteSettings, RemoteUrl};
+use crate::{RemoteError, RemoteSettings};
 
 /// The variable where a CI puts the identity token of the job.
 const ID_TOKEN_VARIABLE: &str = "RULELINK_ID_TOKEN";
@@ -30,12 +30,12 @@ const ID_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:id_token";
 pub(super) struct JobIdentity<'a> {
     pub(super) http: &'a Http,
     pub(super) environment: &'a Environment,
-    /// The exchange the discovery document gives, if it gives one.
-    pub(super) exchange: Option<&'a str>,
+    /// `oidc.token_exchange` of the discovery document; null if it has none.
+    pub(super) endpoint: &'a Value,
 }
 
 /// Where the identity token of the job comes from.
-enum Issuer<'a> {
+enum IdentityOrigin<'a> {
     /// The CI put it in [`ID_TOKEN_VARIABLE`], for an audience its configuration names.
     Variable(&'a str),
     /// GitHub Actions gives it at `url`, for the audience asked for.
@@ -60,32 +60,24 @@ impl CredentialProvider for JobIdentity<'_> {
 impl JobIdentity<'_> {
     /// The token of the Remote for this job, or the outcome that says why there is none.
     async fn exchanged(&self, settings: &RemoteSettings) -> Result<Token, Outcome> {
-        let issuer = self.issuer().ok_or(Outcome::Absent)?;
-        let Some(exchange) = self.exchange else {
-            return Err(match issuer {
-                Issuer::Variable(_) => Outcome::Unusable(format!(
-                    "{ID_TOKEN_VARIABLE} is set, but the Remote does not accept the identity of a CI job"
-                )),
-                // The job may have this permission for another tool.
-                Issuer::GitHub { .. } => Outcome::Absent,
-            });
+        let origin = self.origin().ok_or(Outcome::Absent)?;
+        // First: a token for another Remote is a mistake whatever this one offers.
+        if let IdentityOrigin::Variable(token) = origin {
+            check_audience(token, settings).map_err(Outcome::Refused)?;
+        }
+        let endpoint = own_endpoint(self.endpoint, settings).map_err(Outcome::Unusable)?;
+        let identity = match origin {
+            IdentityOrigin::Variable(token) => Token(token.to_owned()),
+            IdentityOrigin::GitHub { url, token } => self.ask_github(url, token, settings).await?,
         };
-        let exchange = own_exchange(exchange, settings).map_err(Outcome::Unusable)?;
-        let identity = match issuer {
-            Issuer::Variable(token) => {
-                check_audience(token, settings).map_err(Outcome::Refused)?;
-                Token(token.to_owned())
-            }
-            Issuer::GitHub { url, token } => self.ask_github(url, token, settings).await?,
-        };
-        self.exchange(&exchange, &identity, settings).await
+        self.exchange(&endpoint, &identity, settings).await
     }
 
-    fn issuer(&self) -> Option<Issuer<'_>> {
+    fn origin(&self) -> Option<IdentityOrigin<'_>> {
         if let Some(token) = self.environment.filled(ID_TOKEN_VARIABLE) {
-            return Some(Issuer::Variable(token));
+            return Some(IdentityOrigin::Variable(token));
         }
-        Some(Issuer::GitHub {
+        Some(IdentityOrigin::GitHub {
             url: self.environment.filled(GITHUB_URL_VARIABLE)?,
             token: self.environment.filled(GITHUB_TOKEN_VARIABLE)?,
         })
@@ -110,15 +102,15 @@ impl JobIdentity<'_> {
             .map_err(|failure| {
                 no_token(&failure, "GitHub Actions gives this job no identity token")
             })?;
-        token_in(&answer["value"]).ok_or_else(|| {
+        Token::from_json(&answer["value"]).ok_or_else(|| {
             Outcome::Unusable("GitHub Actions answers without an identity token".to_owned())
         })
     }
 
-    /// Exchanges `identity` at `exchange` for a token of the Remote.
+    /// Exchanges `identity` at `endpoint` for a token of the Remote.
     async fn exchange(
         &self,
-        exchange: &Url,
+        endpoint: &Url,
         Token(identity): &Token,
         settings: &RemoteSettings,
     ) -> Result<Token, Outcome> {
@@ -132,13 +124,19 @@ impl JobIdentity<'_> {
         let refused = "the Remote does not exchange the identity of this CI job";
         let answer = self
             .http
-            .form(exchange.as_str(), &form)
+            .form(endpoint.as_str(), &form)
             .await
             .map_err(|failure| no_token(&failure, refused))?;
-        token_in(&answer["access_token"]).ok_or_else(|| {
-            let cause = oauth_error(&answer).unwrap_or_else(|| "no token in its answer".to_owned());
-            Outcome::Unusable(format!("{refused} ({cause})"))
-        })
+        let bearer = answer["token_type"]
+            .as_str()
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("Bearer"));
+        Token::from_json(&answer["access_token"])
+            .filter(|_| bearer)
+            .ok_or_else(|| {
+                let cause = oauth_error(&answer)
+                    .unwrap_or_else(|| "no Bearer token in its answer".to_owned());
+                Outcome::Unusable(format!("{refused} ({cause})"))
+            })
     }
 }
 
@@ -152,18 +150,21 @@ fn no_token(failure: &Failure, what: &str) -> Outcome {
     }
 }
 
-/// The token `value` holds, if it is a text that is not blank.
-fn token_in(value: &Value) -> Option<Token> {
-    let token = value.as_str()?.trim();
-    (!token.is_empty()).then(|| Token(token.to_owned()))
-}
-
-/// `exchange` if it is on the Remote itself: the discovery document cannot send the identity
-/// of the job elsewhere. Otherwise why not, as a clause.
-fn own_exchange(exchange: &str, settings: &RemoteSettings) -> Result<Url, String> {
-    let refused =
-        |why: &str| format!("the token exchange `{exchange}` of the Remote cannot be used ({why})");
-    let url = secure_url(exchange).map_err(|why| refused(&why))?;
+/// The exchange `endpoint` of the discovery document, if it is on the Remote itself: the
+/// document cannot send the identity of the job elsewhere. Otherwise why not, as a clause.
+fn own_endpoint(endpoint: &Value, settings: &RemoteSettings) -> Result<Url, String> {
+    let raw = match endpoint {
+        Value::Null => {
+            return Err("the Remote does not accept the identity of a CI job".to_owned());
+        }
+        Value::String(raw) => raw,
+        _ => return Err("the token exchange of the Remote is not a text".to_owned()),
+    };
+    let refused = |why: &str| {
+        let shown = bounded(raw);
+        format!("the token exchange `{shown}` of the Remote cannot be used ({why})")
+    };
+    let url = secure_url(raw).map_err(|why| refused(&why))?;
     if settings.url.has_origin_of(&url) {
         Ok(url)
     } else {
@@ -186,15 +187,11 @@ fn check_audience(token: &str, settings: &RemoteSettings) -> Result<(), RemoteEr
         one => std::slice::from_ref(one),
     };
     match audiences {
-        [Value::String(only)] if names(only, &settings.url) => Ok(()),
-        [Value::String(only)] => Err(refused(format!("is for the audience `{only}`"))),
+        [Value::String(only)] if only == settings.url.as_str() => Ok(()),
+        [Value::String(only)] => Err(refused(format!("is for the audience `{}`", bounded(only)))),
         [] | [_] => Err(refused("names no audience".to_owned())),
         _ => Err(refused("is for several audiences".to_owned())),
     }
-}
-
-fn names(audience: &str, remote: &RemoteUrl) -> bool {
-    RemoteUrl::parse(audience).is_ok_and(|url| url.as_str() == remote.as_str())
 }
 
 /// The claims of a signed JWT, unchecked.
@@ -222,12 +219,12 @@ mod tests {
     }
 
     /// What the provider gives to a job with `variables`, when the Remote at `url` names
-    /// `exchange`.
-    async fn outcome(url: &str, exchange: Option<&str>, variables: &[(&str, &str)]) -> Outcome {
+    /// `endpoint`.
+    async fn outcome(url: &str, endpoint: Value, variables: &[(&str, &str)]) -> Outcome {
         JobIdentity {
             http: &Http::direct(),
             environment: &Environment::of(variables),
-            exchange,
+            endpoint: &endpoint,
         }
         .credentials(&settings(url))
         .await
@@ -251,6 +248,18 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": "id"})))
             .mount(&server)
             .await;
+        for (at, answer) in [
+            ("/down", ResponseTemplate::new(503)),
+            (
+                "/empty",
+                ResponseTemplate::new(200).set_body_json(json!({})),
+            ),
+        ] {
+            Mock::given(path(at))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+        }
         server
     }
 
@@ -259,13 +268,13 @@ mod tests {
         let server = server(answer).await;
         let url = server.uri();
         let token = jwt(&json!({"aud": url}));
-        let exchange = format!("{url}/exchange");
-        outcome(&url, Some(&exchange), &[(ID_TOKEN_VARIABLE, &token)]).await
+        let endpoint = json!(format!("{url}/exchange"));
+        outcome(&url, endpoint, &[(ID_TOKEN_VARIABLE, &token)]).await
     }
 
     /// What a GitHub job gets when it asks for its identity token at `path`.
     async fn on_github(path: &str) -> (Outcome, usize) {
-        let granted = json!({"access_token": "granted"});
+        let granted = json!({"access_token": "granted", "token_type": "bearer"});
         let server = server(ResponseTemplate::new(200).set_body_json(granted)).await;
         let url = server.uri();
         let ask = format!("{url}{path}");
@@ -273,7 +282,7 @@ mod tests {
             (GITHUB_URL_VARIABLE, ask.as_str()),
             (GITHUB_TOKEN_VARIABLE, "request"),
         ];
-        let found = outcome(&url, Some(&format!("{url}/exchange")), &variables).await;
+        let found = outcome(&url, json!(format!("{url}/exchange")), &variables).await;
         let received = server.received_requests().await.unwrap_or_default();
         (found, received.len())
     }
@@ -296,44 +305,75 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn github_refusing_a_token_leaves_the_next_credentials_a_chance() {
-        let (found, requests) = on_github("/elsewhere").await;
-        assert!(
-            matches!(&found, Outcome::Unusable(cause) if cause.contains("GitHub Actions")),
-            "{found:?}"
-        );
-        assert_eq!(requests, 1);
+    async fn without_a_token_of_github_nothing_is_exchanged() {
+        for (at, down) in [("/elsewhere", false), ("/empty", false), ("/down", true)] {
+            let (found, requests) = on_github(at).await;
+            let (Outcome::Unusable(cause) | Outcome::Unreachable(cause)) = &found else {
+                panic!("{at}: {found:?}");
+            };
+            assert!(cause.contains("GitHub Actions"), "{at}: {cause}");
+            assert_eq!(matches!(found, Outcome::Unreachable(_)), down, "{at}");
+            assert_eq!(requests, 1, "{at}");
+        }
     }
 
     #[tokio::test]
-    async fn without_an_identity_or_an_exchange_for_it_there_are_no_credentials() {
-        let url = "https://rules.acme.io";
-        let exchange = Some("https://rules.acme.io/exchange");
-        let github = [
-            (GITHUB_URL_VARIABLE, "https://github.example/id"),
+    async fn the_request_token_of_github_is_not_sent_in_clear() {
+        let variables = [
+            (GITHUB_URL_VARIABLE, "http://github.example/id"),
             (GITHUB_TOKEN_VARIABLE, "request"),
         ];
-        for (exchange, variables) in [
-            (exchange, &[][..]),
-            (exchange, &[(ID_TOKEN_VARIABLE, " ")]),
-            (exchange, &github[..1]),
-            (exchange, &github[1..]),
-            (None, &github),
+        let endpoint = json!("https://rules.acme.io/exchange");
+        let found = outcome("https://rules.acme.io", endpoint, &variables).await;
+        assert!(
+            matches!(&found, Outcome::Unusable(cause) if cause.contains(GITHUB_URL_VARIABLE)),
+            "{found:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_an_identity_there_are_no_credentials() {
+        for variables in [
+            &[][..],
+            &[(ID_TOKEN_VARIABLE, " ")],
+            &[(GITHUB_URL_VARIABLE, "https://github.example/id")],
+            &[(GITHUB_TOKEN_VARIABLE, "request")],
         ] {
-            let found = outcome(url, exchange, variables).await;
+            let endpoint = json!("https://rules.acme.io/exchange");
+            let found = outcome("https://rules.acme.io", endpoint, variables).await;
             assert!(matches!(found, Outcome::Absent), "{found:?}");
         }
     }
 
     #[tokio::test]
-    async fn a_variable_the_remote_has_no_use_for_is_named() {
+    async fn a_remote_without_an_exchange_is_named_as_the_cause() {
         let token = jwt(&json!({"aud": "https://rules.acme.io"}));
-        let variables = [(ID_TOKEN_VARIABLE, token.as_str())];
-        let found = outcome("https://rules.acme.io", None, &variables).await;
-        assert!(
-            matches!(&found, Outcome::Unusable(cause) if cause.contains(ID_TOKEN_VARIABLE)),
-            "{found:?}"
-        );
+        for variables in [
+            &[(ID_TOKEN_VARIABLE, token.as_str())][..],
+            &[
+                (GITHUB_URL_VARIABLE, "https://github.example/id"),
+                (GITHUB_TOKEN_VARIABLE, "request"),
+            ],
+        ] {
+            let found = outcome("https://rules.acme.io", Value::Null, variables).await;
+            assert!(
+                matches!(&found, Outcome::Unusable(cause) if cause.contains("does not accept")),
+                "{found:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_for_another_remote_is_refused_whatever_this_one_offers() {
+        let token = jwt(&json!({"aud": "https://other.example"}));
+        for endpoint in [Value::Null, json!("https://evil.example/token")] {
+            let variables = [(ID_TOKEN_VARIABLE, token.as_str())];
+            let found = outcome("https://rules.acme.io", endpoint, &variables).await;
+            assert!(
+                matches!(found, Outcome::Refused(RemoteError::IdentityScope { .. })),
+                "{found:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -346,8 +386,19 @@ mod tests {
             ),
             (ResponseTemplate::new(403), "HTTP 403"),
             (
-                ResponseTemplate::new(200).set_body_json(json!({"access_token": " "})),
-                "no token",
+                ResponseTemplate::new(400)
+                    .set_body_json(json!({"error": {"code": "forbidden", "message": "no way"}})),
+                "(no way)",
+            ),
+            (
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"access_token": " ", "token_type": "Bearer"})),
+                "no Bearer token",
+            ),
+            (
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"access_token": "t", "token_type": "DPoP"})),
+                "no Bearer token",
             ),
         ] {
             let found = exchanged(answer).await;
@@ -374,7 +425,8 @@ mod tests {
     #[test]
     fn an_exchange_must_be_on_the_remote_itself() {
         let remote = settings("https://rules.acme.io/team");
-        assert!(own_exchange("https://Rules.acme.io:443/oauth/token", &remote).is_ok());
+        let own = json!("https://Rules.acme.io:443/oauth/token");
+        assert!(own_endpoint(&own, &remote).is_ok());
         for refused in [
             "https://evil.example/oauth/token",
             "https://rules.acme.io.evil.example/token",
@@ -384,8 +436,13 @@ mod tests {
             "/oauth/token",
             "",
         ] {
-            assert!(own_exchange(refused, &remote).is_err(), "{refused}");
+            assert!(own_endpoint(&json!(refused), &remote).is_err(), "{refused}");
         }
+        assert!(own_endpoint(&json!(42), &remote).is_err());
+        // It ends up in the log of the CI, where a line may be a command.
+        let hostile = json!("x\n::error::pwned");
+        let cause = own_endpoint(&hostile, &remote).expect_err("refused");
+        assert!(!cause.contains('\n'), "{cause}");
     }
 
     #[test]
@@ -393,7 +450,6 @@ mod tests {
         let remote = settings("https://rules.acme.io");
         for audience in [
             json!("https://rules.acme.io"),
-            json!("https://Rules.Acme.io/"),
             json!(["https://rules.acme.io"]),
         ] {
             let token = jwt(&json!({"aud": audience}));
@@ -406,6 +462,9 @@ mod tests {
                 "`https://rules.acme.io/other`",
             ),
             (json!("rules.acme.io"), "`rules.acme.io`"),
+            // The Remote compares it as it is written.
+            (json!("https://rules.acme.io/"), "`https://rules.acme.io/`"),
+            (json!("a\nb"), "`a b`"),
             (
                 json!(["https://rules.acme.io", "https://evil.example"]),
                 "several audiences",

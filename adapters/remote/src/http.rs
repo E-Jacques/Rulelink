@@ -17,6 +17,15 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Token(pub(crate) String);
 
+impl Token {
+    /// The token in `value`, if it is a text that is not blank and can be sent in a header.
+    pub(crate) fn from_json(value: &Value) -> Option<Self> {
+        let token = value.as_str()?.trim();
+        let sendable = !token.is_empty() && token.chars().all(|c| c.is_ascii_graphic());
+        sendable.then(|| Self(token.to_owned()))
+    }
+}
+
 impl std::fmt::Debug for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Token(..)")
@@ -163,7 +172,7 @@ const MESSAGE_LIMIT: usize = 300;
 
 /// A server's message as one line of at most [`MESSAGE_LIMIT`] characters: it ends up in an
 /// error that keeps its line breaks.
-fn bounded(message: &str) -> String {
+pub(crate) fn bounded(message: &str) -> String {
     let line: String = message
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -177,7 +186,11 @@ fn bounded(message: &str) -> String {
 }
 
 /// The OAuth error `answer` holds, if it is one: its code, and its description if it has one.
+/// Or the message of an error in the Remote's own format.
 pub(crate) fn oauth_error(answer: &Value) -> Option<String> {
+    if let Some(message) = answer["error"]["message"].as_str() {
+        return Some(bounded(message));
+    }
     let code = bounded(answer["error"].as_str()?);
     Some(match answer["error_description"].as_str() {
         Some(text) => format!("{code} ({})", bounded(text)),

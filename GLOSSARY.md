@@ -119,6 +119,10 @@ _Avoid_: Workspace, account
 What `rulelink login` keeps on a machine to authenticate to one Remote and Tenant without signing in again; `rulelink logout` forgets it.
 _Avoid_: Login, credentials (alone)
 
+**Identity of a CI job**:
+What a CI states about one job (its repository, its branch) in a short-lived signed token, the identity token. A Remote that accepts it exchanges it for a token of its own, so the CI stores no secret.
+_Avoid_: Workload identity, CI token
+
 ## Documentation
 
 **Public documentation**:

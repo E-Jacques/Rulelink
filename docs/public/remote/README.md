@@ -15,7 +15,7 @@ You need:
 
 - the URL of your Remote, such as `https://rules.acme.io`;
 - the name of your Tenant, such as `acme`, and of your project, such as `payments`;
-- an account with the identity provider of your organisation, an SSH key the Remote knows, or a technical token.
+- an account with the identity provider of your organisation, an SSH key the Remote knows, a CI job whose identity the Remote accepts, or a technical token.
 
 ## Name the Remote
 

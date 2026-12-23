@@ -50,7 +50,8 @@ pub(crate) enum Outcome {
     Found(Credentials),
     /// None: the next provider is asked.
     Absent,
-    /// Credentials that do not serve (expired, refused), and why: a clause that names them,
+    /// Credentials that do not serve (expired, or refused by the service that
+    /// issues them), and why: a clause that names them,
     /// for the error when no other provider serves. The next provider is asked.
     Unusable(String),
     /// Credentials that need a service which gives no answer, and why. The next provider is
@@ -72,7 +73,7 @@ pub(crate) fn providers<'a>(
         Box::new(JobIdentity {
             http,
             environment,
-            exchange: discovery["oidc"]["token_exchange"].as_str(),
+            endpoint: &discovery["oidc"]["token_exchange"],
         }),
         Box::new(LoginSession { http, environment }),
         Box::new(SshKey {
@@ -289,5 +290,43 @@ mod tests {
             let found = find(&providers(&http, environment, &discovery), &settings).await;
             assert_eq!(found.expect("found").token, Token(expected.to_owned()));
         }
+    }
+
+    /// Its token is for another Remote, so it is refused: a session asked first would serve.
+    #[tokio::test]
+    async fn the_identity_of_the_job_comes_before_the_session_and_after_the_token() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let settings = settings("https://rules.acme.io");
+        let (http, discovery) = (Http::direct(), json!({"contract": 1}));
+        let identity = ("RULELINK_ID_TOKEN", "not-for-this-remote");
+        let job = home(folder.path(), &[identity]);
+        let session = Session {
+            access_token: "from-session".to_owned(),
+            refresh_token: None,
+            expires_at: None,
+            token_endpoint: "https://id.acme.io/token".to_owned(),
+            client_id: "rulelink".to_owned(),
+        };
+        let store = Store::of(&settings, &job).expect("store");
+        store.save(&session).expect("save");
+        let found = find(&providers(&http, &job, &discovery), &settings).await;
+        assert!(
+            matches!(found, Err(Fetch::Failed(RemoteError::IdentityScope { .. }))),
+            "{found:?}"
+        );
+
+        let with_token = home(
+            folder.path(),
+            &[
+                identity,
+                ("RULELINK_TOKEN", "from-variable"),
+                ("RULELINK_TOKEN_URL", "https://rules.acme.io"),
+            ],
+        );
+        let found = find(&providers(&http, &with_token, &discovery), &settings).await;
+        assert_eq!(
+            found.expect("found").token,
+            Token("from-variable".to_owned())
+        );
     }
 }
