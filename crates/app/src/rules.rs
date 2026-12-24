@@ -8,8 +8,11 @@ use rulelink_model::{
 
 use crate::{Error, Workspace, WriteOutcome};
 
-/// Reads the Rules of the Source the project points to, or those read from its Remote.
-pub(crate) async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
+/// The Rules of the Source the project points to, or those read from its Remote.
+///
+/// # Errors
+/// [`Error::Source`] for a missing, invalid or unsupported Source.
+pub async fn read_source(project: &Workspace) -> Result<RuleSet, Error> {
     Ok(project.port().read().await?.rules)
 }
 

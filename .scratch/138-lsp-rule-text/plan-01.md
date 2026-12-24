@@ -3,7 +3,7 @@
 ## Interfaces
 
 - `rulelink_link::citations(text) -> Vec<Citation { id, line, range }>`: `range` in bytes of `text`. `annotations` stays, as a view of it, so `where`, `check` and `context` do not change.
-- `rulelink_app::rules::read(project) -> RuleSet`, already there for the application, now public. `RuleSet::find` already tells a Rule, no Rule and several Rules apart.
+- `rulelink_app::rules::read_source(project) -> RuleSet`, already there for the application, now public. `RuleSet::find` already tells a Rule, no Rule and several Rules apart.
 - `crates/lsp`: `Folders::rules_for(document)`; `rule_text` writes a hover and a hint; `session` answers the two requests.
 
 ## Decisions
