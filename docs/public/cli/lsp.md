@@ -46,7 +46,7 @@ With this line in a file of the project:
   ```
 
   An `obsolete` Rule also names the Rule that supersedes it. For an Identifier that no Rule has, or that several Rules share, the hover says so.
-- **Inlay hints** show the title of each Rule after its Identifier, shortened to 40 characters. An Identifier without exactly one Rule has no hint. Your editor may need a setting to show them; in Neovim, `vim.lsp.inlay_hint.enable(true)`.
+- **Inlay hints** show the title of each Rule after its Identifier, shortened to 40 characters. An Identifier without exactly one Rule has no hint, nor has a Rule with a blank title. Your editor may need a setting to show them; in Neovim, `vim.lsp.inlay_hint.enable(true)`.
 
 The text of a Rule is shown as it is written: Markdown, links and HTML in it have no effect.
 

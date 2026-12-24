@@ -220,6 +220,19 @@ mod tests {
     }
 
     #[test]
+    fn nothing_acts_on_the_display() {
+        let hostile = "a\u{1b}[31m\u{202e}b";
+        for kind in [MarkupKind::PlainText, MarkupKind::Markdown] {
+            let value = shown(hostile, kind);
+            assert!(!value.contains(['\u{1b}', '\u{202e}']), "{value:?}");
+        }
+        let value = shown(hostile, MarkupKind::PlainText);
+        assert!(value.ends_with(r"a\u{1b}[31m\u{202e}b"), "{value:?}");
+        let title = hint(&rule(hostile, "S"));
+        assert_eq!(title.as_deref(), Some(r"a\u{1b}[31m\u{202e}b"));
+    }
+
+    #[test]
     fn a_hint_is_one_short_line() {
         assert_eq!(hint(&rule("a\nb  c", "S")).as_deref(), Some("a b c"));
         assert_eq!(hint(&rule(" \n", "S")), None);

@@ -46,7 +46,7 @@ The MVP deliberately stays CLI-only; `explain` and `where --format vimgrep` alre
 Built so far: the handshake, the projects, the open documents and the position conversions (#137); `hover` and `inlayHint` (#138). The rest of this file is the design of what follows.
 
 - `hover` and `inlayHint` are answered from the open document and from the Rules read when the project opened, both in memory: no file, no network. They need no `LinkIndex`.
-- The text of a Rule is outside text (Jira, a Remote). Whatever Markdown would read as more than text is escaped before it goes into a hover, so it cannot add a link, an image, HTML or a command. Nothing else is, because some editors (Neovim) show the backslashes. Characters that change the direction of the text are escaped too: they could reorder the code beside a hint. A client that does not announce Markdown receives plain text.
+- The text of a Rule is outside text (Jira, a Remote). Whatever Markdown would read as more than text is escaped before it goes into a hover, so it cannot add a link, an image, HTML or a command. Nothing else is, because some editors (Neovim) show the backslashes. An editor that makes a link of any bare domain (`example.com`) still does, as it would in a comment of the code. Characters that change the direction of the text are escaped too: they could reorder the code beside a hint. A client that does not announce Markdown receives plain text.
 - A document belongs to the deepest open folder that is a project and contains it.
 - Editors ask for hints as soon as a document opens, often before its project is read. The server then asks them to refresh (`workspace/inlayHint/refresh`), if they can.
 
