@@ -9,6 +9,7 @@ use rulelink_app::Error;
 use rulelink_app::runtime::{
     AppContext, CancellationToken, Entrypoint, Outcome, ShutdownReason, TelemetryConfig, UsageError,
 };
+use tokio::time::{Instant, timeout_at};
 use tokio_util::compat::TokioAsyncReadCompatExt;
 use tower_layer::Layer;
 
@@ -93,14 +94,25 @@ async fn serve(cancel: &CancellationToken) -> Result<(), Error> {
         .run_buffered(tokio::io::stdin().compat(), output)
         .await;
     cancel.cancel();
+    let deadline = Instant::now() + FAREWELL;
     // Out of time or not, there is nobody left to tell.
-    let _ = tokio::time::timeout(FAREWELL, async { tokio::join!(opening, writing) }).await;
-    match outcome {
-        Err(error) if !has_left(&error) => Err(Error::Internal(format!(
-            "the exchange with the editor failed: {error}"
-        ))),
+    let _ = timeout_at(deadline, opening).await;
+    let written = match timeout_at(deadline, writing).await {
+        Ok(Ok(Err(cause))) => Err(LoopError::Io(cause)),
         _ => Ok(()),
+    };
+    // The main loop does not see why a write failed, only that the output is gone.
+    for result in [outcome, written] {
+        match result {
+            Err(error) if !has_left(&error) => {
+                return Err(Error::Internal(format!(
+                    "the exchange with the editor failed: {error}"
+                )));
+            }
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 /// Whether the main loop stopped because there is no editor any more: it closed the input

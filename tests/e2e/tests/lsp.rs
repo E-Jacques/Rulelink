@@ -245,6 +245,36 @@ fn an_editor_that_writes_a_lot_before_reading_gets_every_message() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn an_output_that_cannot_be_written_is_an_error() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let full = std::fs::File::options().write(true).open("/dev/full");
+    let mut server = Command::new(rulelink_e2e::rulelink_bin())
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(full.expect("a device that is always full"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the server starts");
+    let body = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{}}"#;
+    let message = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+    let mut input = server.stdin.take().expect("an input");
+    input
+        .write_all(message.as_bytes())
+        .expect("the server reads");
+    drop(input);
+    let output = server.wait_with_output().expect("the server ends");
+    assert_eq!(output.status.code(), Some(10));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("exchange with the editor failed"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn what_is_not_the_protocol_is_an_error() {
     let run = Repo::new().run_with_input(&["lsp"], &[], "hello\n");
     assert_eq!((run.code, run.stdout.as_str()), (10, ""));

@@ -1,7 +1,8 @@
 //! Standard output, written on a thread of its own.
 //!
 //! The main loop must neither wait for an editor that is slow to read, or both could wait for
-//! each other, nor leave a message half written when it stops.
+//! each other, nor leave a message half written when it stops. The server decides how long
+//! an editor that has left may still take to read.
 
 use std::io::{ErrorKind, Write};
 use std::pin::Pin;
@@ -15,20 +16,16 @@ use tokio::task::JoinHandle;
 pub struct Output(Sender<Vec<u8>>);
 
 /// The standard output of the process, and the thread that writes it. The thread ends once
-/// the [`Output`] is dropped and all it was given is written, or when nobody reads any more.
-pub fn write() -> (Output, JoinHandle<()>) {
+/// the [`Output`] is dropped and all it was given is written, or at the first failure.
+pub fn write() -> (Output, JoinHandle<std::io::Result<()>>) {
     let (sender, receiver) = channel::<Vec<u8>>();
     let writing = tokio::task::spawn_blocking(move || {
         let mut output = std::io::stdout().lock();
         for bytes in receiver {
-            if output
-                .write_all(&bytes)
-                .and_then(|()| output.flush())
-                .is_err()
-            {
-                return;
-            }
+            output.write_all(&bytes)?;
+            output.flush()?;
         }
+        Ok(())
     });
     (Output(sender), writing)
 }

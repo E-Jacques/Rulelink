@@ -29,7 +29,7 @@ vim.lsp.enable("rulelink")
 - When a project cannot be opened, the editor shows an error with the folder and the reason, as [`rulelink doctor`](doctor.md) gives it, or [`rulelink check`](check.md) for a rules file that does not hold Rules in the expected shape. The other folders keep working. Fix the problem, then restart the server.
 - With a [Remote](../remote/README.md), the server reads it once, when it opens the project, and warns when it uses the state kept on this machine instead. A Remote that you have not used from your machine yet, signed in to, or given a token for with `RULELINK_TOKEN` and `RULELINK_TOKEN_URL`, is not contacted, because opening a folder does not mean that you trust it: run [`rulelink login`](login.md) or `rulelink doctor` in the project, then restart the server.
 
-The server stops when the editor asks for it, closes the standard input, or ends without a word.
+The server stops when the editor asks for it, closes the standard input, or ends without a word. It then waits at most 2 seconds for projects still being opened and for its last messages to be read.
 
 ## Exit codes
 
