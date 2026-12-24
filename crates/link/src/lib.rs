@@ -6,6 +6,7 @@
 mod context;
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 
 use rulelink_model::RuleId;
 
@@ -40,29 +41,66 @@ pub struct Location {
     pub line: u32,
 }
 
-/// The Identifiers cited by the Annotations in `text`, each with its 1-based line.
+/// One Identifier that an Annotation cites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    /// The Identifier. A Rule may have it or not.
+    pub id: RuleId,
+    /// Line, starting at 1.
+    pub line: u32,
+    /// Where the Identifier is in the text, in bytes, without the punctuation after it.
+    pub range: Range<usize>,
+}
+
+/// The Identifiers cited by the Annotations in `text`, in the order of the text.
 ///
 /// An `@rule` with no valid Identifier after it is not an Annotation and is dropped.
+///
+/// ```
+/// let text = "// @rule RULE-1, RULE-2.";
+/// let cited: Vec<_> = rulelink_link::citations(text)
+///     .into_iter()
+///     .map(|citation| &text[citation.range])
+///     .collect();
+/// assert_eq!(cited, ["RULE-1", "RULE-2"]);
+/// ```
 #[must_use]
-pub fn annotations(text: &str) -> Vec<(RuleId, u32)> {
+pub fn citations(text: &str) -> Vec<Citation> {
     let mut found = Vec::new();
-    for (index, line) in text.lines().enumerate() {
+    let mut start = 0;
+    for (index, line) in text.split_inclusive('\n').enumerate() {
         let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        for id in line_identifiers(line) {
-            found.push((id, number));
+        for (at, id) in line_identifiers(line) {
+            let from = start + at;
+            found.push(Citation {
+                range: from..from + id.0.len(),
+                line: number,
+                id,
+            });
         }
+        start += line.len();
     }
     found
 }
 
-/// Identifiers of every Annotation on one line.
-fn line_identifiers(line: &str) -> Vec<RuleId> {
+/// The Identifiers of [`citations`], each with its 1-based line.
+#[must_use]
+pub fn annotations(text: &str) -> Vec<(RuleId, u32)> {
+    citations(text)
+        .into_iter()
+        .map(|citation| (citation.id, citation.line))
+        .collect()
+}
+
+/// Identifiers of every Annotation on one line, each with the byte where it starts.
+fn line_identifiers(line: &str) -> Vec<(usize, RuleId)> {
     let mut ids = Vec::new();
     for (at, _) in line.match_indices(TAG) {
-        let (before, after) = (&line[..at], &line[at + TAG.len()..]);
+        let list = at + TAG.len();
+        let (before, after) = (&line[..at], &line[list..]);
         let spaced = after.chars().next().is_some_and(char::is_whitespace);
         if spaced && in_comment(before) {
-            ids.extend(identifier_list(after));
+            ids.extend(identifier_list(after).map(|(at, id)| (list + at, id)));
         }
     }
     ids
@@ -79,13 +117,23 @@ fn in_comment(before: &str) -> bool {
         || TRAILING_COMMENT_OPENERS.iter().any(|o| before.contains(o))
 }
 
-/// The leading Identifiers of `text`, separated by spaces or commas; stops at anything else
-/// (`--`, `*/`, `-->`, a note).
-fn identifier_list(text: &str) -> impl Iterator<Item = RuleId> + '_ {
-    text.split(|c: char| c.is_whitespace() || c == IDENTIFIER_SEPARATOR)
-        .filter(|token| !token.is_empty())
-        .map(|token| token.trim_end_matches(TRAILING_PUNCTUATION))
-        .map_while(|token| Some(RuleId(token.to_owned())).filter(RuleId::is_well_formed))
+/// The leading Identifiers of `text`, separated by spaces or commas, each with the byte where
+/// it starts; stops at anything else (`--`, `*/`, `-->`, a note).
+fn identifier_list(text: &str) -> impl Iterator<Item = (usize, RuleId)> + '_ {
+    let separates = |c: char| c.is_whitespace() || c == IDENTIFIER_SEPARATOR;
+    let mut next = 0;
+    text.split_inclusive(separates)
+        .map(move |piece| {
+            let start = next;
+            next += piece.len();
+            (start, piece.trim_end_matches(separates))
+        })
+        .filter(|(_, token)| !token.is_empty())
+        .map(|(start, token)| (start, token.trim_end_matches(TRAILING_PUNCTUATION)))
+        .map_while(|(start, token)| {
+            let id = RuleId(token.to_owned());
+            id.is_well_formed().then_some((start, id))
+        })
 }
 
 /// Where each Rule is cited, built file by file.
@@ -220,6 +268,20 @@ mod tests {
                 ("RULE-2".to_owned(), 4),
                 ("RULE-3".to_owned(), 4)
             ]
+        );
+    }
+
+    #[test]
+    fn the_range_of_a_citation_is_its_identifier_whatever_surrounds_it() {
+        let text = "é\r\n# 🦀 @rule\u{a0}RULE-1,, \tRULE-2.\u{2003}RULE-3 @rule RULE-4)\r\n\n// @rule RULE-5";
+        let found: Vec<_> = citations(text)
+            .into_iter()
+            .map(|c| (c.id.0 == text[c.range.clone()], c.id.0, c.line))
+            .collect();
+        let expected = [(1, 2), (2, 2), (3, 2), (4, 2), (5, 4)];
+        assert_eq!(
+            found,
+            expected.map(|(number, line)| (true, format!("RULE-{number}"), line))
         );
     }
 
