@@ -244,18 +244,21 @@ fn an_editor_that_writes_a_lot_before_reading_gets_every_message() {
     assert_eq!(run.stdout.matches("Content-Length").count(), MESSAGES);
 }
 
-#[test]
+/// Runs the server with an output on a full disk; the error output too if `silent`.
 #[cfg(target_os = "linux")]
-fn an_output_that_cannot_be_written_is_an_error() {
+fn run_on_a_full_disk(silent: bool) -> std::process::Output {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    let full = std::fs::File::options().write(true).open("/dev/full");
+    let full = || {
+        let device = std::fs::File::options().write(true).open("/dev/full");
+        Stdio::from(device.expect("a device that is always full"))
+    };
     let mut server = Command::new(rulelink_e2e::rulelink_bin())
         .arg("lsp")
         .stdin(Stdio::piped())
-        .stdout(full.expect("a device that is always full"))
-        .stderr(Stdio::piped())
+        .stdout(full())
+        .stderr(if silent { full() } else { Stdio::piped() })
         .spawn()
         .expect("the server starts");
     let body = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{}}"#;
@@ -265,13 +268,20 @@ fn an_output_that_cannot_be_written_is_an_error() {
         .write_all(message.as_bytes())
         .expect("the server reads");
     drop(input);
-    let output = server.wait_with_output().expect("the server ends");
+    server.wait_with_output().expect("the server ends")
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_output_that_cannot_be_written_is_an_error() {
+    let output = run_on_a_full_disk(false);
     assert_eq!(output.status.code(), Some(10));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("exchange with the editor failed"),
         "{stderr}"
     );
+    assert_eq!(run_on_a_full_disk(true).status.code(), Some(10));
 }
 
 #[test]

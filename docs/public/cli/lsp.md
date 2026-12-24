@@ -33,11 +33,11 @@ The server stops when the editor asks for it, closes the standard input, or ends
 
 ## Exit codes
 
-| code | meaning                                                                        |
-| ---- | ------------------------------------------------------------------------------ |
-| `0`  | The editor left, whether or not it asked the server to stop.                   |
-| `2`  | The command line is wrong: the command takes no argument.                      |
-| `10` | Unexpected internal error, or a message that does not follow the protocol.     |
+| code | meaning |
+| ---- | ------- |
+| `0`  | The editor left, whether or not it asked the server to stop. |
+| `2`  | The command line is wrong: the command takes no argument. |
+| `10` | Unexpected internal error, a message that does not follow the protocol, or an output that cannot be written. |
 
 ## See also
 

@@ -1,4 +1,4 @@
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::time::Duration;
 
 use async_lsp::client_monitor::ClientProcessMonitorLayer;
@@ -61,10 +61,6 @@ impl Entrypoint for LspEntrypoint {
 
     /// On the error output: standard output carries protocol messages only. It may quote what
     /// the server was sent, so control characters are escaped.
-    #[expect(
-        clippy::disallowed_macros,
-        reason = "the server has no Presenter; control characters are escaped here"
-    )]
     fn report_failure(&self, failure: &dyn std::fmt::Display) {
         let failure = failure.to_string();
         let mut line = String::with_capacity(failure.len());
@@ -75,7 +71,8 @@ impl Entrypoint for LspEntrypoint {
                 line.push(c);
             }
         }
-        eprintln!("{}: {line}", self.name());
+        // Not `eprintln!`, which panics when the error output cannot be written.
+        let _ = writeln!(std::io::stderr(), "{}: {line}", self.name());
     }
 
     async fn shutdown(&self, _ctx: &AppContext, _reason: ShutdownReason) {}
@@ -116,7 +113,7 @@ async fn serve(cancel: &CancellationToken) -> Result<(), Error> {
 }
 
 /// Whether the main loop stopped because there is no editor any more: it closed the input
-/// or the output, or its process ended.
+/// or the output (a pipe, or a socket for some editors), or its process ended.
 fn has_left(error: &LoopError) -> bool {
     match error {
         LoopError::Eof => true,
@@ -124,9 +121,25 @@ fn has_left(error: &LoopError) -> bool {
         LoopError::Io(cause) => {
             matches!(
                 cause.kind(),
-                ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof
+                ErrorKind::BrokenPipe
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::UnexpectedEof
             )
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_output_closed_by_the_editor_is_not_a_failure() {
+        for kind in [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset] {
+            assert!(has_left(&LoopError::Io(kind.into())), "{kind}");
+        }
+        assert!(!has_left(&LoopError::Io(ErrorKind::StorageFull.into())));
     }
 }
