@@ -52,6 +52,7 @@ async-lsp = { version = "0.2.4", default-features = false, features = ["client-m
 futures = { version = "0.3", default-features = false, features = ["std"] }
 tokio-util = { version = "0.7", default-features = false, features = ["compat"] }
 tower-layer = "0.3"
+pulldown-cmark = { version = "0.13", default-features = false }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]

@@ -181,7 +181,7 @@ impl Session {
             let rule = rules.find(&cited.id).ok()??;
             Some(InlayHint {
                 position: positions.at(cited.range.end),
-                label: InlayHintLabel::String(rule_text::hint(rule)),
+                label: InlayHintLabel::String(rule_text::hint(rule)?),
                 kind: None,
                 text_edits: None,
                 tooltip: None,

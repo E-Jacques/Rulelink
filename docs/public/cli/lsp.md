@@ -35,9 +35,13 @@ With this line in a file of the project:
 
   ```text
   RULE-042: VAT is rounded per line
+
   Status: validated
+
   VAT is computed and rounded on each invoice line.
+
   Covered: domestic sales
+
   Excluded: exports
   ```
 

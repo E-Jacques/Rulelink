@@ -168,7 +168,7 @@ fn markdown_in_a_rule_is_shown_as_text() {
     let hover = editor.hover(0, 10);
     assert_eq!(hover["contents"]["kind"], "markdown");
     let text = hover["contents"]["value"].as_str().expect("a text");
-    let statement = r"See \[this\]\(https\:\/\/evil\.example\) \!\[x\]\(y\) \<img src\=z\>";
+    let statement = r"See \[this\](https\://evil.example) !\[x\](y) \<img src=z>";
     assert!(text.ends_with(statement), "{text}");
 }
 

@@ -19,8 +19,12 @@
 | --- | --- |
 | Position, range | Clamped; a position past the end of a line is on no Identifier |
 | Document that is not open, or in no project | No answer (`null`), not an error |
-| Text of a Rule | Control characters escaped; Markdown escaped; one line in a hint |
+| Text of a Rule | Control and direction characters escaped; Markdown escaped, property-tested against a Markdown parser; one line in a hint, none for a blank title |
 | Length of a Rule | Hint shortened. Hover not bounded: the Source limits it, and editors scroll |
+
+## DRY
+
+Reused `RuleSet::find` and the sentence of `SharedIdentifier`. `visible` serves the hover, the hint and the error output. The CLI presenter and `adapter-sdk` have a like loop, without the direction characters: one helper for the workspace is a ticket of its own.
 
 ## Dependent tickets
 

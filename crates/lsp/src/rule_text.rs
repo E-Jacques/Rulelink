@@ -4,22 +4,28 @@
 use async_lsp::lsp_types::{MarkupContent, MarkupKind};
 use rulelink_app::{Rule, RuleId, RuleSet};
 
+use crate::visible::visible;
+
 /// Longest title in a hint, in characters.
 const HINT_LENGTH: usize = 40;
 
 /// Ends a title that was shortened.
 const ELLIPSIS: char = '…';
 
-/// The title of a Rule on one line, shortened to fit beside the code.
-pub fn hint(rule: &Rule) -> String {
+/// The title of a Rule on one line, shortened to fit beside the code. `None` if it is blank:
+/// `check` reports it.
+pub fn hint(rule: &Rule) -> Option<String> {
     let title = one_line(&rule.title);
+    if title.is_empty() {
+        return None;
+    }
     if title.chars().count() <= HINT_LENGTH {
-        return title;
+        return Some(title);
     }
     let mut short: String = title.chars().take(HINT_LENGTH - 1).collect();
     short.truncate(short.trim_end().len());
     short.push(ELLIPSIS);
-    short
+    Some(short)
 }
 
 /// The text of the Rule that has the Identifier `id`, or why there is none.
@@ -79,26 +85,19 @@ fn written(text: &str, kind: &MarkupKind) -> String {
     }
 }
 
-/// `text` with every run of whitespace as one space, and any other control character escaped.
+/// `text` with every run of whitespace as one space, and nothing that acts on the display.
 fn one_line(text: &str) -> String {
     let words: Vec<_> = text.split_whitespace().collect();
-    let mut line = String::with_capacity(text.len());
-    for c in words.join(" ").chars() {
-        if c.is_control() {
-            line.extend(c.escape_default());
-        } else {
-            line.push(c);
-        }
-    }
-    line
+    visible(&words.join(" "))
 }
 
-/// `text` with a backslash before each ASCII punctuation character: Markdown then takes it
-/// as itself, whatever it would have meant.
-fn escaped(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_ascii_punctuation() {
+/// One line that Markdown shows as it is. Only what would mean something where it stands gets
+/// a backslash: some editors, such as Neovim, show the backslashes.
+fn escaped(line: &str) -> String {
+    let marker = line_marker(line);
+    let mut out = String::with_capacity(line.len());
+    for (at, c) in line.char_indices() {
+        if marker == Some(at) || means_something(c, &line[..at], &line[at + c.len_utf8()..]) {
             out.push('\\');
         }
         out.push(c);
@@ -106,8 +105,47 @@ fn escaped(text: &str) -> String {
     out
 }
 
+/// Where the character is that makes a title, a list, a quote, a definition or a rule of the
+/// whole line.
+fn line_marker(line: &str) -> Option<usize> {
+    let after_number = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let number = line.len() - after_number.len();
+    match line.chars().next()? {
+        '#' | '>' | '-' | '+' | '=' | ':' => Some(0),
+        _ if number > 0 && after_number.starts_with(['.', ')']) => Some(number),
+        _ => None,
+    }
+}
+
+/// Whether Markdown, or its GitHub extensions, could read `c` as something else than itself,
+/// between the text `before` and `after` it on its line.
+fn means_something(c: char, before: &str, after: &str) -> bool {
+    let next = after.chars().next();
+    let last = before.chars().next_back();
+    let in_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    match c {
+        // Escapes, code, emphasis, links and images, strikethrough, tables, addresses,
+        // formulas, superscripts and the icons of VS Code.
+        '\\' | '`' | '*' | '[' | ']' | '~' | '|' | '@' | '$' | '^' => true,
+        // Emphasis, but not inside a word: `PRICING_V2`.
+        '_' => !(in_word(last) && in_word(next)),
+        // A tag or a comment, not `a < b`.
+        '<' => next.is_some_and(|c| c.is_ascii_alphabetic() || "/!?".contains(c)),
+        // `&lt;`, `&#60;`.
+        '&' => next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '#'),
+        // A bare address becomes a link.
+        ':' => after.starts_with("//"),
+        '.' => before
+            .get(before.len().saturating_sub(3)..)
+            .is_some_and(|word| word.eq_ignore_ascii_case("www")),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
     use rulelink_app::RuleStatus;
 
     use super::*;
@@ -135,33 +173,60 @@ mod tests {
 
     #[test]
     fn markdown_in_a_statement_is_escaped() {
-        let hostile = "[a](command:x) ![b](http://c) <img src=d> `e` &lt; https://f www.g.h $(i)";
+        let hostile = "[a](command:x) ![b](http://c) <img src=d> `e` &lt; https://f WWW.g.h i@j.k";
         let value = shown(hostile, MarkupKind::Markdown);
-        let expected = r"\[a\]\(command\:x\) \!\[b\]\(http\:\/\/c\) \<img src\=d\> \`e\` \&lt\; https\:\/\/f www\.g\.h \$\(i\)";
+        let expected = r"\[a\](command:x) !\[b\](http\://c) \<img src=d> \`e\` \&lt; https\://f WWW\.g.h i\@j.k";
         assert!(value.ends_with(expected), "{value}");
         assert!(shown(hostile, MarkupKind::PlainText).ends_with(hostile));
     }
 
     #[test]
-    fn lines_are_kept_and_none_can_become_code_a_list_or_a_title() {
-        let value = shown("a\r\n\n    b\n\t- c\n# d\n===", MarkupKind::Markdown);
-        let expected = "\n\na  \nb  \n\\- c  \n\\# d  \n\\=\\=\\=";
-        assert!(value.ends_with(expected), "{value:?}");
+    fn ordinary_punctuation_is_left_alone() {
+        let text = "RULE-1 (PRICING_V2): 5 < 6, R & D; \"50 %\", 1.5 + 2 = 3.5 - why?";
+        let value = shown(text, MarkupKind::Markdown);
+        assert_eq!(value, format!("RULE-1: T\n\nStatus: validated\n\n{text}"));
     }
 
     #[test]
-    fn control_characters_are_escaped() {
-        let value = shown("a\u{1b}[31m", MarkupKind::PlainText);
-        assert!(value.ends_with("a\\u{1b}[31m"), "{value:?}");
+    fn lines_are_kept_and_none_can_become_code_a_list_or_a_title() {
+        let value = shown("a\r\n\n    b\n\t- c\n# d\n12. e\n===", MarkupKind::Markdown);
+        let expected = "\n\na  \nb  \n\\- c  \n\\# d  \n12\\. e  \n\\===";
+        assert!(value.ends_with(expected), "{value:?}");
+    }
+
+    /// What a reader sees of `markdown`; panics if it is more than lines of text.
+    fn read(markdown: &str) -> String {
+        // Typographic quotes and dashes change how a text looks, not what it does.
+        let options = Options::all() - Options::ENABLE_SMART_PUNCTUATION;
+        Parser::new_ext(markdown, options)
+            .map(|event| match event {
+                Event::Text(text) => text.to_string(),
+                Event::HardBreak => "\n".to_owned(),
+                Event::Start(Tag::Paragraph) | Event::End(TagEnd::Paragraph) => String::new(),
+                other => panic!("{other:?} in {markdown:?}"),
+            })
+            .collect()
+    }
+
+    proptest! {
+        #[test]
+        fn a_markdown_reader_sees_the_text_and_nothing_else(
+            text in r"([-+*_=#>~`|<\[\]()!&;:.\\/^{}$ \n19a@é]|&lt;|<b>|<!--|\]\(|\[\^1\]:|:-|\$\$|---|```){0,20}",
+        ) {
+            let plain = written(&text, &MarkupKind::PlainText);
+            let markdown = written(&text, &MarkupKind::Markdown);
+            prop_assert_eq!(read(&markdown), plain, "{:?}", markdown);
+        }
     }
 
     #[test]
     fn a_hint_is_one_short_line() {
-        assert_eq!(hint(&rule("a\nb  c", "S")), "a b c");
+        assert_eq!(hint(&rule("a\nb  c", "S")).as_deref(), Some("a b c"));
+        assert_eq!(hint(&rule(" \n", "S")), None);
         let exact = "é".repeat(HINT_LENGTH);
-        assert_eq!(hint(&rule(&exact, "S")), exact);
+        assert_eq!(hint(&rule(&exact, "S")), Some(exact));
         let long = format!("{} {}", "é".repeat(HINT_LENGTH - 2), "f".repeat(9));
         let short = format!("{}…", "é".repeat(HINT_LENGTH - 2));
-        assert_eq!(hint(&rule(&long, "S")), short);
+        assert_eq!(hint(&rule(&long, "S")), Some(short));
     }
 }
