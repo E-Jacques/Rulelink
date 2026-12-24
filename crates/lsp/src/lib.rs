@@ -1,8 +1,13 @@
 //! Language server loop, mounted by the CLI as the `lsp` subcommand.
-#![allow(clippy::unused_async, clippy::unused_async_trait_impl)] // skeleton: hooks become truly async later
+//!
+//! It translates between the Language Server Protocol and `rulelink-app`, and holds no rule
+//! about Rules. See `docs/architecture/08-ide-integration.md`.
 
-mod error;
+mod documents;
+mod folders;
+mod positions;
 mod server;
+mod session;
+mod stdout;
 
-pub use error::Error;
 pub use server::LspEntrypoint;

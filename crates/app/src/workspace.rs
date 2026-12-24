@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rulelink_adapter_json::JsonAdapter;
-use rulelink_adapter_remote::{Notice, RemoteConfig, RemoteSettings};
+use rulelink_adapter_remote::{Connected, Notice, RemoteConfig, RemoteSettings};
 use rulelink_adapter_scan_fs::{ScanExclude, ScanFsConfig};
 use rulelink_adapter_sdk::{
     AdapterContext, CancellationToken, ConfigMap, ConfigResult, Property, RawTable, RecipeContext,
@@ -14,6 +14,7 @@ use rulelink_adapter_sdk::{
 };
 use rulelink_check::Levels;
 use rulelink_config::{AdapterCatalog, SourceEntry, Storage};
+use tokio::sync::Mutex;
 
 use crate::project::{LocalProject, Project, RemoteProject};
 use crate::{ConfigError, Error};
@@ -81,6 +82,29 @@ pub(crate) fn remote_settings(
     }
 }
 
+/// Held while connecting. A process may open several projects: two on one Remote would renew
+/// the same session at once, and the identity provider may refuse, or revoke, a token used
+/// twice.
+static CONNECTING: Mutex<()> = Mutex::const_new(());
+
+/// Reads the state of the Remote, if `trusted` accepts it. Contacts nothing otherwise, nor
+/// once `cancel` is set.
+async fn connect_if(
+    remote: RemoteSettings,
+    trusted: impl Fn(&RemoteSettings) -> bool,
+    cancel: &CancellationToken,
+) -> Result<Connected, Error> {
+    let _alone = CONNECTING.lock().await;
+    if cancel.is_cancelled() {
+        return Err(Error::Interrupted("the project was not opened".to_owned()));
+    }
+    if !trusted(&remote) {
+        let url = remote.url.to_string();
+        return Err(ConfigError::UnknownRemote { url }.into());
+    }
+    Ok(rulelink_adapter_remote::connect(remote).await?)
+}
+
 /// An open project: its root, its parsed settings and where its Rules are.
 #[derive(Debug)]
 pub struct Workspace {
@@ -105,6 +129,28 @@ impl Workspace {
         root: &Path,
         cancel: &CancellationToken,
     ) -> Result<WithWarnings<Self>, Error> {
+        Self::open_if(root, cancel, |_| true).await
+    }
+
+    /// As [`open`](Self::open), for a program that opens a project nobody chose to trust, as
+    /// an editor does with any folder: a Remote that nobody chose to use on this machine is
+    /// not contacted.
+    ///
+    /// # Errors
+    /// As [`open`](Self::open), and [`ConfigError::UnknownRemote`].
+    pub async fn open_known(
+        root: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<WithWarnings<Self>, Error> {
+        Self::open_if(root, cancel, rulelink_adapter_remote::is_known).await
+    }
+
+    /// Opens the project, if `trusted` accepts its Remote or it has none.
+    async fn open_if(
+        root: &Path,
+        cancel: &CancellationToken,
+        trusted: impl Fn(&RemoteSettings) -> bool,
+    ) -> Result<WithWarnings<Self>, Error> {
         let (context, parsed) = load(root, cancel)?;
         let loaded = parsed.value;
         let settings = Arc::new(loaded.configuration);
@@ -120,7 +166,7 @@ impl Workspace {
             }),
             Storage::Remote => {
                 let remote = RemoteSettings::from_config(&settings)?;
-                let connected = rulelink_adapter_remote::connect(remote).await?;
+                let connected = connect_if(remote, trusted, cancel).await?;
                 notices = connected.notices;
                 Box::new(RemoteProject::new(
                     &context.project_root,

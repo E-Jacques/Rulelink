@@ -37,7 +37,7 @@
 | LSP server: `initialize` to `initialized` with cached index | < 2 s on 50,000 files            |
 | Configuration reload in a server                            | < 500 ms, no request lost        |
 
-- **Async runtime**: Tokio is created only by entry points, never by domain crates (00, section 5, rule 1). The CLI uses a current-thread runtime; CPU-bound scanning runs on the `ignore` / `rayon` thread pools, outside the runtime. Servers use a multi-thread runtime.
+- **Async runtime**: Tokio is created only by entry points, never by domain crates (00, section 5, rule 1). The CLI uses a current-thread runtime; CPU-bound scanning runs on the `ignore` / `rayon` thread pools, outside the runtime. Servers use a multi-thread runtime, so that opening a project (a file on a slow disk, a keychain that asks) never holds up the message loop.
 - **Cancellation**: one `CancellationToken` (`tokio-util`) per process, passed down through `AppContext` (09) and given to each adapter's `create` in its `AdapterContext` (02), so storage methods take no context. Every loop over files, pages or items checks it.
 - **Standard streams**: results on stdout, diagnostics and logs on stderr (00, section 9.4). The LSP server uses stdout exclusively for protocol messages.
 
@@ -147,7 +147,6 @@ stateDiagram-v2
     [*] --> Created
     Created --> Initializing : initialize request
     Initializing --> Ready : context built, index loaded
-    Initializing --> Stopped : fatal configuration error
     Ready --> Reloading : rulelink.toml or rules source changed
     Reloading --> Ready : new context swapped in
     Reloading --> Degraded : new configuration invalid
@@ -193,14 +192,20 @@ classDiagram
 | `Degraded`     | Served with the last valid context                          | A diagnostic on `rulelink.toml` explains the configuration error                                                                |
 | `Draining`     | New requests rejected                                       | Waits for `TaskTracker` to empty, at most 5 s                                                                                   |
 
+`Initializing` ends when the editor has sent `initialized`; the projects are then opened in the background, side by side. Remotes are contacted one at a time: two projects on one Remote would renew the same session at once. A project that cannot be opened never stops the server: the editor is shown the reason, and the other folders keep working. `Reloading` and `Degraded` come with #140, and waiting for in-flight requests with the first request that takes time.
+
 Shutdown triggers:
 
 | Trigger                                                     | Server |
 | ----------------------------------------------------------- | ------ |
 | LSP `shutdown` then `exit`                                  | LSP    |
 | End of stdin                                                | LSP    |
-| Parent process exited (LSP `processId`, checked every 10 s) | LSP    |
+| Parent process exited (LSP `processId`, told by the system) | LSP    |
 | SIGTERM                                                     | LSP    |
+
+The exit code is 0 for each of these except SIGTERM. The protocol asks for 1 after an `exit` without `shutdown`; here 1 means Findings, and the editor has nothing to do with the difference.
+
+Once the editor has left, the server waits at most 2 s for the projects being opened, so that a session renewed just then is kept. `main` then shuts the runtime down without waiting for its threads: a pending read of the standard input or an address lookup would otherwise keep the process alive after `exit`.
 
 File watching uses the `notify` crate with a 300 ms debounce. Watching is an **Observer**: the watcher publishes `ConfigChanged` and `SourceChanged` events; the server state, the index store (03) and the diagnostics publisher (08) subscribe.
 

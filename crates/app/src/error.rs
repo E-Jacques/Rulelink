@@ -209,6 +209,14 @@ pub enum ConfigError {
     /// The command signs in to a Remote, and the project has none.
     #[error("`rulelink.toml` has no `[remote]` section: add one to sign in to a Remote")]
     NoRemote,
+    /// A program that nobody asked to use this Remote found it in `rulelink.toml`.
+    #[error(
+        "the Rules are on the Remote {url}, which was not used from this machine yet: if you trust it, run `rulelink login` or `rulelink doctor` in the project, then try again"
+    )]
+    UnknownRemote {
+        /// The Remote.
+        url: String,
+    },
     /// An environment variable that chooses how the Remote is used holds an unknown value, or
     /// a token is set for another Remote.
     #[error(transparent)]
