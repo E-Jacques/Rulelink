@@ -6,8 +6,8 @@
 
 Two traps, each with an e2e test:
 
-- tokio's standard input reads on a thread that the runtime waits for when it stops: after `exit`, the process would stay until the editor closes the pipe. The server reads on a plain thread instead.
-- By default an unknown notification stops the main loop. Ours are ignored.
+- tokio's standard input reads on a thread that the runtime waits for when it stops: after `exit`, the process would stay until the editor closes the pipe. `main` ends the runtime with `shutdown_background`, which also covers address lookups.
+- By default an unknown notification stops the main loop. So does a known one it cannot read. Ours are ignored and logged.
 
 ## Interface
 
@@ -19,7 +19,7 @@ Two traps, each with an e2e test:
 ## Misuse
 
 - A change for a document that is not open: ignored, nothing is created.
-- A folder closed while its project opens: the opening is aborted, and a late result for an unknown folder is dropped.
+- A folder closed while its project opens: the opening runs to its end (a renewed session must be saved), and a late result for an unknown folder is dropped.
 - A position past the end of a line or of the text: clamped, as the protocol says for a line.
 
 ## Ownership
@@ -32,6 +32,8 @@ Two traps, each with an e2e test:
 | --- | --- |
 | Command line | No argument; anything else is a usage error, exit code 2 |
 | Folder URI | Only `file:` URIs with a path; others are ignored with a log message |
+| Remote named by a folder | Contacted only if this machine has read it for this project before (`Workspace::open_known`) |
+| Messages | One that cannot be read is logged; a bad change also forgets the document |
 | `rulelink.toml`, Source | Read by `rulelink-app`, with its own checks |
 | Positions | Clamped, never a panic; property-tested |
 | Message length | Not bounded: the peer is the editor that started the process, with the same rights |
@@ -49,6 +51,6 @@ Reused `Workspace::open` and `rules::select`. No other code converts positions.
 | ticket | reuses | missing |
 | --- | --- | --- |
 | #138 | `Documents::text`, positions, the opened project | Column of an Identifier: planned there |
-| #139 | the same, and the failed state of a folder | - |
-| #140 | `Folders::open` to open again | Watching files; clearing a reported error |
+| #139 | the same, and `Folder::Failed` apart from `NotAProject` | - |
+| #140 | `Folders::open` to open again | Watching files; clearing a reported error; keeping the last good project during and after a failed reload |
 | #141 | The error shown by the standard `window/showMessage` | A request or notification for its ready/error status bar item: to add there |
