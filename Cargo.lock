@@ -1827,6 +1827,7 @@ name = "rulelink-lsp"
 version = "0.2.0"
 dependencies = [
  "async-lsp",
+ "futures",
  "proptest",
  "rulelink-app",
  "serde",

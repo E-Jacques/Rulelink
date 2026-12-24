@@ -32,7 +32,7 @@ Two traps, each with an e2e test:
 | --- | --- |
 | Command line | No argument; anything else is a usage error, exit code 2 |
 | Folder URI | Only `file:` URIs with a path; others are ignored with a log message |
-| Remote named by a folder | Contacted only if this machine has read it for this project before (`Workspace::open_known`) |
+| Remote named by a folder | Contacted only if somebody chose to use it on this machine: state read before, session, or token given for it (`Workspace::open_known`) |
 | Messages | One that cannot be read is logged; a bad change also forgets the document |
 | `rulelink.toml`, Source | Read by `rulelink-app`, with its own checks |
 | Positions | Clamped, never a panic; property-tested |

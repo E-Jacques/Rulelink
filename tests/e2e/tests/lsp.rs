@@ -140,23 +140,30 @@ fn a_rules_file_that_cannot_be_used_is_shown() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_remote_is_contacted_only_once_it_was_used_on_this_machine() {
+async fn a_remote_is_contacted_only_once_somebody_chose_to_use_it() {
     let remote = FakeRemote::start().await;
     let project = RemoteRepo::new(&remote);
-    let env = project.env(&project.token());
 
-    let mut server = Server::start(&env);
+    let mut server = Server::start(&project.env(&[]));
     server.handshake(&[project.repo.path()], &Value::Null);
     let shown = server.next_notification("window/showMessage");
     assert_eq!(shown["type"], ERROR);
     assert!(text(&shown).contains("rulelink doctor"), "{shown}");
     assert_eq!(remote.requests().await, Vec::<String>::new());
 
-    assert_eq!(project.run(&["doctor"]).code, 0);
-    let mut server = Server::start(&env);
+    // A token given for this Remote is a choice; so is a state read before, below.
+    let mut server = Server::start(&project.env(&project.token()));
     server.handshake(&[project.repo.path()], &Value::Null);
     let log = server.next_notification("window/logMessage");
     assert!(text(&log).ends_with("project open, Rules: 1"), "{log}");
+
+    let mut server = Server::start(&project.env(&[]));
+    server.handshake(&[project.repo.path()], &Value::Null);
+    let shown = server.next_notification("window/showMessage");
+    assert_eq!(shown["type"], ERROR);
+    assert!(text(&shown).contains("needs credentials"), "{shown}");
+    assert!(text(&shown).contains(&remote.url()), "{shown}");
+    let env = project.env(&[]);
 
     // Gone: the state kept on this machine is used, with a warning.
     drop(remote);
@@ -172,10 +179,14 @@ async fn a_remote_is_contacted_only_once_it_was_used_on_this_machine() {
 fn every_folder_of_the_workspace_is_opened() {
     let (first, second) = (initialised(), initialised());
     let mut server = Server::ready(&[first.path(), second.path()]);
+    // In any order.
+    let logs = [(); 2].map(|()| server.next_notification("window/logMessage"));
     for repo in [first, second] {
-        let log = server.next_notification("window/logMessage");
         let name = repo.path().file_name().expect("a name").to_string_lossy();
-        assert!(text(&log).contains(&*name), "{log}");
+        assert!(
+            logs.iter().any(|log| text(log).contains(&*name)),
+            "{logs:?}"
+        );
     }
 }
 
@@ -205,6 +216,16 @@ fn an_editor_that_knows_one_folder_names_it_as_the_root() {
     server.notify("initialized", &json!({}));
     let log = server.next_notification("window/logMessage");
     assert!(text(&log).contains("project open"), "{log}");
+}
+
+#[test]
+fn an_answer_is_whole_when_the_input_closes_after_the_request() {
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"capabilities":{}}}"#;
+    let input = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+    let run = Repo::new().run_with_input(&["lsp"], &[], &input);
+    assert_eq!(run.code, 0);
+    let (header, answer) = run.stdout.split_once("\r\n\r\n").expect("a message");
+    assert_eq!(header, format!("Content-Length: {}", answer.len()));
 }
 
 #[test]

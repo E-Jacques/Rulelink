@@ -1,9 +1,9 @@
 //! The folders open in the editor. Each one that holds a `rulelink.toml` is a project,
 //! opened in the background so that the editor never waits for it.
 //!
-//! Projects open one after the other: two on one Remote would otherwise renew the same
-//! session at once, and the identity provider may refuse, or revoke, a token used twice. An
-//! opening is never cut short, for the same reason: the renewed session would be lost.
+//! Projects open side by side, so a slow one does not hold up the others. An opening is not
+//! cut short when its folder closes: it may just have renewed the session of a Remote, which
+//! has to be kept.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use async_lsp::lsp_types::Url;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{ConfigError, Error, LoadError, Workspace, rules};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::JoinSet;
 
 /// A project whose Rules can be read.
 #[derive(Debug)]
@@ -30,10 +31,17 @@ pub struct OpenProject {
 /// What came out of opening a folder. The main loop receives it as an event.
 #[derive(Debug)]
 pub struct Opened {
-    /// The folder.
-    pub uri: Url,
+    request: Request,
     /// Its project; `None` if it holds no `rulelink.toml`.
     pub result: Result<Option<OpenProject>, Error>,
+}
+
+/// A folder to open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Request {
+    uri: Url,
+    /// Tells apart two openings of one folder: the first may end last.
+    number: u64,
 }
 
 /// Where a folder is.
@@ -65,8 +73,10 @@ pub enum Told {
 /// The folders open in the editor.
 #[derive(Debug)]
 pub struct Folders {
-    queue: UnboundedSender<(Url, PathBuf)>,
-    by_uri: HashMap<Url, Folder>,
+    queue: UnboundedSender<(Request, PathBuf)>,
+    /// Each folder, with the number of its last opening.
+    by_uri: HashMap<Url, (u64, Folder)>,
+    requested: u64,
 }
 
 impl Folders {
@@ -76,6 +86,7 @@ impl Folders {
         let folders = Self {
             queue: sender,
             by_uri: HashMap::new(),
+            requested: 0,
         };
         (folders, Opener(receiver))
     }
@@ -83,16 +94,20 @@ impl Folders {
     /// Starts opening the project at `root`, the path of `uri`, from its files as they are
     /// when its turn comes.
     pub fn open(&mut self, uri: Url, root: PathBuf) {
-        self.by_uri.insert(uri.clone(), Folder::Opening);
+        self.requested += 1;
+        let number = self.requested;
+        self.by_uri.insert(uri.clone(), (number, Folder::Opening));
         // Refused only while the server stops.
-        let _ = self.queue.send((uri, root));
+        let _ = self.queue.send((Request { uri, number }, root));
     }
 
     /// Records what opening a folder gave, and returns what to tell the person. Nothing for
-    /// a folder closed since.
-    pub fn opened(&mut self, Opened { uri, result }: Opened) -> Vec<Told> {
-        let Some(folder) = self.by_uri.get_mut(&uri) else {
-            return Vec::new();
+    /// a folder closed or opened again since.
+    pub fn opened(&mut self, Opened { request, result }: Opened) -> Vec<Told> {
+        let Request { uri, number } = request;
+        let folder = match self.by_uri.get_mut(&uri) {
+            Some((last, folder)) if *last == number => folder,
+            _ => return Vec::new(),
         };
         let told = told(&name(&uri), &result);
         *folder = match result {
@@ -114,27 +129,28 @@ impl Folders {
     }
 }
 
-/// Opens the projects of a [`Folders`], in the order asked.
+/// Opens the projects of a [`Folders`].
 #[derive(Debug)]
-pub struct Opener(UnboundedReceiver<(Url, PathBuf)>);
+pub struct Opener(UnboundedReceiver<(Request, PathBuf)>);
 
 impl Opener {
-    /// Opens projects until the [`Folders`] is dropped, or `cancel` is set and the current
-    /// one is done. Sends each result to `client` as an [`Opened`].
+    /// Opens projects until the [`Folders`] is dropped and every opening has ended. Sends
+    /// each result to `client` as an [`Opened`].
     pub async fn run(mut self, client: ClientSocket, cancel: CancellationToken) {
-        while let Some((uri, root)) = self.0.recv().await {
-            if cancel.is_cancelled() {
-                return;
-            }
-            let cancel = cancel.clone();
-            // In a task of its own, so that a panic costs one project, not all the next ones.
-            let opening = tokio::spawn(async move { open_project(&root, &cancel).await });
-            let result = opening
-                .await
-                .unwrap_or_else(|cause| Err(Error::Internal(cause.to_string())));
-            // Refused once the server has stopped.
-            let _ = client.emit(Opened { uri, result });
+        let mut openings = JoinSet::new();
+        while let Some((request, root)) = self.0.recv().await {
+            let (client, cancel) = (client.clone(), cancel.clone());
+            openings.spawn(async move {
+                // In a task of its own, so that a panic is told too.
+                let opening = tokio::spawn(async move { open_project(&root, &cancel).await });
+                let result = opening
+                    .await
+                    .unwrap_or_else(|cause| Err(Error::Internal(cause.to_string())));
+                // Refused once the server has stopped.
+                let _ = client.emit(Opened { request, result });
+            });
         }
+        while openings.join_next().await.is_some() {}
     }
 }
 
@@ -201,16 +217,29 @@ mod tests {
         Url::parse("file:///project").unwrap_or_else(|e| panic!("{e}"))
     }
 
+    fn opened(number: u64, result: Result<Option<OpenProject>, Error>) -> Opened {
+        let request = Request { uri: uri(), number };
+        Opened { request, result }
+    }
+
     #[test]
     fn a_folder_closed_while_it_opens_says_nothing() {
         let (mut folders, _opener) = Folders::new();
         folders.open(uri(), PathBuf::from("/project"));
         folders.close(&uri());
-        let late = Opened {
-            uri: uri(),
-            result: Err(Error::Internal("late".to_owned())),
-        };
-        assert_eq!(folders.opened(late), []);
+        let late = Err(Error::Internal("late".to_owned()));
+        assert_eq!(folders.opened(opened(1, late)), []);
+    }
+
+    #[test]
+    fn only_the_last_opening_of_a_folder_counts() {
+        let (mut folders, _opener) = Folders::new();
+        folders.open(uri(), PathBuf::from("/project"));
+        folders.close(&uri());
+        folders.open(uri(), PathBuf::from("/project"));
+        assert_eq!(folders.opened(opened(2, Ok(None))).len(), 1);
+        let late = Err(Error::Internal("late".to_owned()));
+        assert_eq!(folders.opened(opened(1, late)), []);
     }
 
     #[tokio::test]
@@ -224,11 +253,11 @@ mod tests {
 
         let (mut folders, _opener) = Folders::new();
         folders.open(uri(), dir.path().to_path_buf());
-        let told = folders.opened(Opened { uri: uri(), result });
+        let told = folders.opened(opened(1, result));
         assert!(matches!(told.as_slice(), [Told::Log(_)]), "{told:?}");
         assert!(matches!(
             folders.by_uri.get(&uri()),
-            Some(Folder::Project(project)) if !project.workspace.is_remote()
+            Some((_, Folder::Project(project))) if !project.workspace.is_remote()
         ));
     }
 }

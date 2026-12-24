@@ -192,7 +192,7 @@ classDiagram
 | `Degraded`     | Served with the last valid context                          | A diagnostic on `rulelink.toml` explains the configuration error                                                                |
 | `Draining`     | New requests rejected                                       | Waits for `TaskTracker` to empty, at most 5 s                                                                                   |
 
-`Initializing` ends when the editor has sent `initialized`; the projects are then opened in the background, one after the other: two on one Remote would renew the same session at once. A project that cannot be opened never stops the server: the editor is shown the reason, and the other folders keep working. `Reloading` and `Degraded` come with #140, and waiting for in-flight requests with the first request that takes time.
+`Initializing` ends when the editor has sent `initialized`; the projects are then opened in the background, side by side. Remotes are contacted one at a time: two projects on one Remote would renew the same session at once. A project that cannot be opened never stops the server: the editor is shown the reason, and the other folders keep working. `Reloading` and `Degraded` come with #140, and waiting for in-flight requests with the first request that takes time.
 
 Shutdown triggers:
 
@@ -205,7 +205,7 @@ Shutdown triggers:
 
 The exit code is 0 for each of these except SIGTERM. The protocol asks for 1 after an `exit` without `shutdown`; here 1 means Findings, and the editor has nothing to do with the difference.
 
-Once the editor has left, the server waits at most 2 s for the project being opened, so that a session renewed just then is kept. `main` then shuts the runtime down without waiting for its threads: a pending read of the standard input or an address lookup would otherwise keep the process alive after `exit`.
+Once the editor has left, the server waits at most 2 s for the projects being opened, so that a session renewed just then is kept. `main` then shuts the runtime down without waiting for its threads: a pending read of the standard input or an address lookup would otherwise keep the process alive after `exit`.
 
 File watching uses the `notify` crate with a 300 ms debounce. Watching is an **Observer**: the watcher publishes `ConfigChanged` and `SourceChanged` events; the server state, the index store (03) and the diagnostics publisher (08) subscribe.
 

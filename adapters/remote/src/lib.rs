@@ -158,11 +158,12 @@ pub async fn connect(settings: RemoteSettings) -> Result<Connected, RemoteError>
     })
 }
 
-/// Whether this machine has read the state of the project `settings` names before, so that
-/// somebody here chose to use this Remote. Contacts nothing.
+/// Whether somebody chose to use the Remote `settings` names on this machine: its state was
+/// read for this project before, `RULELINK_TOKEN` is given for it, or there is a session of
+/// `rulelink login`. Contacts nothing.
 #[must_use]
 pub fn is_known(settings: &RemoteSettings) -> bool {
-    Cache::of(settings).read(settings.url.as_str()).is_some()
+    Cache::of(settings).read(settings.url.as_str()).is_some() || auth::is_chosen(settings)
 }
 
 /// The HTTP client for the Remote `settings` names.

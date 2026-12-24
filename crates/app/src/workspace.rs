@@ -14,6 +14,7 @@ use rulelink_adapter_sdk::{
 };
 use rulelink_check::Levels;
 use rulelink_config::{AdapterCatalog, SourceEntry, Storage};
+use tokio::sync::Mutex;
 
 use crate::project::{LocalProject, Project, RemoteProject};
 use crate::{ConfigError, Error};
@@ -81,11 +82,22 @@ pub(crate) fn remote_settings(
     }
 }
 
-/// Reads the state of the Remote, if `trusted` accepts it. Contacts nothing otherwise.
+/// Held while connecting. A process may open several projects: two on one Remote would renew
+/// the same session at once, and the identity provider may refuse, or revoke, a token used
+/// twice.
+static CONNECTING: Mutex<()> = Mutex::const_new(());
+
+/// Reads the state of the Remote, if `trusted` accepts it. Contacts nothing otherwise, nor
+/// once `cancel` is set.
 async fn connect_if(
     remote: RemoteSettings,
     trusted: impl Fn(&RemoteSettings) -> bool,
+    cancel: &CancellationToken,
 ) -> Result<Connected, Error> {
+    let _alone = CONNECTING.lock().await;
+    if cancel.is_cancelled() {
+        return Err(Error::Interrupted("the project was not opened".to_owned()));
+    }
     if !trusted(&remote) {
         let url = remote.url.to_string();
         return Err(ConfigError::UnknownRemote { url }.into());
@@ -121,7 +133,7 @@ impl Workspace {
     }
 
     /// As [`open`](Self::open), for a program that opens a project nobody chose to trust, as
-    /// an editor does with any folder: a Remote this machine never read for this project is
+    /// an editor does with any folder: a Remote that nobody chose to use on this machine is
     /// not contacted.
     ///
     /// # Errors
@@ -154,7 +166,7 @@ impl Workspace {
             }),
             Storage::Remote => {
                 let remote = RemoteSettings::from_config(&settings)?;
-                let connected = connect_if(remote, trusted).await?;
+                let connected = connect_if(remote, trusted, cancel).await?;
                 notices = connected.notices;
                 Box::new(RemoteProject::new(
                     &context.project_root,

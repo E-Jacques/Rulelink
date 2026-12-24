@@ -211,7 +211,7 @@ pub enum ConfigError {
     NoRemote,
     /// A program that nobody asked to use this Remote found it in `rulelink.toml`.
     #[error(
-        "the Rules are on the Remote {url}, which was never used for this project on this machine: if you trust it, run `rulelink doctor` in the project once, then try again"
+        "the Rules are on the Remote {url}, which was not used from this machine yet: if you trust it, run `rulelink login` or `rulelink doctor` in the project, then try again"
     )]
     UnknownRemote {
         /// The Remote.

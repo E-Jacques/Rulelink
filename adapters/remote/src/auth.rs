@@ -79,6 +79,13 @@ pub(crate) async fn find(
     Err(none_found(settings, expired))
 }
 
+/// Whether the person gave credentials for this Remote: a token that names it, or a session.
+pub(crate) fn is_chosen(settings: &RemoteSettings) -> bool {
+    let token = variable(TOKEN_VARIABLE).is_some()
+        && check_scope(settings, variable(TOKEN_URL_VARIABLE).as_deref()).is_ok();
+    token || Store::of(settings).is_ok_and(|store| store.load().is_some())
+}
+
 /// The credentials of the session of `rulelink login`, renewed if it has expired; else why
 /// an expired one could not be, if there is one.
 async fn session(
