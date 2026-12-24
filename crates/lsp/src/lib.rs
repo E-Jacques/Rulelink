@@ -8,5 +8,6 @@ mod folders;
 mod positions;
 mod server;
 mod session;
+mod stdout;
 
 pub use server::LspEntrypoint;

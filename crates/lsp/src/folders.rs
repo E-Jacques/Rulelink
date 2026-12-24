@@ -13,6 +13,7 @@ use async_lsp::ClientSocket;
 use async_lsp::lsp_types::Url;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{ConfigError, Error, LoadError, Workspace, rules};
+use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
 
@@ -141,8 +142,12 @@ impl Opener {
         while let Some((request, root)) = self.0.recv().await {
             let (client, cancel) = (client.clone(), cancel.clone());
             openings.spawn(async move {
-                // In a task of its own, so that a panic is told too.
-                let opening = tokio::spawn(async move { open_project(&root, &cancel).await });
+                // Reading files, or asking a keychain, blocks: away from the threads that
+                // everything else needs. A panic there is told too.
+                let runtime = Handle::current();
+                let opening = tokio::task::spawn_blocking(move || {
+                    runtime.block_on(open_project(&root, &cancel))
+                });
                 let result = opening
                     .await
                     .unwrap_or_else(|cause| Err(Error::Internal(cause.to_string())));

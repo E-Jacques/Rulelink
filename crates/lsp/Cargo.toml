@@ -17,7 +17,7 @@ async-lsp.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "io-std", "sync", "time"] }
+tokio = { workspace = true, features = ["rt", "io-std", "macros", "sync", "time"] }
 tokio-util.workspace = true
 tower-layer.workspace = true
 

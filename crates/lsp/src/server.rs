@@ -5,7 +5,6 @@ use async_lsp::client_monitor::ClientProcessMonitorLayer;
 use async_lsp::panic::CatchUnwindLayer;
 use async_lsp::server::LifecycleLayer;
 use async_lsp::{Error as LoopError, MainLoop};
-use futures::io::AllowStdIo;
 use rulelink_app::Error;
 use rulelink_app::runtime::{
     AppContext, CancellationToken, Entrypoint, Outcome, ShutdownReason, TelemetryConfig, UsageError,
@@ -14,14 +13,14 @@ use tokio_util::compat::TokioAsyncReadCompatExt;
 use tower_layer::Layer;
 
 use crate::folders::Folders;
-use crate::session;
+use crate::{session, stdout};
 
 /// What `async-lsp` reports when the process of the editor ends. It has no variant of its
 /// own; an end-to-end test fails if the words change.
 const CLIENT_EXITED: &str = "Client process exited";
 
-/// Longest wait, once the editor has left, for the projects being opened: a session renewed
-/// just then has to be kept.
+/// Longest wait, once the editor has left, for the projects being opened (a session
+/// renewed just then has to be kept) and for the last messages to be written.
 const FAREWELL: Duration = Duration::from_secs(2);
 
 /// `Entrypoint` of the `rulelink lsp` subcommand.
@@ -89,15 +88,13 @@ async fn serve(cancel: &CancellationToken) -> Result<(), Error> {
         LifecycleLayer::default().layer(ClientProcessMonitorLayer::new(client).layer(session))
     });
     let opening = tokio::spawn(opener.run(client, cancel.clone()));
-    // Written at once: tokio would leave it to another thread, and an answer could be cut
-    // when the input closes just after the request.
-    let output = AllowStdIo::new(std::io::stdout());
+    let (output, writing) = stdout::write();
     let outcome = server
         .run_buffered(tokio::io::stdin().compat(), output)
         .await;
     cancel.cancel();
     // Out of time or not, there is nobody left to tell.
-    let _ = tokio::time::timeout(FAREWELL, opening).await;
+    let _ = tokio::time::timeout(FAREWELL, async { tokio::join!(opening, writing) }).await;
     match outcome {
         Err(error) if !has_left(&error) => Err(Error::Internal(format!(
             "the exchange with the editor failed: {error}"
