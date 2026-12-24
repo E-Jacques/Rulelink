@@ -36,12 +36,14 @@ The MVP deliberately stays CLI-only; `explain` and `where --format vimgrep` alre
 
 ## 3. Technical constraints
 
-- Rust server with `tower-lsp-server` (or `async-lsp`), over stdio. One instance per workspace root; multi-root workspaces supported.
+- Rust server with `async-lsp`, over stdio. It handles notifications one by one in the order received, which incremental document changes need. One process per editor; each workspace folder that directly holds a `rulelink.toml` is a project, opened on its own, so one that fails does not affect the others.
 - Shared in-memory index (`Arc<LinkIndex>`), updated file by file (03, section 5.3). Target: hover and completion under 50 ms.
 - The server combines the content of open (unsaved) buffers with the disk: diagnostics reflect what the user is typing.
 - Expensive diagnostics (`orphan-rule`, which depends on the whole repository) are recomputed after a debounce delay (default: 500 ms after the last keystroke).
 - The VS Code extension is published as one VSIX per platform (`linux-x64`, `darwin-arm64`, `win32-x64`...) with the binary bundled. The `rulelink.path` setting allows an installed binary to be used instead.
-- No network calls from the LSP server. A remote source goes through the snapshot (02).
+- No network call while answering a request. With a [Remote](../adr/0009-a-remote-holds-the-source-levels-and-results.md), the server reads it, or its cache, when it opens the project, in the background.
+
+Built so far (#137): the handshake, the projects, the open documents and the position conversions. The rest of this file is the design of what follows.
 
 ## 4. Detailed design
 
@@ -84,7 +86,7 @@ classDiagram
 ```
 
 - `RulelinkLsp` **adapts** the LSP protocol to the `Rulelink` facade (09).
-- `LspMapper` converts domain types (1-based lines, columns in characters) to LSP types (0-based lines, columns in UTF-16 code units by default). This is a classic source of bugs: it is isolated and covered by property tests.
+- `LspMapper` converts domain types (1-based lines, columns in characters) to LSP types (0-based lines, columns in UTF-16 code units by default). This is a classic source of bugs: it is isolated and covered by property tests. In the code, this is the `positions` module of `rulelink-lsp`. LSP also ends a line at a lone carriage return, which the Annotation scan does not, so conversions go through the byte offset.
 
 ### 4.2 Reactivity — **Observer**
 
@@ -198,7 +200,7 @@ Recommendation: LSP4IJ, to cover IntelliJ IDEA Community, which part of the Java
 
 | Entry point         | Description                                                             | Release |
 | ------------------- | ----------------------------------------------------------------------- | ------- |
-| `rulelink lsp`      | Starts the server over stdio. Options: `--log-file <F>`, `--root <DIR>` | V1      |
+| `rulelink lsp`      | Starts the server over stdio. It takes no option yet; `--log-file <F>` and `--root <DIR>` are planned | V1      |
 | `vscode-rulelink`   | VS Code Marketplace and Open VSX extension                              | V1      |
 | `intellij-rulelink` | JetBrains Marketplace plugin                                            | V2      |
 | Other editors       | Neovim, Helix, Zed, Emacs: documented LSP configuration, no extension   | V1      |

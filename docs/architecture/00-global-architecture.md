@@ -56,7 +56,7 @@ The drivers below come straight from the brief:
 | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Installs anywhere              | Single static binary (Linux musl, macOS, Windows), no JVM or Node                                         |
 | Fast code scanning             | `ignore` and `grep-searcher` crates from ripgrep: parallel traversal that honours `.gitignore`            |
-| One core, several entry points | The same library serves the CLI and the LSP server (`tower-lsp-server`)                                   |
+| One core, several entry points | The same library serves the CLI and the LSP server (`async-lsp`)                                   |
 | Public format                  | `serde` for serialisation, `schemars` to generate the JSON Schema from the types                          |
 | Determinism                    | No garbage collector or reflection, ordered collections (`BTreeMap`, `IndexMap`)                          |
 | Distribution                   | `cargo-dist`: GitHub releases and npm package in the MVP; shell and PowerShell installers, Homebrew in V1 |
@@ -113,7 +113,7 @@ flowchart LR
 flowchart TB
     subgraph EP["Entry points"]
         CLI["rulelink CLI<br/>Rust, clap"]
-        LSP["rulelink lsp<br/>Rust, tower-lsp-server"]
+        LSP["rulelink lsp<br/>Rust, async-lsp"]
         GHA["GitHub Action / GitLab CI component"]
         VSC["VS Code extension<br/>TypeScript"]
         IJ["IntelliJ extension<br/>Kotlin, V2"]

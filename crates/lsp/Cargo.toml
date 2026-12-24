@@ -12,5 +12,13 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-thiserror.workspace = true
 rulelink-app.workspace = true
+async-lsp.workspace = true
+futures.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tower-layer.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros"] }
