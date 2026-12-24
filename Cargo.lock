@@ -1827,11 +1827,13 @@ name = "rulelink-lsp"
 version = "0.2.0"
 dependencies = [
  "async-lsp",
- "futures",
  "proptest",
  "rulelink-app",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tower-layer",
 ]
 
@@ -2350,6 +2352,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "libc",
  "pin-project-lite",

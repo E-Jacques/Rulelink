@@ -14,8 +14,10 @@ workspace = true
 [dependencies]
 rulelink-app.workspace = true
 async-lsp.workspace = true
-futures.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "io-std", "sync", "time"] }
+tokio-util.workspace = true
 tower-layer.workspace = true
 
 [dev-dependencies]

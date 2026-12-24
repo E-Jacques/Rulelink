@@ -158,6 +158,13 @@ pub async fn connect(settings: RemoteSettings) -> Result<Connected, RemoteError>
     })
 }
 
+/// Whether this machine has read the state of the project `settings` names before, so that
+/// somebody here chose to use this Remote. Contacts nothing.
+#[must_use]
+pub fn is_known(settings: &RemoteSettings) -> bool {
+    Cache::of(settings).read(settings.url.as_str()).is_some()
+}
+
 /// The HTTP client for the Remote `settings` names.
 fn client(settings: &RemoteSettings) -> Result<Http, RemoteError> {
     Http::new().map_err(|cause| RemoteError::Unreachable {

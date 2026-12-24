@@ -1,14 +1,19 @@
 //! The folders open in the editor. Each one that holds a `rulelink.toml` is a project,
 //! opened in the background so that the editor never waits for it.
+//!
+//! Projects open one after the other: two on one Remote would otherwise renew the same
+//! session at once, and the identity provider may refuse, or revoke, a token used twice. An
+//! opening is never cut short, for the same reason: the renewed session would be lost.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_lsp::ClientSocket;
 use async_lsp::lsp_types::Url;
 use rulelink_app::runtime::CancellationToken;
 use rulelink_app::{ConfigError, Error, LoadError, Workspace, rules};
-use tokio::task::AbortHandle;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// A project whose Rules can be read.
 #[derive(Debug)]
@@ -35,13 +40,15 @@ pub struct Opened {
 #[derive(Debug)]
 enum Folder {
     /// Being read.
-    Opening(AbortHandle),
+    Opening,
     /// Read.
     Project(
-        #[cfg_attr(not(test), expect(dead_code, reason = "read by hover, #138"))] Box<OpenProject>,
+        #[cfg_attr(not(test), expect(dead_code, reason = "read by hover, #138"))] Arc<OpenProject>,
     ),
-    /// Not a project, or one that cannot be opened.
-    Unavailable,
+    /// Not a project.
+    NotAProject,
+    /// A project that cannot be opened.
+    Failed,
 }
 
 /// What to tell the person at the editor.
@@ -58,36 +65,27 @@ pub enum Told {
 /// The folders open in the editor.
 #[derive(Debug)]
 pub struct Folders {
-    client: ClientSocket,
-    cancel: CancellationToken,
+    queue: UnboundedSender<(Url, PathBuf)>,
     by_uri: HashMap<Url, Folder>,
 }
 
 impl Folders {
-    /// No folder. What opening one gives is sent to `client` as an [`Opened`].
-    pub fn new(client: ClientSocket, cancel: CancellationToken) -> Self {
-        Self {
-            client,
-            cancel,
+    /// No folder, and the [`Opener`] that opens those added later.
+    pub fn new() -> (Self, Opener) {
+        let (sender, receiver) = unbounded_channel();
+        let folders = Self {
+            queue: sender,
             by_uri: HashMap::new(),
-        }
+        };
+        (folders, Opener(receiver))
     }
 
     /// Starts opening the project at `root`, the path of `uri`, from its files as they are
-    /// now. An opening of the same folder still running is dropped.
+    /// when its turn comes.
     pub fn open(&mut self, uri: Url, root: PathBuf) {
-        self.close(&uri);
-        let (client, cancel, folder) = (self.client.clone(), self.cancel.clone(), uri.clone());
-        let opening = tokio::spawn(async move {
-            let result = open_project(root, &cancel).await;
-            // Refused once the server has stopped.
-            let _ = client.emit(Opened {
-                uri: folder,
-                result,
-            });
-        });
-        self.by_uri
-            .insert(uri, Folder::Opening(opening.abort_handle()));
+        self.by_uri.insert(uri.clone(), Folder::Opening);
+        // Refused only while the server stops.
+        let _ = self.queue.send((uri, root));
     }
 
     /// Records what opening a folder gave, and returns what to tell the person. Nothing for
@@ -98,16 +96,44 @@ impl Folders {
         };
         let told = told(&name(&uri), &result);
         *folder = match result {
-            Ok(Some(project)) => Folder::Project(Box::new(project)),
-            Ok(None) | Err(_) => Folder::Unavailable,
+            Ok(Some(project)) => Folder::Project(Arc::new(project)),
+            Ok(None) => Folder::NotAProject,
+            Err(_) => Folder::Failed,
         };
         told
     }
 
     /// Forgets a folder.
     pub fn close(&mut self, uri: &Url) {
-        if let Some(Folder::Opening(opening)) = self.by_uri.remove(uri) {
-            opening.abort();
+        self.by_uri.remove(uri);
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.by_uri.len()
+    }
+}
+
+/// Opens the projects of a [`Folders`], in the order asked.
+#[derive(Debug)]
+pub struct Opener(UnboundedReceiver<(Url, PathBuf)>);
+
+impl Opener {
+    /// Opens projects until the [`Folders`] is dropped, or `cancel` is set and the current
+    /// one is done. Sends each result to `client` as an [`Opened`].
+    pub async fn run(mut self, client: ClientSocket, cancel: CancellationToken) {
+        while let Some((uri, root)) = self.0.recv().await {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let cancel = cancel.clone();
+            // In a task of its own, so that a panic costs one project, not all the next ones.
+            let opening = tokio::spawn(async move { open_project(&root, &cancel).await });
+            let result = opening
+                .await
+                .unwrap_or_else(|cause| Err(Error::Internal(cause.to_string())));
+            // Refused once the server has stopped.
+            let _ = client.emit(Opened { uri, result });
         }
     }
 }
@@ -137,11 +163,14 @@ fn name(uri: &Url) -> String {
 }
 
 /// Opens the project at `root` and reads its Rules; `None` if there is no `rulelink.toml`.
+///
+/// Opening a folder in an editor is not a decision to trust it: a Remote this machine does
+/// not know is refused, not contacted.
 async fn open_project(
-    root: PathBuf,
+    root: &Path,
     cancel: &CancellationToken,
 ) -> Result<Option<OpenProject>, Error> {
-    let opened = match Workspace::open(&root, cancel).await {
+    let opened = match Workspace::open_known(root, cancel).await {
         Err(Error::Config(ConfigError::Load(LoadError::NotFound(_)))) => return Ok(None),
         opened => opened?,
     };
@@ -168,17 +197,13 @@ async fn open_project(
 mod tests {
     use super::*;
 
-    fn folders() -> Folders {
-        Folders::new(ClientSocket::new_closed(), CancellationToken::default())
-    }
-
     fn uri() -> Url {
         Url::parse("file:///project").unwrap_or_else(|e| panic!("{e}"))
     }
 
-    #[tokio::test]
-    async fn a_folder_closed_while_it_opens_says_nothing() {
-        let mut folders = folders();
+    #[test]
+    fn a_folder_closed_while_it_opens_says_nothing() {
+        let (mut folders, _opener) = Folders::new();
         folders.open(uri(), PathBuf::from("/project"));
         folders.close(&uri());
         let late = Opened {
@@ -195,9 +220,9 @@ mod tests {
         rulelink_app::init::init(dir.path(), "RULE", &cancel)
             .await
             .unwrap_or_else(|e| panic!("{e}"));
-        let result = open_project(dir.path().to_path_buf(), &cancel).await;
+        let result = open_project(dir.path(), &cancel).await;
 
-        let mut folders = folders();
+        let (mut folders, _opener) = Folders::new();
         folders.open(uri(), dir.path().to_path_buf());
         let told = folders.opened(Opened { uri: uri(), result });
         assert!(matches!(told.as_slice(), [Told::Log(_)]), "{told:?}");

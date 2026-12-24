@@ -41,7 +41,7 @@ The MVP deliberately stays CLI-only; `explain` and `where --format vimgrep` alre
 - The server combines the content of open (unsaved) buffers with the disk: diagnostics reflect what the user is typing.
 - Expensive diagnostics (`orphan-rule`, which depends on the whole repository) are recomputed after a debounce delay (default: 500 ms after the last keystroke).
 - The VS Code extension is published as one VSIX per platform (`linux-x64`, `darwin-arm64`, `win32-x64`...) with the binary bundled. The `rulelink.path` setting allows an installed binary to be used instead.
-- No network call while answering a request. With a [Remote](../adr/0009-a-remote-holds-the-source-levels-and-results.md), the server reads it, or its cache, when it opens the project, in the background.
+- No network call while answering a request. With a [Remote](../adr/0009-a-remote-holds-the-source-levels-and-results.md), the server reads it, or its cache, when it opens the project, in the background. It never contacts a Remote that this machine has not read for this project before: opening a cloned repository in an editor is not a decision to trust the server it names.
 
 Built so far (#137): the handshake, the projects, the open documents and the position conversions. The rest of this file is the design of what follows.
 

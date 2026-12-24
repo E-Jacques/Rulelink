@@ -1,8 +1,11 @@
 //! `rulelink lsp`: the language server, through the built binary and a test editor.
 
+#[path = "support/fake_remote.rs"]
+mod fake_remote;
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
 
+use fake_remote::{FakeRemote, RemoteRepo};
 use lsp_client::{Server, folder, uri};
 use rulelink_e2e::Repo;
 use serde_json::{Value, json};
@@ -13,6 +16,8 @@ const SERVER_NOT_INITIALIZED: i64 = -32002;
 const INVALID_REQUEST: i64 = -32600;
 /// `MessageType.Error` of the protocol.
 const ERROR: i64 = 1;
+/// `MessageType.Warning` of the protocol.
+const WARNING: i64 = 2;
 
 fn initialised() -> Repo {
     let repo = Repo::new();
@@ -134,26 +139,54 @@ fn a_rules_file_that_cannot_be_used_is_shown() {
     }
 }
 
-#[test]
-fn a_remote_that_cannot_be_read_is_shown() {
-    let repo = Repo::new();
-    // Nothing listens on port 1, and there is no state from an earlier run.
-    let config =
-        "version = 1\n\n[remote]\nurl = \"https://127.0.0.1:1\"\ntenant = \"t\"\nproject = \"p\"\n";
-    repo.write("rulelink.toml", config);
-    let home = repo.path().join("home").display().to_string();
-    let mut server = Server::start(&[
-        ("HOME", home.clone()),
-        ("XDG_CACHE_HOME", home.clone()),
-        ("LOCALAPPDATA", home),
-        ("RULELINK_SESSION_STORE", "file".to_owned()),
-        ("RULELINK_TOKEN", "token".to_owned()),
-        ("RULELINK_TOKEN_URL", "https://127.0.0.1:1".to_owned()),
-    ]);
-    server.handshake(&[repo.path()], &Value::Null);
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_is_contacted_only_once_it_was_used_on_this_machine() {
+    let remote = FakeRemote::start().await;
+    let project = RemoteRepo::new(&remote);
+    let env = project.env(&project.token());
+
+    let mut server = Server::start(&env);
+    server.handshake(&[project.repo.path()], &Value::Null);
     let shown = server.next_notification("window/showMessage");
     assert_eq!(shown["type"], ERROR);
-    assert!(text(&shown).contains("127.0.0.1:1"), "{shown}");
+    assert!(text(&shown).contains("rulelink doctor"), "{shown}");
+    assert_eq!(remote.requests().await, Vec::<String>::new());
+
+    assert_eq!(project.run(&["doctor"]).code, 0);
+    let mut server = Server::start(&env);
+    server.handshake(&[project.repo.path()], &Value::Null);
+    let log = server.next_notification("window/logMessage");
+    assert!(text(&log).ends_with("project open, Rules: 1"), "{log}");
+
+    // Gone: the state kept on this machine is used, with a warning.
+    drop(remote);
+    let mut server = Server::start(&env);
+    server.handshake(&[project.repo.path()], &Value::Null);
+    let shown = server.next_notification("window/showMessage");
+    assert_eq!(shown["type"], WARNING);
+    let log = server.next_notification("window/logMessage");
+    assert!(text(&log).ends_with("project open, Rules: 1"), "{log}");
+}
+
+#[test]
+fn every_folder_of_the_workspace_is_opened() {
+    let (first, second) = (initialised(), initialised());
+    let mut server = Server::ready(&[first.path(), second.path()]);
+    for repo in [first, second] {
+        let log = server.next_notification("window/logMessage");
+        let name = repo.path().file_name().expect("a name").to_string_lossy();
+        assert!(text(&log).contains(&*name), "{log}");
+    }
+}
+
+#[test]
+fn a_message_that_cannot_be_read_does_not_stop_the_server() {
+    let mut server = Server::ready(&[]);
+    let document = json!({ "uri": "not a uri", "languageId": "x", "version": 1, "text": "" });
+    server.notify("textDocument/didOpen", &json!({ "textDocument": document }));
+    let log = server.next_notification("window/logMessage");
+    assert!(text(&log).contains("textDocument/didOpen"), "{log}");
+    server.request("shutdown", &Value::Null);
 }
 
 #[test]

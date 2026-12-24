@@ -26,8 +26,8 @@ vim.lsp.enable("rulelink")
 ## What the editor receives
 
 - Each folder open in the editor is one project, if it directly contains a `rulelink.toml`. A folder without one is ignored.
-- When a project cannot be opened, the editor shows an error with the folder and the reason, the same as [`rulelink doctor`](doctor.md) gives. The other folders keep working. Fix the problem, then restart the server.
-- With a [Remote](../remote/README.md), the server reads it once, when it opens the project, and warns when it uses the state kept on this machine instead.
+- When a project cannot be opened, the editor shows an error with the folder and the reason, as [`rulelink doctor`](doctor.md) gives it, or [`rulelink check`](check.md) for a rules file that does not hold Rules in the expected shape. The other folders keep working. Fix the problem, then restart the server.
+- With a [Remote](../remote/README.md), the server reads it once, when it opens the project, and warns when it uses the state kept on this machine instead. A Remote that was never used for this project on your machine is not contacted, because opening a folder does not mean that you trust it: run `rulelink doctor` in the project once, then restart the server.
 
 The server stops when the editor asks for it, closes the standard input, or ends without a word.
 
@@ -42,5 +42,5 @@ The server stops when the editor asks for it, closes the standard input, or ends
 ## See also
 
 - [`rulelink doctor`](doctor.md)
-- [`rulelink explain`](explain.md)
+- [`rulelink check`](check.md)
 - [Configuration](../concepts/configuration.md)

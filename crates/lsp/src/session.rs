@@ -2,15 +2,18 @@
 
 use std::ops::ControlFlow;
 
+use async_lsp::lsp_types::notification::Notification;
 use async_lsp::lsp_types::{
+    DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     InitializeParams, InitializeResult, LogMessageParams, MessageType, OneOf, ServerCapabilities,
-    ServerInfo, ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind,
-    TextDocumentSyncOptions, Url, WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
-    notification, request,
+    ServerInfo, ShowMessageParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Url,
+    WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities, notification, request,
 };
 use async_lsp::router::Router;
-use async_lsp::{ClientSocket, ResponseError};
-use rulelink_app::runtime::CancellationToken;
+use async_lsp::{AnyNotification, ClientSocket, ResponseError};
+use serde::Deserialize;
+use serde_json::{Value, from_value};
 
 use crate::documents::Documents;
 use crate::folders::{Folders, Opened, Told};
@@ -24,16 +27,22 @@ pub struct Session {
     documents: Documents,
 }
 
-/// Whether the server goes on after a notification.
-type Handled = ControlFlow<async_lsp::Result<()>>;
+/// The part of `textDocument/didChange` the server reads. The version is left out: clients
+/// of an older protocol may send none.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Changed {
+    text_document: TextDocumentIdentifier,
+    content_changes: Vec<TextDocumentContentChangeEvent>,
+}
 
 /// The handlers of every message the server understands. Notifications are handled one at a
 /// time, in the order the editor sent them.
-pub fn router(client: ClientSocket, cancel: CancellationToken) -> Router<Session, ResponseError> {
+pub fn router(client: ClientSocket, folders: Folders) -> Router<Session, ResponseError> {
     let mut router = Router::new(Session {
-        folders: Folders::new(client.clone(), cancel),
         client,
         waiting: Vec::new(),
+        folders,
         documents: Documents::default(),
     });
     router
@@ -46,51 +55,62 @@ pub fn router(client: ClientSocket, cancel: CancellationToken) -> Router<Session
             session.folder_opened(opened);
             ControlFlow::Continue(())
         })
-        // The protocol has many the server has no use for: they are no reason to stop.
-        .unhandled_notification(|_, _| ControlFlow::Continue(()));
-    follow_folders(&mut router);
-    follow_documents(&mut router);
-    router
-}
-
-fn follow_folders(router: &mut Router<Session, ResponseError>) {
-    router
-        .notification::<notification::Initialized>(|session, _| -> Handled {
-            for uri in std::mem::take(&mut session.waiting) {
-                session.open_folder(uri);
-            }
-            ControlFlow::Continue(())
-        })
-        .notification::<notification::DidChangeWorkspaceFolders>(|session, params| {
-            for folder in params.event.removed {
-                session.folders.close(&folder.uri);
-            }
-            for folder in params.event.added {
-                session.open_folder(folder.uri);
+        // Every notification comes here: the router's own handlers stop the server when they
+        // cannot read one, and the editor would lose it for a document it need not follow.
+        .unhandled_notification(|session, AnyNotification { method, params, .. }| {
+            if let Err(cause) = session.notified(&method, params) {
+                session.tell(Told::Log(format!(
+                    "{method} cannot be read, ignored: {cause}"
+                )));
             }
             ControlFlow::Continue(())
         });
-}
-
-fn follow_documents(router: &mut Router<Session, ResponseError>) {
     router
-        .notification::<notification::DidOpenTextDocument>(|session, params| {
-            let document = params.text_document;
-            session.documents.open(document.uri, document.text);
-            ControlFlow::Continue(())
-        })
-        .notification::<notification::DidChangeTextDocument>(|session, params| {
-            let uri = params.text_document.uri;
-            session.documents.change(&uri, params.content_changes);
-            ControlFlow::Continue(())
-        })
-        .notification::<notification::DidCloseTextDocument>(|session, params| {
-            session.documents.close(&params.text_document.uri);
-            ControlFlow::Continue(())
-        });
 }
 
 impl Session {
+    /// Handles a notification. One the server has no use for does nothing.
+    fn notified(&mut self, method: &str, params: Value) -> serde_json::Result<()> {
+        match method {
+            notification::Initialized::METHOD => {
+                for uri in std::mem::take(&mut self.waiting) {
+                    self.open_folder(uri);
+                }
+            }
+            notification::DidChangeWorkspaceFolders::METHOD => {
+                let DidChangeWorkspaceFoldersParams { event } = from_value(params)?;
+                for folder in event.removed {
+                    self.folders.close(&folder.uri);
+                }
+                for folder in event.added {
+                    self.open_folder(folder.uri);
+                }
+            }
+            notification::DidOpenTextDocument::METHOD => {
+                let opened: DidOpenTextDocumentParams = from_value(params)?;
+                let document = opened.text_document;
+                self.documents.open(document.uri, document.text);
+            }
+            notification::DidChangeTextDocument::METHOD => {
+                let document = params["textDocument"]["uri"].as_str().map(Url::parse);
+                let changed: Changed = from_value(params).inspect_err(|_| {
+                    // Its text is no longer the one the editor shows.
+                    if let Some(Ok(uri)) = document {
+                        self.documents.close(&uri);
+                    }
+                })?;
+                let uri = changed.text_document.uri;
+                self.documents.change(&uri, changed.content_changes);
+            }
+            notification::DidCloseTextDocument::METHOD => {
+                let closed: DidCloseTextDocumentParams = from_value(params)?;
+                self.documents.close(&closed.text_document.uri);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// A folder that is not on this machine's disk cannot be read: it is only logged.
     fn open_folder(&mut self, uri: Url) {
         match uri.to_file_path() {
@@ -157,5 +177,77 @@ fn description() -> InitializeResult {
             name: "rulelink".to_owned(),
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const DOCUMENT: &str = "file:///a.rs";
+
+    fn session() -> Session {
+        Session {
+            client: ClientSocket::new_closed(),
+            waiting: Vec::new(),
+            folders: Folders::new().0,
+            documents: Documents::default(),
+        }
+    }
+
+    fn notify(session: &mut Session, method: &str, params: Value) {
+        if let Err(cause) = session.notified(method, params) {
+            panic!("{method}: {cause}");
+        }
+    }
+
+    #[test]
+    fn a_document_is_followed_from_open_to_close() {
+        let mut session = session();
+        let uri = Url::parse(DOCUMENT).unwrap_or_else(|e| panic!("{e}"));
+        notify(
+            &mut session,
+            "textDocument/didOpen",
+            json!({ "textDocument": { "uri": DOCUMENT, "languageId": "rust", "version": 1, "text": "a" } }),
+        );
+        assert_eq!(session.documents.text(&uri), Some("a"));
+        // Clients of an older protocol may send no version.
+        notify(
+            &mut session,
+            "textDocument/didChange",
+            json!({ "textDocument": { "uri": DOCUMENT, "version": null }, "contentChanges": [{ "text": "b" }] }),
+        );
+        assert_eq!(session.documents.text(&uri), Some("b"));
+        notify(
+            &mut session,
+            "textDocument/didClose",
+            json!({ "textDocument": { "uri": DOCUMENT } }),
+        );
+        assert_eq!(session.documents.text(&uri), None);
+    }
+
+    #[test]
+    fn a_document_whose_change_cannot_be_read_is_forgotten() {
+        let mut session = session();
+        let uri = Url::parse(DOCUMENT).unwrap_or_else(|e| panic!("{e}"));
+        session.documents.open(uri.clone(), "a".to_owned());
+        let bad = json!({ "textDocument": { "uri": DOCUMENT }, "contentChanges": 3 });
+        assert!(session.notified("textDocument/didChange", bad).is_err());
+        assert_eq!(session.documents.text(&uri), None);
+    }
+
+    #[test]
+    fn a_folder_removed_from_the_workspace_is_forgotten() {
+        let mut session = session();
+        let folder = json!({ "uri": "file:///project", "name": "project" });
+        let method = "workspace/didChangeWorkspaceFolders";
+        let added = json!({ "event": { "added": [folder], "removed": [] } });
+        notify(&mut session, method, added);
+        assert_eq!(session.folders.len(), 1);
+        let removed = json!({ "event": { "added": [], "removed": [folder] } });
+        notify(&mut session, method, removed);
+        assert_eq!(session.folders.len(), 0);
     }
 }
