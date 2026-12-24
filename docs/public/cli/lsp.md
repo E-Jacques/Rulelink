@@ -1,6 +1,6 @@
 ---
 title: rulelink lsp
-description: Start the language server that an editor uses to open your project.
+description: Start the language server that shows in your editor the Rules your code cites.
 since: 0.3.0
 ---
 
@@ -8,7 +8,7 @@ since: 0.3.0
 
 Starts the Rulelink language server, which talks to an editor over the standard input and output with the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/). Your editor runs it for you: in a terminal, it only waits for messages.
 
-In this version, the server opens the project and tells the editor when it cannot. It shows nothing about the Rules yet.
+For each Identifier that an [Annotation](../concepts/specify-rules-in-code.md) cites, the editor can show the Rule: its title beside the Identifier, and its full text when you point at it. The answer follows what you type, saved or not.
 
 ## Example
 
@@ -23,7 +23,32 @@ vim.lsp.config("rulelink", { cmd = { "rulelink", "lsp" }, root_markers = { "rule
 vim.lsp.enable("rulelink")
 ```
 
-## What the editor receives
+## What the editor shows
+
+With this line in a file of the project:
+
+```rust
+// @rule RULE-042, RULE-007
+```
+
+- **Hover** on `RULE-042` shows the Rule:
+
+  ```text
+  RULE-042: VAT is rounded per line
+  Status: validated
+  VAT is computed and rounded on each invoice line.
+  Covered: domestic sales
+  Excluded: exports
+  ```
+
+  An `obsolete` Rule also names the Rule that supersedes it. For an Identifier that no Rule has, or that several Rules share, the hover says so.
+- **Inlay hints** show the title of each Rule after its Identifier, shortened to 40 characters. An Identifier without exactly one Rule has no hint. Your editor may need a setting to show them; in Neovim, `vim.lsp.inlay_hint.enable(true)`.
+
+The text of a Rule is shown as it is written: Markdown, links and HTML in it have no effect.
+
+The Rules are read when the project opens. After you change them, restart the server.
+
+## How projects are opened
 
 - Each folder open in the editor is one project, if it directly contains a `rulelink.toml`. A folder without one is ignored.
 - When a project cannot be opened, the editor shows an error with the folder and the reason, as [`rulelink doctor`](doctor.md) gives it, or [`rulelink check`](check.md) for a rules file that does not hold Rules in the expected shape. The other folders keep working. Fix the problem, then restart the server.

@@ -43,7 +43,12 @@ The MVP deliberately stays CLI-only; `explain` and `where --format vimgrep` alre
 - The VS Code extension is published as one VSIX per platform (`linux-x64`, `darwin-arm64`, `win32-x64`...) with the binary bundled. The `rulelink.path` setting allows an installed binary to be used instead.
 - No network call while answering a request. With a [Remote](../adr/0009-a-remote-holds-the-source-levels-and-results.md), the server reads it, or its cache, when it opens the project, in the background. It never contacts a Remote that nobody chose to use on this machine (no state read before for this project, no session, no token given for it): opening a cloned repository in an editor is not a decision to trust the server it names.
 
-Built so far (#137): the handshake, the projects, the open documents and the position conversions. The rest of this file is the design of what follows.
+Built so far: the handshake, the projects, the open documents and the position conversions (#137); `hover` and `inlayHint` (#138). The rest of this file is the design of what follows.
+
+- `hover` and `inlayHint` are answered from the open document and from the Rules read when the project opened, both in memory: no file, no network. They need no `LinkIndex`.
+- The text of a Rule is outside text (Jira, a Remote). Every ASCII punctuation character is escaped before it goes into Markdown, so it cannot add a link, an image, HTML or a command. A client that does not announce Markdown receives plain text.
+- A document belongs to the deepest open folder that is a project and contains it.
+- Editors ask for hints as soon as a document opens, often before its project is read. The server then asks them to refresh (`workspace/inlayHint/refresh`), if they can.
 
 ## 4. Detailed design
 
@@ -86,7 +91,7 @@ classDiagram
 ```
 
 - `RulelinkLsp` **adapts** the LSP protocol to the `Rulelink` facade (09).
-- `LspMapper` converts domain types (1-based lines, columns in characters) to LSP types (0-based lines, columns in UTF-16 code units by default). This is a classic source of bugs: it is isolated and covered by property tests. In the code, this is the `positions` module of `rulelink-lsp`. LSP also ends a line at a lone carriage return, which the Annotation scan does not, so conversions go through the byte offset.
+- `LspMapper` converts domain types (1-based lines, columns in characters) to LSP types (0-based lines, columns in UTF-16 code units by default). This is a classic source of bugs: it is isolated and covered by property tests. In the code, this is the `positions` module of `rulelink-lsp`. LSP also ends a line at a lone carriage return, which the Annotation scan does not, so the scan gives byte offsets and `positions` converts those.
 
 ### 4.2 Reactivity — **Observer**
 
@@ -120,7 +125,7 @@ When `rules.json` changes (on disk or in a buffer), `CachedSource` (02) reloads 
 
 | LSP request                                                   | Behaviour                                                                                                                               | Component called |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `hover` on an identifier after `@rule`                        | Title, status, statement, scope, labels, links to the other locations                                                                   | 01, 03           |
+| `hover` on an identifier after `@rule`                        | Title, status, statement, scope, the Rule that supersedes it. Later: labels, links to the other locations                               | 01, 03           |
 | `completion` after `@rule `                                   | Sorted identifiers: rules already cited in the file, then text close to the current symbol, then natural order. Obsolete rules excluded | 01, 03           |
 | `definition` on an identifier                                 | Opens `rules.json` at the rule's line (positions from 02)                                                                               | 02               |
 | `references` on an identifier, or on the `id` in `rules.json` | Every location (`where`)                                                                                                                | 03               |

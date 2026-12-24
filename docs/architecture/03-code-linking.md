@@ -138,7 +138,7 @@ classDiagram
     Annotation *-- SpannedId
 ```
 
-Each identifier keeps its own range (`Span`): the LSP underlines exactly the unknown identifier, and the removal code action takes a single identifier out of a list.
+Each identifier keeps its own range (`Span`): the LSP underlines exactly the unknown identifier, and the removal code action takes a single identifier out of a list. In the code, `rulelink_link::citations` gives each Identifier with its line and its byte range in the text, without the punctuation that follows it. It is the only reader of the grammar: the index and the LSP server both use it.
 
 ## 5. Detailed design
 
