@@ -6,8 +6,10 @@
 mod documents;
 mod folders;
 mod positions;
+mod rule_text;
 mod server;
 mod session;
 mod stdout;
+mod visible;
 
 pub use server::LspEntrypoint;

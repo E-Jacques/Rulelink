@@ -7,12 +7,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use async_lsp::ClientSocket;
 use async_lsp::lsp_types::Url;
 use rulelink_app::runtime::CancellationToken;
-use rulelink_app::{ConfigError, Error, LoadError, Workspace, rules};
+use rulelink_app::{ConfigError, Error, LoadError, RuleSet, Workspace, rules};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
@@ -20,11 +19,8 @@ use tokio::task::JoinSet;
 /// A project whose Rules can be read.
 #[derive(Debug)]
 pub struct OpenProject {
-    /// The project.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by hover, #138"))]
-    pub workspace: Workspace,
-    /// How many Rules it has.
-    pub rules: usize,
+    /// Its Rules, kept so that no answer to the editor waits for a file or a Remote.
+    pub rules: RuleSet,
     /// What to tell the person, though the project opened.
     pub warnings: Vec<String>,
 }
@@ -50,10 +46,8 @@ struct Request {
 enum Folder {
     /// Being read.
     Opening,
-    /// Read.
-    Project(
-        #[cfg_attr(not(test), expect(dead_code, reason = "read by hover, #138"))] Arc<OpenProject>,
-    ),
+    /// Read: its Rules.
+    Project(RuleSet),
     /// Not a project.
     NotAProject,
     /// A project that cannot be opened.
@@ -112,11 +106,26 @@ impl Folders {
         };
         let told = told(&name(&uri), &result);
         *folder = match result {
-            Ok(Some(project)) => Folder::Project(Arc::new(project)),
+            Ok(Some(project)) => Folder::Project(project.rules),
             Ok(None) => Folder::NotAProject,
             Err(_) => Folder::Failed,
         };
         told
+    }
+
+    /// The Rules of the project that `document` belongs to: the deepest open folder that is a
+    /// project and contains it. `None` if there is none, or if its Rules are not read.
+    pub fn rules_for(&self, document: &Url) -> Option<&RuleSet> {
+        let path = document.to_file_path().ok()?;
+        let around = self.by_uri.iter().filter_map(|(uri, (_, folder))| {
+            let root = uri.to_file_path().ok()?;
+            let holds = path.starts_with(&root) && !matches!(folder, Folder::NotAProject);
+            holds.then(|| (root.components().count(), folder))
+        });
+        match around.max_by_key(|(depth, _)| *depth)?.1 {
+            Folder::Project(rules) => Some(rules),
+            _ => None,
+        }
     }
 
     /// Forgets a folder.
@@ -164,7 +173,7 @@ fn told(name: &str, result: &Result<Option<OpenProject>, Error>) -> Vec<Told> {
     match result {
         Ok(Some(project)) => {
             let warnings = project.warnings.iter();
-            let count = project.rules;
+            let count = project.rules.rules.len();
             warnings
                 .map(|warning| Told::Warning(format!("Rulelink, project in {name}: {warning}")))
                 .chain([Told::Log(format!("{name}: project open, Rules: {count}"))])
@@ -196,7 +205,7 @@ async fn open_project(
         opened => opened?,
     };
     let workspace = opened.value;
-    let rules = rules::select(&workspace, None, None).await?.len();
+    let rules = rules::read_source(&workspace).await?;
     let settings = opened
         .warnings
         .iter()
@@ -207,11 +216,7 @@ async fn open_project(
         .filter(|notice| !notice.is_verbose())
         .map(ToString::to_string);
     let warnings = settings.chain(notices).collect();
-    Ok(Some(OpenProject {
-        workspace,
-        rules,
-        warnings,
-    }))
+    Ok(Some(OpenProject { rules, warnings }))
 }
 
 #[cfg(test)]
@@ -262,7 +267,29 @@ mod tests {
         assert!(matches!(told.as_slice(), [Told::Log(_)]), "{told:?}");
         assert!(matches!(
             folders.by_uri.get(&uri()),
-            Some((_, Folder::Project(project))) if !project.workspace.is_remote()
+            Some((_, Folder::Project(rules))) if rules.rules.is_empty()
         ));
+    }
+
+    #[test]
+    fn a_document_belongs_to_the_deepest_project_around_it() {
+        let base = std::env::temp_dir();
+        let url = |path: &str| {
+            Url::from_file_path(base.join(path)).unwrap_or_else(|()| panic!("absolute: {path}"))
+        };
+        let mut folders = Folders::new().0;
+        for (path, folder) in [
+            ("a", Folder::Project(RuleSet::empty())),
+            ("a/ignored", Folder::NotAProject),
+            ("a/failed", Folder::Failed),
+        ] {
+            folders.by_uri.insert(url(path), (1, folder));
+        }
+        assert!(folders.rules_for(&url("a/x.rs")).is_some());
+        assert!(folders.rules_for(&url("a/ignored/x.rs")).is_some());
+        assert!(folders.rules_for(&url("a/failed/x.rs")).is_none());
+        assert!(folders.rules_for(&url("ab/x.rs")).is_none());
+        let unsaved = Url::parse("untitled:x").unwrap_or_else(|e| panic!("{e}"));
+        assert!(folders.rules_for(&unsaved).is_none());
     }
 }
