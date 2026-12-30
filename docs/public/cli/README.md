@@ -23,6 +23,7 @@ One page per `rulelink` command.
 - [`rulelink context`](context.md)
 - [`rulelink check`](check.md)
 - [`rulelink doctor`](doctor.md)
+- [`rulelink lsp`](lsp.md)
 - [`rulelink login`](login.md)
 - [`rulelink logout`](logout.md)
 

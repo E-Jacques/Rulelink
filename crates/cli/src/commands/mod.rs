@@ -52,7 +52,7 @@ struct Cli {
     command: Command,
 }
 
-/// Regular CLI commands (`lsp` is routed by `main` before this grammar is used).
+/// The commands. `main` gives `lsp` its own process skeleton (see [`asks_for_the_server`]).
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Create `rulelink.toml` and an empty rules file in the current directory.
@@ -85,6 +85,9 @@ pub enum Command {
         #[command(subcommand)]
         action: RecipeAction,
     },
+    /// Start the language server that an editor uses to open the project.
+    #[cfg(feature = "lsp")]
+    Lsp,
 }
 
 /// Subcommands of `recipe`.
@@ -225,6 +228,10 @@ async fn dispatch(
             },
             _,
         ) => recipe_exec::run(&args, cancel, out).await.map(succeeded),
+        #[cfg(feature = "lsp")]
+        CliArgs::Run(Command::Lsp, _) => Err(Error::Internal(
+            "the language server is started by `main`".to_owned(),
+        )),
     }
 }
 
@@ -244,6 +251,13 @@ async fn rules(
         RulesAction::List(args) => rules_query::list(&args, cancel, out).await,
         RulesAction::Search(args) => rules_query::search(&args, cancel, out).await,
     }
+}
+
+/// Whether the command line is a valid `rulelink lsp`. A wrong one is left to
+/// [`CliEntrypoint`], which says what is wrong with it, as for every command.
+#[cfg(feature = "lsp")]
+pub fn asks_for_the_server() -> bool {
+    matches!(parse(std::env::args()), Ok(CliArgs::Run(Command::Lsp, _)))
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<CliArgs, UsageError> {

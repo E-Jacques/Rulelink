@@ -3,9 +3,13 @@
 
 #[path = "support/fake_remote.rs"]
 mod fake_remote;
+#[path = "support/lsp_client.rs"]
+#[allow(dead_code)] // This file uses part of it.
+mod lsp_client;
 
 use fake_remote::{FakeRemote, RemoteRepo, TOKEN};
-use serde_json::json;
+use lsp_client::Server;
+use serde_json::{Value, json};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -99,6 +103,20 @@ async fn login_with_a_device_code_keeps_a_session_that_logout_forgets() {
     assert!(run.stdout.contains("Signed out of"), "{}", run.stdout);
     let run = repo.run_env(&["rules", "list"], &[]);
     assert_eq!(run.code, 4, "{}", run.stderr);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_enough_for_the_language_server_to_use_the_remote() {
+    let remote = FakeRemote::start().await;
+    with_issuer(&remote).await;
+    let project = RemoteRepo::new(&remote);
+    assert_eq!(project.run_env(&["login", "--device"], &[]).code, 0);
+
+    let mut server = Server::start(&project.env(&[]));
+    server.handshake(&[project.repo.path()], &Value::Null);
+    let log = server.next_notification("window/logMessage");
+    let message = log["message"].as_str().unwrap_or_default();
+    assert!(message.ends_with("project open, Rules: 1"), "{log}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
