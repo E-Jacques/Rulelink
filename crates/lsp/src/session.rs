@@ -4,19 +4,24 @@ use std::ops::ControlFlow;
 
 use async_lsp::lsp_types::notification::Notification;
 use async_lsp::lsp_types::{
-    DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    InitializeParams, InitializeResult, LogMessageParams, MessageType, OneOf, ServerCapabilities,
-    ServerInfo, ShowMessageParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
+    ClientCapabilities, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, Hover, HoverContents, HoverProviderCapability, InitializeParams,
+    InitializeResult, InlayHint, InlayHintLabel, InlayHintParams, LogMessageParams, MarkupKind,
+    MessageType, OneOf, ServerCapabilities, ServerInfo, ShowMessageParams,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentPositionParams,
     TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Url,
     WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities, notification, request,
 };
 use async_lsp::router::Router;
 use async_lsp::{AnyNotification, ClientSocket, ResponseError};
+use rulelink_app::{Citation, citations};
 use serde::Deserialize;
 use serde_json::{Value, from_value};
 
 use crate::documents::Documents;
 use crate::folders::{Folders, Opened, Told};
+use crate::positions::{Positions, lsp_to_offset};
+use crate::rule_text;
 
 /// What the server knows of the editor that started it.
 pub struct Session {
@@ -25,6 +30,16 @@ pub struct Session {
     waiting: Vec<Url>,
     folders: Folders,
     documents: Documents,
+    editor: Editor,
+}
+
+/// What the editor said it can do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Editor {
+    /// How it wants the text of a hover.
+    hover: MarkupKind,
+    /// Whether it asks for the hints again when told to.
+    refreshes_hints: bool,
 }
 
 /// The part of `textDocument/didChange` the server reads. The version is left out: clients
@@ -44,13 +59,21 @@ pub fn router(client: ClientSocket, folders: Folders) -> Router<Session, Respons
         waiting: Vec::new(),
         folders,
         documents: Documents::default(),
+        editor: Editor::from(&ClientCapabilities::default()),
     });
     router
         .request::<request::Initialize, _>(|session, params| {
+            session.editor = Editor::from(&params.capabilities);
             session.waiting = folders_of(params);
             std::future::ready(Ok(description()))
         })
         .request::<request::Shutdown, _>(|_, ()| std::future::ready(Ok(())))
+        .request::<request::HoverRequest, _>(|session, params| {
+            std::future::ready(Ok(session.hover(&params.text_document_position_params)))
+        })
+        .request::<request::InlayHintRequest, _>(|session, params| {
+            std::future::ready(Ok(session.hints(&params)))
+        })
         .event::<Opened>(|session, opened| {
             session.folder_opened(opened);
             ControlFlow::Continue(())
@@ -82,6 +105,7 @@ impl Session {
                 for folder in event.removed {
                     self.folders.close(&folder.uri);
                 }
+                self.refresh_hints();
                 for folder in event.added {
                     self.open_folder(folder.uri);
                 }
@@ -123,6 +147,68 @@ impl Session {
         for told in self.folders.opened(opened) {
             self.tell(told);
         }
+        self.refresh_hints();
+    }
+
+    /// The Rule cited at a place of an open document; nothing if no Identifier is there.
+    fn hover(&self, place: &TextDocumentPositionParams) -> Option<Hover> {
+        let uri = &place.text_document.uri;
+        let (text, rules) = (self.documents.text(uri)?, self.folders.rules_for(uri)?);
+        let offset = lsp_to_offset(text, place.position);
+        // The end counts: it is where the cursor is after typing the Identifier.
+        let cited = citations(text)
+            .into_iter()
+            .find(|cited| cited.range.start <= offset && offset <= cited.range.end)?;
+        let range = Positions::of(text).range(&cited.range);
+        // The offset of a position past the end of a line is the end of that line.
+        (place.position <= range.end).then(|| Hover {
+            contents: HoverContents::Markup(rule_text::hover(
+                rules,
+                &cited.id,
+                self.editor.hover.clone(),
+            )),
+            range: Some(range),
+        })
+    }
+
+    /// The title of each Rule cited in a part of an open document, after its Identifier.
+    fn hints(&self, asked: &InlayHintParams) -> Option<Vec<InlayHint>> {
+        let uri = &asked.text_document.uri;
+        let (text, rules) = (self.documents.text(uri)?, self.folders.rules_for(uri)?);
+        let part = lsp_to_offset(text, asked.range.start)..=lsp_to_offset(text, asked.range.end);
+        let positions = Positions::of(text);
+        let hint = |cited: Citation| {
+            let rule = rules.find(&cited.id).ok()??;
+            Some(InlayHint {
+                position: positions.at(cited.range.end),
+                label: InlayHintLabel::String(rule_text::hint(rule)?),
+                kind: None,
+                text_edits: None,
+                tooltip: None,
+                padding_left: Some(true),
+                padding_right: None,
+                data: None,
+            })
+        };
+        let cited = citations(text).into_iter();
+        Some(
+            cited
+                .filter(|cited| part.contains(&cited.range.end))
+                .filter_map(hint)
+                .collect(),
+        )
+    }
+
+    /// Tells the editor to ask for the hints again: it asks when a document opens, often
+    /// before the project is read.
+    fn refresh_hints(&self) {
+        if self.editor.refreshes_hints {
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                // Whether the editor does it or not changes nothing here.
+                let _ = client.request::<request::InlayHintRefreshRequest>(()).await;
+            });
+        }
     }
 
     fn tell(&self, told: Told) {
@@ -139,6 +225,21 @@ impl Session {
         };
         let shown = ShowMessageParams { typ, message };
         let _ = self.client.notify::<notification::ShowMessage>(shown);
+    }
+}
+
+impl From<&ClientCapabilities> for Editor {
+    fn from(can: &ClientCapabilities) -> Self {
+        let hover = can.text_document.as_ref().and_then(|t| t.hover.as_ref());
+        let formats = hover.and_then(|hover| hover.content_format.as_ref());
+        let hints = can.workspace.as_ref().and_then(|w| w.inlay_hint.as_ref());
+        Self {
+            hover: match formats {
+                Some(formats) if formats.contains(&MarkupKind::Markdown) => MarkupKind::Markdown,
+                _ => MarkupKind::PlainText,
+            },
+            refreshes_hints: hints.and_then(|hints| hints.refresh_support) == Some(true),
+        }
     }
 }
 
@@ -164,6 +265,8 @@ fn description() -> InitializeResult {
                     ..TextDocumentSyncOptions::default()
                 },
             )),
+            hover_provider: Some(HoverProviderCapability::Simple(true)),
+            inlay_hint_provider: Some(OneOf::Left(true)),
             workspace: Some(WorkspaceServerCapabilities {
                 workspace_folders: Some(WorkspaceFoldersServerCapabilities {
                     supported: Some(true),
@@ -194,6 +297,7 @@ mod tests {
             waiting: Vec::new(),
             folders: Folders::new().0,
             documents: Documents::default(),
+            editor: Editor::from(&ClientCapabilities::default()),
         }
     }
 

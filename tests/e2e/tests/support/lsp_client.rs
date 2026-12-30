@@ -62,10 +62,20 @@ impl Server {
 
     /// `initialize`, its answer, then `initialized`. Returns the answer.
     pub fn handshake(&mut self, folders: &[&Path], process_id: &Value) -> Value {
+        self.handshake_as(&json!({}), folders, process_id)
+    }
+
+    /// [`handshake`](Self::handshake) of an editor that has `capabilities`.
+    pub fn handshake_as(
+        &mut self,
+        capabilities: &Value,
+        folders: &[&Path],
+        process_id: &Value,
+    ) -> Value {
         let folders: Vec<_> = folders.iter().map(|path| folder(path)).collect();
         let answer = self.request(
             "initialize",
-            &json!({ "processId": process_id, "capabilities": {}, "rootUri": null, "workspaceFolders": folders }),
+            &json!({ "processId": process_id, "capabilities": capabilities, "rootUri": null, "workspaceFolders": folders }),
         );
         self.notify("initialized", &json!({}));
         answer

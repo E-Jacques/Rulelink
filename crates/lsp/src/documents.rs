@@ -41,7 +41,6 @@ impl Documents {
     }
 
     /// The text of an open document.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by hover, #138"))]
     pub fn text(&self, uri: &Url) -> Option<&str> {
         self.0.get(uri).map(String::as_str)
     }
@@ -53,7 +52,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::positions::offset_to_lsp;
+    use crate::positions::Positions;
 
     fn uri() -> Url {
         Url::parse("file:///a.rs").unwrap_or_else(|e| panic!("{e}"))
@@ -124,8 +123,8 @@ mod tests {
         ) {
             let text = format!("{before}{selected}{after}");
             let mut documents = opened(&text);
-            let start = offset_to_lsp(&text, before.len());
-            let end = offset_to_lsp(&text, before.len() + selected.len());
+            let start = Positions::of(&text).at(before.len());
+            let end = Positions::of(&text).at(before.len() + selected.len());
             documents.change(&uri(), vec![replace(start, end, &typed)]);
             let expected = format!("{before}{typed}{after}");
             prop_assert_eq!(documents.text(&uri()), Some(expected.as_str()));

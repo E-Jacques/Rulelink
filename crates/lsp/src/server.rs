@@ -14,6 +14,7 @@ use tokio_util::compat::TokioAsyncReadCompatExt;
 use tower_layer::Layer;
 
 use crate::folders::Folders;
+use crate::visible::visible;
 use crate::{session, stdout};
 
 /// What `async-lsp` reports when the process of the editor ends. It has no variant of its
@@ -62,15 +63,7 @@ impl Entrypoint for LspEntrypoint {
     /// On the error output: standard output carries protocol messages only. It may quote what
     /// the server was sent, so control characters are escaped.
     fn report_failure(&self, failure: &dyn std::fmt::Display) {
-        let failure = failure.to_string();
-        let mut line = String::with_capacity(failure.len());
-        for c in failure.chars() {
-            if c.is_control() {
-                line.extend(c.escape_default());
-            } else {
-                line.push(c);
-            }
-        }
+        let line = visible(&failure.to_string());
         // Not `eprintln!`, which panics when the error output cannot be written.
         let _ = writeln!(std::io::stderr(), "{}: {line}", self.name());
     }
