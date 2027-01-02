@@ -3,6 +3,11 @@ on:
   pull_request:
   push:
     branches: [main]
+# The moonrepo organization became titon and its ghcr.io images did not follow: moon and proto
+# still ask for their plugins at the old address. Remove once the pinned versions use the new one.
+env:
+  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
+  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
 jobs:
   # The same checks as the Stop hook of cloud sessions: what passes there passes here.
   check:
