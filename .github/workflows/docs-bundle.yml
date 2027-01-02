@@ -9,6 +9,12 @@ on:
     types: [published]
   workflow_dispatch:
 
+# The moonrepo organization became titon and its ghcr.io images did not follow: moon and proto
+# still ask for their plugins at the old address. Remove once the pinned versions use the new one.
+env:
+  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
+  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
+
 jobs:
   bundle:
     runs-on: ubuntu-latest
