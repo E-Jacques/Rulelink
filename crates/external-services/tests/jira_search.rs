@@ -1,7 +1,9 @@
 //! `jira_api` against a fake Jira (wiremock) answering with responses shaped like those of
 //! Jira Cloud (REST v3) and Data Center (REST v2).
 
-use external_services::jira_api::{Edition, EditionChoice, JiraClient, JiraConfig, JiraError};
+use rulelink_external_services::jira_api::{
+    Edition, EditionChoice, JiraClient, JiraConfig, JiraError,
+};
 use serde_json::{Value, json};
 use wiremock::matchers::{body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};

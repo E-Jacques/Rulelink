@@ -3,9 +3,11 @@
 
 use std::sync::OnceLock;
 
-use external_services::jira_api::{self, EditionChoice, Issue, JiraClient, JiraConfig, JiraError};
 use rulelink_adapter_sdk::{
     ConfigError, Preparation, Problem, RawValue, RecipeContext, RecipeError, Step, required_text,
+};
+use rulelink_external_services::jira_api::{
+    self, EditionChoice, Issue, JiraClient, JiraConfig, JiraError,
 };
 use rulelink_import::{Candidate, Proposals, Refused, RegexExtractor};
 use rulelink_model::Origin;
@@ -44,7 +46,7 @@ macro_rules! jira_settings {
 
         /// `edition`: `auto`, `cloud` or `data-center`.
         #[derive(Debug)]
-        pub(crate) struct Edition(pub(crate) external_services::jira_api::EditionChoice);
+        pub(crate) struct Edition(pub(crate) rulelink_external_services::jira_api::EditionChoice);
 
         impl rulelink_adapter_sdk::Property for Edition {
             const KEY: &'static str = concat!($section, ".edition");

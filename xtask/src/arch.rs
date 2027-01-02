@@ -87,7 +87,7 @@ fn check_forbidden(meta: &Value, errors: &mut Vec<String>) {
 }
 
 /// Crates that know nothing of Rules: they reach no Rulelink crate.
-const STANDALONE: &[&str] = &["external-services"];
+const STANDALONE: &[&str] = &["rulelink-external-services"];
 
 fn check_standalone(meta: &Value, errors: &mut Vec<String>) {
     for pkg in meta["packages"].as_array().into_iter().flatten() {

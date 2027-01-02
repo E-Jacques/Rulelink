@@ -94,7 +94,7 @@ rulelink/
 │   ├── check/                  # rulelink-check
 │   ├── import/                 # rulelink-import
 │   ├── input/                  # rulelink-input (internal: bounded reading of outside input)
-│   ├── external-services/      # external-services (internal: clients of outside services)
+│   ├── external-services/      # rulelink-external-services (internal: clients of outside services)
 │   ├── publish/                # rulelink-publish
 │   ├── adapter-sdk/            # rulelink-adapter-sdk (published)
 │   ├── config/                 # rulelink-config
@@ -208,7 +208,7 @@ A Rust package is a **library** when it has a `src/lib.rs` only, and an **applic
 | `rulelink-check`                                                                                             | 04        | Library                              | None                                                           | crates.io           | MVP            |
 | `rulelink-import`                                                                                            | 05        | Library                              | None                                                           | crates.io           | MVP (file), V1 |
 | `rulelink-input`                                                                                             | Shared    | Library, internal                    | None                                                           | crates.io           | V1             |
-| `external-services`                                                                                          | 11        | Library, internal                    | None                                                           | crates.io           | V1             |
+| `rulelink-external-services`                                                                                 | 11        | Library, internal                    | None                                                           | crates.io           | V1             |
 | `rulelink-publish`                                                                                           | 06        | Library                              | None                                                           | crates.io           | V1             |
 | `rulelink-adapter-sdk`                                                                                       | 02        | Library                              | None                                                           | crates.io           | MVP            |
 | `rulelink-config`                                                                                            | 09        | Library                              | None                                                           | crates.io           | MVP            |
