@@ -129,7 +129,8 @@ sequenceDiagram
 - `cargo deny check` (advisories, licences, sources) on every PR and nightly.
 - GitHub Actions pinned by commit SHA; Dependabot or Renovate for updates.
 - Release binaries signed and published with checksums, SBOM and provenance attestations, so `gh attestation verify` can check them.
-- crates.io publication through trusted publishing from CI (`.github/workflows/publish-crates.yml`), with no long-lived token. A crate that does not exist yet needs a _pending_ trusted publisher, registered on crates.io before the first run: repository `E-Jacques/rulelink`, workflow `publish-crates.yml`.
+- crates.io publication through trusted publishing from CI (`.github/workflows/publish-crates.yml`), with no long-lived crates.io token. crates.io accepts no trusted publisher for a crate that does not exist yet, so the first publication of a crate uses a short-lived API token (scopes `publish-new` and `publish-update`) in the `CARGO_BOOTSTRAP_TOKEN` secret. Then register the trusted publisher of the crate (repository `E-Jacques/rulelink`, workflow `publish-crates.yml`) and delete the secret: while it exists, it replaces trusted publishing. crates.io limits how fast new crates are created; when a run stops on that limit, run the workflow again, it skips the versions already published.
+- The release tag is pushed with the `RELEASE_PLZ_TOKEN` secret, a fine-grained GitHub token limited to this repository (contents: write, pull requests: read), because GitHub starts no workflow for a tag pushed with `GITHUB_TOKEN`. Renew it before it expires.
 
 ## 5. Entry points
 
