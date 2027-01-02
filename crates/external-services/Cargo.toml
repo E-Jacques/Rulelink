@@ -1,5 +1,5 @@
 [package]
-name = "external-services"
+name = "rulelink-external-services"
 description = "Clients of outside services (Jira first), internal to Rulelink."
 version.workspace = true
 edition.workspace = true

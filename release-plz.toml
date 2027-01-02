@@ -3,7 +3,7 @@
 changelog_update = true
 git_release_enable = false
 # One tag per release, on the CLI: the dist workflow runs once and announces
-# every crate, which all share the workspace version. Tagging the 23 crates
+# every crate, which all share the workspace version. Tagging the 24 crates
 # would push more than three tags at once and GitHub would start no workflow.
 git_tag_enable = false
 publish = true

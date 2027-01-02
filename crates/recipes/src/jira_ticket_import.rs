@@ -2,12 +2,12 @@
 //! board.
 
 use async_trait::async_trait;
-use external_services::jira_api::{Issue, JiraError, Sprint, SprintState};
 use rulelink_adapter_sdk::{
     Answer, Choice, ConfigError, ConfigResult, Event, History, Memo, Next, Preparation, Problem,
     Property, Question, QuestionId, QuestionKind, RawTable, RawValue, Recipe, RecipeContext,
     RecipeError, Step, Summary, WithWarnings,
 };
+use rulelink_external_services::jira_api::{Issue, JiraError, Sprint, SprintState};
 use serde::{Deserialize, Serialize};
 
 use crate::jira::{self, JiraSource, jira_settings};

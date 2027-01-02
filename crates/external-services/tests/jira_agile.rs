@@ -1,6 +1,6 @@
 //! `jira_api` boards and sprints against a fake Jira (wiremock), on Cloud and Data Center.
 
-use external_services::jira_api::{
+use rulelink_external_services::jira_api::{
     EditionChoice, JiraClient, JiraConfig, JiraError, Sprint, SprintState,
 };
 use serde_json::{Value, json};

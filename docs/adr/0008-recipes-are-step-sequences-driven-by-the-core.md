@@ -14,7 +14,7 @@ Teams should not have to write in advance what to import, such as one Jira issue
 ## Consequences
 
 - The import invariants (only `proposed` Rules, known statements skipped) hold only for Recipes that use the import logic Rulelink provides (05). Rulelink does not enforce them on others.
-- Rulelink defines no trait for External service adapters: the clients it ships live in an `external-services` crate that depends on no Rulelink crate.
+- Rulelink defines no trait for External service adapters: the clients it ships live in a `rulelink-external-services` crate that depends on no Rulelink crate.
 - Removing `rulelink import file` is a breaking change. The `rulelink-bootstrap` Skill loses its preview (`--dry-run`), which Recipes do not have yet: the person reviews each `proposed` Rule instead.
 - Rulelink only passes Answers on: a Recipe decides whether an Answer is acceptable. An Answer whose identifier no Question of the Recipe uses is a warning.
 - Running a Recipe with nobody to ask (an agent, CI) is not handled: whoever runs the command gives every Answer with `--answer`.

@@ -2,9 +2,9 @@
 //! decides the endpoints, the authentication, the pagination and the text format).
 //!
 //! ```no_run
-//! use external_services::jira_api::{JiraClient, JiraConfig};
+//! use rulelink_external_services::jira_api::{JiraClient, JiraConfig};
 //!
-//! # async fn run() -> Result<(), external_services::jira_api::JiraError> {
+//! # async fn run() -> Result<(), rulelink_external_services::jira_api::JiraError> {
 //! let config = JiraConfig::new("https://acme.atlassian.net", "JIRA_EMAIL", "JIRA_TOKEN");
 //! let jira = JiraClient::connect(config).await?;
 //! for issue in jira.search("project = FAC AND labels = business-rule").await? {
@@ -201,7 +201,7 @@ impl JiraClient {
 /// caller can refuse it with its other settings.
 ///
 /// ```
-/// use external_services::jira_api::check_url;
+/// use rulelink_external_services::jira_api::check_url;
 ///
 /// assert!(check_url("https://acme.atlassian.net/").is_ok());
 /// assert!(check_url("acme.atlassian.net").is_err());

@@ -1,7 +1,7 @@
 # 05 — Rule import
 
 > Import feeds the Source: it creates `proposed` Rules, which a human then validates. It is the "Jira feeds" step of the real-world flow, and the entry point for retro-documentation. From V1 every import is a Recipe ([11](11-recipes.md), [ADR-0008](../adr/0008-recipes-are-step-sequences-driven-by-the-core.md)); this document describes the import logic Rulelink gives Recipes, the Proposals file and the Jira client they use.
-> Crates: `rulelink-import` (extraction, mapping, reconciliation, Proposals file), `external-services` (module `jira_api`), the crates of the built-in import Recipes.
+> Crates: `rulelink-import` (extraction, mapping, reconciliation, Proposals file), `rulelink-external-services` (module `jira_api`), the crates of the built-in import Recipes.
 > See also: [01 Registry](01-rule-registry.md), [02 Sources](02-sources-of-truth.md), [07 Agents](07-agent-integration.md), [11 Recipes](11-recipes.md).
 
 ## 1. Role and scope
@@ -12,7 +12,7 @@
 - Reconcile candidates with existing Rules: new Rule, duplicate, update of a proposal, conflict.
 - Allocate the Identifiers of new Rules.
 - Define and parse the Proposals file.
-- Read Jira Cloud and Data Center, in `external-services` (`jira_api`).
+- Read Jira Cloud and Data Center, in `rulelink-external-services` (`jira_api`).
 
 **Invariants of the import logic**
 
@@ -105,7 +105,7 @@ Set aside for later: a `strategy` key choosing among the strategies above, and a
 
 ### 4.3 Jira Cloud and Data Center — **Bridge**
 
-> From V1 this client lives in the `external-services` crate, module `jira_api`, which depends on no Rulelink crate (11, section 4.5). It is used by the Jira Recipes, and by the Jira Source in V2. `JiraImporter` below becomes the code of the Jira Recipes.
+> From V1 this client lives in the `rulelink-external-services` crate, module `jira_api`, which depends on no Rulelink crate (11, section 4.5). It is used by the Jira Recipes, and by the Jira Source in V2. `JiraImporter` below becomes the code of the Jira Recipes.
 
 **Problem.** Two editions, two APIs (confirmed choice: both). The differences lie in authentication, endpoints, pagination and text format. The use case ("fetch issues by JQL") is the same.
 
